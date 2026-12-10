@@ -1,0 +1,13 @@
+services:
+  safeher-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: safeher_web
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env
+    environment:
+      - PORT=5000

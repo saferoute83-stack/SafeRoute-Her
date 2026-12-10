@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SafeHer Route - Live Location View</title>
+<!-- Tailwind CSS v3 with Plugins -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              100: '#dcfce7',
+              500: '#22c55e',
+              600: '#16a34a',
+              700: '#15803d',
+              800: '#166534',
+              900: '#14532d',
+            }
+          }
+        }
+      }
+    }
+  </script>
+<!-- BEGIN: Custom Styles -->
+<style data-purpose="map-animations">
+    @keyframes pulse-ring {
+      0% {
+        transform: scale(0.9);
+        opacity: 0.8;
+      }
+      50% {
+        transform: scale(1.6);
+        opacity: 0.25;
+      }
+      100% {
+        transform: scale(2.2);
+        opacity: 0;
+      }
+    }
+
+    .pulse-animation {
+      animation: pulse-ring 2.4s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+
+    .pulse-dot {
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.95), 0 4px 12px rgba(37, 99, 235, 0.45);
+    }
+  </style>
+<style data-purpose="map-styling">
+    .map-canvas-container {
+      background-color: #f3f7f2;
+      background-image: 
+        radial-gradient(#e0ecdc 1.5px, transparent 1.5px),
+        radial-gradient(#e2eee0 1.5px, #f4f8f3 1.5px);
+      background-size: 40px 40px;
+      background-position: 0 0, 20px 20px;
+    }
+  </style>
+<!-- END: Custom Styles -->
+</head>
+<body class="bg-gray-100 text-slate-800 min-h-screen flex flex-col font-sans antialiased overflow-hidden select-none">
+<!-- BEGIN: MainHeader -->
+<header class="bg-white border-b border-gray-200 sticky top-0 z-40 shadow-sm" data-purpose="desktop-navbar">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+<!-- Brand Logo Section -->
+<div class="flex items-center space-x-3 cursor-pointer">
+<div class="w-9 h-9 bg-brand-700 rounded-lg flex items-center justify-center text-white shadow-sm">
+<svg class="w-5 h-5 fill-current" viewbox="0 0 24 24">
+<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z"></path>
+</svg>
+</div>
+<div class="flex items-center">
+<span class="text-xl font-bold text-slate-900 tracking-tight">SafeHer</span>
+<span class="text-xl font-bold text-brand-700 ml-1">Route</span>
+</div>
+</div>
+<!-- Center Navigation Links -->
+<nav class="hidden md:flex items-center space-x-8 text-sm font-medium text-slate-600">
+<a class="hover:text-brand-700 transition-colors" href="#">Home</a>
+<a class="hover:text-brand-700 transition-colors" href="#">Routes</a>
+<a class="hover:text-brand-700 transition-colors" href="#">SOS</a>
+<a class="hover:text-brand-700 transition-colors" href="#">Alerts</a>
+<a class="hover:text-brand-700 transition-colors" href="#">Profile</a>
+</nav>
+<!-- Profile Avatar -->
+<div class="flex items-center space-x-3">
+<button aria-label="Recipient Profile" class="relative w-9 h-9 rounded-full ring-2 ring-emerald-500 overflow-hidden focus:outline-none">
+<img alt="User profile avatar" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBQjdz-otJIcyJ8hjVFWNgEIKjyvot2EfNrcNBILvM8xC17w2A9K_wAn7O8E3ksFCQWDNpu2__nmeq5XdlUMRr9PHWgXlJckwRheiORHhZTP2BjbWin7WCthROn0ItsqspVf4U3Ucp2cLA6SD2hGpgViA4FoL8cJEsK_aWek2yUzXjQ8PNzrZMekICiKK2Ls8vKHH3bTKtTNx9phCjLAItl6-1JdXQAEcjIPGz5T5eAYjb6Td-1bgjrPA"/>
+</button>
+</div>
+</div>
+</header>
+<!-- END: MainHeader -->
+<!-- BEGIN: LiveLocationInterface -->
+<main class="relative flex-1 flex flex-col w-full h-[calc(100vh-4rem)] overflow-hidden" data-purpose="recipient-live-view">
+<!-- Top Left Title Overlay -->
+<div class="absolute top-4 left-6 z-20 pointer-events-none">
+<div class="bg-white/90 backdrop-blur-md px-4 py-2 rounded-lg shadow-sm border border-slate-200/60 inline-flex items-center gap-2">
+<span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+<h1 class="text-base font-semibold text-slate-800 tracking-tight">Live Location</h1>
+</div>
+</div>
+<!-- Map Viewport Canvas Area -->
+<div class="relative w-full h-full map-canvas-container overflow-hidden">
+<!-- SVG Vector Map Graphic (Streets, Terrain, Paths) -->
+<svg class="absolute inset-0 w-full h-full" fill="none" preserveaspectratio="none" viewbox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<filter height="120%" id="shadow" width="120%" x="-10%" y="-10%">
+<fedropshadow dx="0" dy="3" flood-opacity="0.2" stddeviation="3"></fedropshadow>
+</filter>
+</defs>
+<!-- Park / Greenery Areas -->
+<path d="M 60 120 C 140 100 240 140 280 220 C 300 260 260 340 190 350 C 110 360 40 300 30 200 Z" fill="#d9eed8" fill-opacity="0.7"></path>
+<path d="M 850 40 C 950 20 1050 60 1100 150 C 1130 210 1090 280 1010 300 C 920 310 860 260 840 160 Z" fill="#ddf1dd" fill-opacity="0.6"></path>
+<path d="M 750 480 C 850 460 980 500 1020 580 C 1050 640 1000 740 920 760 C 840 780 770 710 740 620 Z" fill="#daf0db" fill-opacity="0.6"></path>
+<!-- Road Base Layer: Secondary Streets (Light Gray-Green lines) -->
+<g opacity="0.9" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="12">
+<!-- Horizontal & Diagonal Grid -->
+<line x1="-50" x2="1250" y1="160" y2="180"></line>
+<line x1="-50" x2="1250" y1="360" y2="390"></line>
+<line x1="-50" x2="1250" y1="560" y2="540"></line>
+<line x1="220" x2="200" y1="-50" y2="850"></line>
+<line x1="480" x2="520" y1="-50" y2="850"></line>
+<line x1="780" x2="740" y1="-50" y2="850"></line>
+<line x1="1020" x2="1050" y1="-50" y2="850"></line>
+<!-- Diagonal cross-cuts -->
+<line x1="50" x2="700" y1="750" y2="50"></line>
+<line x1="600" x2="1150" y1="850" y2="250"></line>
+</g>
+<!-- Inner Road Fill Lines -->
+<g stroke="#e2ece1" stroke-linecap="round" stroke-linejoin="round" stroke-width="7">
+<line x1="-50" x2="1250" y1="160" y2="180"></line>
+<line x1="-50" x2="1250" y1="360" y2="390"></line>
+<line x1="-50" x2="1250" y1="560" y2="540"></line>
+<line x1="220" x2="200" y1="-50" y2="850"></line>
+<line x1="480" x2="520" y1="-50" y2="850"></line>
+<line x1="780" x2="740" y1="-50" y2="850"></line>
+<line x1="1020" x2="1050" y1="-50" y2="850"></line>
+<line x1="50" x2="700" y1="750" y2="50"></line>
+<line x1="600" x2="1150" y1="850" y2="250"></line>
+</g>
+<!-- Major Navigation Route (Active Blue Route Line) -->
+<!-- Outer Glow/Border -->
+<path d="M 685 530 L 710 440 L 760 375 L 870 290 L 890 195" stroke="#93c5fd" stroke-linecap="round" stroke-linejoin="round" stroke-width="10"></path>
+<!-- Main Blue Trajectory -->
+<path d="M 685 530 L 710 440 L 760 375 L 870 290 L 890 195" stroke="#2563eb" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"></path>
+</svg>
+<!-- Destination Marker Pin (Top End of Route) -->
+<div class="absolute" style="left: 74%; top: 24%; transform: translate(-50%, -100%);">
+<div class="flex flex-col items-center">
+<div class="w-8 h-8 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-lg border-2 border-white ring-2 ring-rose-200">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" fill-rule="evenodd"></path>
+</svg>
+</div>
+<div class="w-2.5 h-1 bg-black/20 rounded-full blur-[1px] mt-0.5"></div>
+</div>
+</div>
+<!-- Live Location User Beacon (Bottom End of Route) -->
+<div class="absolute" style="left: 57%; top: 66%; transform: translate(-50%, -50%);">
+<div class="relative flex items-center justify-center w-14 h-14">
+<!-- Expanding Pulse Waves -->
+<div class="absolute w-12 h-12 rounded-full bg-blue-400 opacity-60 pulse-animation"></div>
+<div class="absolute w-8 h-8 rounded-full bg-blue-500 opacity-40 animate-ping"></div>
+<!-- Main Inner Beacon -->
+<div class="relative w-6 h-6 rounded-full bg-blue-600 pulse-dot flex items-center justify-center text-white">
+<div class="w-2 h-2 rounded-full bg-white"></div>
+</div>
+</div>
+</div>
+<!-- Floating Map Zoom Controls -->
+<div class="absolute right-6 top-6 z-20 flex flex-col space-y-2" data-purpose="zoom-controls">
+<button aria-label="Zoom in" class="w-10 h-10 bg-white rounded-xl shadow-md border border-gray-200/80 flex items-center justify-center text-gray-700 hover:bg-gray-50 active:scale-95 transition font-semibold text-lg" type="button">
+<svg class="w-5 h-5 text-slate-700" fill="none" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<button aria-label="Zoom out" class="w-10 h-10 bg-white rounded-xl shadow-md border border-gray-200/80 flex items-center justify-center text-gray-700 hover:bg-gray-50 active:scale-95 transition font-semibold text-lg" type="button">
+<svg class="w-5 h-5 text-slate-700" fill="none" stroke="currentColor" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M20 12H4" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+</div>
+</div>
+<!-- BEGIN: RecipientLiveCard -->
+<!-- Floating Recipient Bottom Sheet / Info Card matching Screen 12 -->
+<div class="absolute bottom-6 left-1/2 -translate-x-1/2 sm:translate-x-0 sm:left-8 w-[92%] sm:w-[420px] z-30" data-purpose="recipient-tracking-card">
+<div class="bg-white rounded-2xl shadow-xl border border-slate-200/80 overflow-hidden backdrop-blur-md">
+<!-- Header: User Profile & Expand Action -->
+<div class="p-4 sm:p-5 pb-3.5 flex items-center justify-between border-b border-gray-100">
+<div class="flex items-center space-x-3.5">
+<!-- User Avatar -->
+<div class="relative">
+<img alt="Priya's Profile" class="w-12 h-12 rounded-full object-cover ring-2 ring-emerald-500" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAFX_JkDRbgNZuwNi2ZdHTmZp8IkYNkM6YAYWwjIYUb36j8FUu7pZ2JX3VrYGyjEbDHLxvIsNIC91rChF5jVUUDfsrvbfIAhyp8DE1_IcKzzOYabxgy7vTkRArBL1k0GOWA7SaMIjPljswmXx7H-NvZetygWR2Ht9MXLqEHdW-Z1DPVu5lUFrQra1Gr8WeRQRxiKuqiRPmyAi_QfbSuVpfyCBHa4M7ZfpucWPs1uLF-K3-_BUsU35oq4w"/>
+<span class="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-500 border-2 border-white rounded-full"></span>
+</div>
+<!-- Name and Live Timestamp -->
+<div>
+<h2 class="text-base font-bold text-slate-900 leading-tight">Priya's Live Location</h2>
+<div class="flex items-center text-xs text-slate-500 mt-1 space-x-1.5">
+<span class="inline-flex items-center text-emerald-600 font-semibold">
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5"></span>
+                  Live
+                </span>
+<span>•</span>
+<span>10 Oct 2024, 10:06 AM</span>
+</div>
+</div>
+</div>
+<!-- Collapse / Expand chevron toggles -->
+<div class="flex flex-col items-center justify-center space-y-0.5 text-slate-400 hover:text-slate-600 cursor-pointer p-1">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M5 15l7-7 7 7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<svg class="w-4 h-4 -mt-2" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</div>
+</div>
+<!-- Body Details: Sharing Status, Battery, and Live Address -->
+<div class="p-4 sm:p-5 pt-3.5 space-y-3.5 bg-slate-50/40">
+<!-- Sharing Active Indicator -->
+<div class="flex items-start space-x-3 text-sm">
+<div class="text-emerald-600 mt-0.5 shrink-0">
+<svg class="w-5 h-5 fill-current" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" fill-rule="evenodd"></path>
+</svg>
+</div>
+<div>
+<p class="font-medium text-slate-900 leading-snug">Sharing Active</p>
+<p class="text-xs text-slate-500">1 hour 50 minutes</p>
+</div>
+</div>
+<!-- Battery Status -->
+<div class="flex items-center space-x-3 text-sm">
+<div class="text-slate-500 shrink-0">
+<!-- Battery Icon with Level -->
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<rect height="12" rx="2" stroke-linecap="round" stroke-linejoin="round" width="17" x="2" y="6"></rect>
+<path d="M21 10v4" stroke-linecap="round"></path>
+<rect fill="#22c55e" height="7" rx="1" stroke="none" width="9.5" x="4.5" y="8.5"></rect>
+</svg>
+</div>
+<p class="text-sm font-medium text-slate-800">Battery 72%</p>
+</div>
+<!-- Current Location Address -->
+<div class="flex items-start space-x-3 text-sm">
+<div class="text-emerald-600 mt-0.5 shrink-0">
+<svg class="w-5 h-5 fill-current" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" fill-rule="evenodd"></path>
+</svg>
+</div>
+<p class="text-sm text-slate-700 leading-snug">
+              Near Central Street, Anna Nagar, Chennai
+            </p>
+</div>
+</div>
+</div>
+</div>
+<!-- END: RecipientLiveCard -->
+</main>
+<!-- END: LiveLocationInterface -->
+<!-- BEGIN: InteractiveScripts -->
+<script data-purpose="toggle-handling">
+    document.addEventListener('DOMContentLoaded', () => {
+      // Setup minor UI behavior for zoom controls
+      const zoomButtons = document.querySelectorAll('[data-purpose="zoom-controls"] button');
+      zoomButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          btn.classList.add('bg-slate-100');
+          setTimeout(() => btn.classList.remove('bg-slate-100'), 150);
+        });
+      });
+    });
+  </script>
+<!-- END: InteractiveScripts -->
+</body></html>

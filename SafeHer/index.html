@@ -1,0 +1,2059 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SafeHer Route - Safer Journeys. Smarter Choices.</title>
+  
+  <!-- Tailwind CSS CDN with forms & container queries -->
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              200: '#a7f3d0',
+              300: '#6ee7b7',
+              400: '#34d399',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+              dark: '#0e3a2f',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet CSS for OpenStreetMap Fallback -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <!-- Google Maps Platform Setup & SDK -->
+  <script>
+    window.GOOGLE_MAPS_API_KEY = "AIzaSyDKd9IJkPHG83xJpe2Vs90E3Uzi6Xr7lLw";
+    window.isGoogleMapsLoaded = false;
+    window.isGoogleMapsAuthFailed = false;
+
+    // Suppress Google error popup if project has ApiNotActivatedMapError
+    window.gm_authFailure = function() {
+      console.warn('⚠️ [SafeHer] Google Maps project activation pending. Resilient SafeHer Map Engine is active.');
+      window.isGoogleMapsAuthFailed = true;
+      if (window.SafeHerMap && typeof window.SafeHerMap.handleGoogleAuthFailure === 'function') {
+        window.SafeHerMap.handleGoogleAuthFailure();
+      }
+    };
+
+    window.onGoogleMapsLoaded = function() {
+      console.log('🗺️ [SafeHer] Google Maps Platform script loaded.');
+      window.isGoogleMapsLoaded = true;
+      if (window.SafeHerMap) {
+        window.SafeHerMap.onGoogleMapsReady();
+      }
+    };
+  </script>
+  <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDKd9IJkPHG83xJpe2Vs90E3Uzi6Xr7lLw&libraries=places,geometry&callback=onGoogleMapsLoaded"></script>
+
+  <!-- Custom Styles -->
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="bg-[#fcfdfd] text-slate-800 font-sans antialiased min-h-screen flex flex-col justify-between selection:bg-brand-500 selection:text-white">
+
+  <!-- ========================================== -->
+  <!-- MAIN HEADER / NAVBAR                       -->
+  <!-- ========================================== -->
+  <header class="w-full bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-40 shadow-xs">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between">
+      <!-- SafeHer Brand Logo -->
+      <a class="flex items-center gap-3 group cursor-pointer" data-nav-target="landing" href="#landing">
+        <div class="w-10 h-10 rounded-xl bg-brand-700 flex items-center justify-center shadow-md shadow-brand-700/20 text-white transition-transform group-hover:scale-105">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="M10 12c1.5-2 2.5-2 4-4" stroke-width="2"></path>
+            <path d="M10 17c1.5-2 2.5-3 4-6" stroke-width="2"></path>
+          </svg>
+        </div>
+        <span class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">SafeHer <span class="text-brand-600">Route</span></span>
+      </a>
+
+      <!-- Center Desktop Navigation -->
+      <nav class="hidden md:flex items-center gap-7 text-[15px] font-medium text-slate-600">
+        <a class="hover:text-brand-700 transition-colors py-1" data-nav-target="home" href="#home">Home</a>
+        <a class="hover:text-brand-700 transition-colors py-1" data-nav-target="routes" href="#routes">Routes</a>
+        <a class="hover:text-brand-700 transition-colors py-1" data-nav-target="navigation" href="#navigation">Navigation</a>
+        <a class="hover:text-red-600 transition-colors py-1 flex items-center gap-1.5 text-slate-700 font-semibold" data-nav-target="sos" href="#sos">
+          <span class="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
+          SOS
+        </a>
+        <a class="hover:text-brand-700 transition-colors py-1" data-nav-target="alerts" href="#alerts">Alerts</a>
+        <a class="hover:text-brand-700 transition-colors py-1" data-nav-target="facilities" href="#facilities">Facilities</a>
+        <a class="hover:text-brand-700 transition-colors py-1" data-nav-target="profile" href="#profile">Profile</a>
+        <a class="hover:text-brand-700 transition-colors py-1 flex items-center gap-1 text-slate-800 font-semibold" data-nav-target="admin" href="#admin">
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-700">Admin</span>
+        </a>
+      </nav>
+
+      <!-- Right Header Actions -->
+      <div class="flex items-center gap-2.5">
+        <!-- GPS Detect Button -->
+        <button type="button" id="btn-header-gps" class="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition cursor-pointer" title="Detect GPS Location">
+          <span>📍 GPS Detect</span>
+        </button>
+
+        <!-- SafeHer Live Map Status Pill -->
+        <div id="maps-status-pill" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-300 cursor-pointer" title="SafeHer Map Engine: Active">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span id="maps-status-text">🗺️ SafeHer Maps (Live)</span>
+        </div>
+
+        <!-- Supabase Live Connection Pill -->
+        <div id="supabase-status-pill" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200" title="Supabase Connected: jokxdxtzyoiiqtidvlph">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span>DB: Supabase</span>
+        </div>
+
+        <!-- Auth / User Button -->
+        <button type="button" id="btn-header-auth" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 transition cursor-pointer">
+          <img id="header-user-avatar" class="w-4 h-4 rounded-full object-cover hidden ring-1 ring-emerald-600" src="" alt="avatar" />
+          <svg id="header-user-icon" class="w-3.5 h-3.5 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
+          <span id="header-user-label">Sign In</span>
+        </button>
+
+        <!-- Logout Button (Shown when authenticated) -->
+        <button type="button" id="btn-header-logout" class="hidden items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition cursor-pointer" title="Log out of SafeHer">
+          <span>🚪</span>
+          <span class="hidden sm:inline">Logout</span>
+        </button>
+
+        <!-- Header SOS Button -->
+        <button type="button" id="btn-header-sos" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 transition shadow-xs cursor-pointer">
+          <span class="w-2 h-2 rounded-full bg-rose-600 animate-ping"></span>
+          SOS
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================== -->
+  <!-- SCREEN 0: LOGIN & REGISTRATION GATEWAY     -->
+  <!-- ========================================== -->
+  <section id="screen-auth" class="screen-panel flex-col flex-1 hero-glow items-center justify-center p-4 sm:p-6 pb-24 min-h-[calc(100vh-5rem)]">
+    <div class="w-full max-w-lg bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      <!-- Card Top Brand Banner -->
+      <div class="bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-800 p-6 sm:p-8 text-white text-center relative">
+        <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 shadow-inner mb-3">
+          <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="M10 12c1.5-2 2.5-2 4-4"></path>
+            <path d="M10 17c1.5-2 2.5-3 4-6"></path>
+          </svg>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">SafeHer <span class="text-emerald-300">Route</span></h1>
+        <p class="text-xs sm:text-sm text-emerald-100 mt-1 font-medium">Verify your email with a secure token to open the application</p>
+      </div>
+
+      <div class="p-6 sm:p-8">
+        <!-- Auth Tabs: Login vs Register -->
+        <div class="flex items-center bg-slate-100 p-1 rounded-2xl mb-6">
+          <button type="button" id="auth-tab-btn-login" class="flex-1 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer bg-white text-slate-900 shadow-xs">
+            🔑 Sign In
+          </button>
+          <button type="button" id="auth-tab-btn-register" class="flex-1 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer text-slate-600 hover:text-slate-900">
+            📝 Create Account
+          </button>
+        </div>
+
+        <!-- 1. LOGIN SECTION -->
+        <div id="auth-section-login" class="space-y-4">
+          <!-- Step 1: Enter Email to Get Token -->
+          <form id="form-auth-login-request" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Your Email Address</label>
+              <div class="relative">
+                <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                </span>
+                <input type="email" id="auth-login-email" required class="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 text-sm font-medium text-slate-900 outline-none" placeholder="Enter any email address (e.g. user@gmail.com)" value="" />
+              </div>
+              <p class="text-[11px] text-slate-500 mt-1">We'll dispatch a 6-digit authentication token to this email address. Any email address is supported.</p>
+            </div>
+
+            <button type="submit" id="btn-login-send-token" class="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white font-bold rounded-xl text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+              <span>🚀</span>
+              <span>Send Verification Token to Email</span>
+            </button>
+
+            <!-- Quick Demo Shortcuts -->
+            <div class="pt-2">
+              <span class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider text-center mb-2">Or Quick Select User:</span>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" id="btn-quick-fill-priya" class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer">
+                  <span>👩</span>
+                  <span>Priya (User)</span>
+                </button>
+                <button type="button" id="btn-quick-fill-admin" class="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer">
+                  <span>🛡️</span>
+                  <span>Ananya (Admin)</span>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <!-- Step 2: Enter Token to Verify (Hidden until token requested) -->
+          <div id="auth-login-verify-container" class="hidden space-y-4 pt-2">
+            <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block animate-ping mr-1.5"></span>
+              <span class="text-xs font-bold text-emerald-900">Verification Token Sent!</span>
+              <p class="text-xs text-emerald-700 mt-1">Check your inbox at <strong id="auth-login-display-email" class="font-bold underline text-emerald-900">user@email.com</strong></p>
+              <div id="auth-login-dev-hint" class="hidden mt-2 p-2 rounded-lg bg-white border border-emerald-300 text-[11px] text-emerald-800 font-mono"></div>
+            </div>
+
+            <form id="form-auth-login-verify" class="space-y-4">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 text-center">Enter 6-Digit Email Token</label>
+                <input type="text" id="auth-login-token" maxlength="6" required pattern="[0-9]{6}" class="w-full text-center tracking-[0.5em] font-mono text-2xl font-black py-3 rounded-xl border-2 border-emerald-600 focus:ring-4 focus:ring-emerald-100 text-slate-900 outline-none bg-emerald-50/20" placeholder="123456" />
+                <p class="text-[11px] text-slate-400 text-center mt-1">Code expires in 10 minutes</p>
+              </div>
+
+              <button type="submit" id="btn-login-verify-submit" class="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white font-bold rounded-xl text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+                <span>🔓</span>
+                <span>Verify Token & Open SafeHer</span>
+              </button>
+
+              <div class="flex items-center justify-between text-xs pt-1">
+                <button type="button" id="btn-login-change-email" class="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer">
+                  ← Change Email
+                </button>
+                <button type="button" id="btn-login-resend-token" class="text-emerald-700 hover:text-emerald-900 font-bold cursor-pointer">
+                  Resend Token
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- 2. REGISTER SECTION -->
+        <div id="auth-section-register" class="hidden space-y-4">
+          <!-- Step 1: Register Form -->
+          <form id="form-auth-reg-request" class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Full Name</label>
+              <input type="text" id="auth-reg-name" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 text-sm font-medium text-slate-900 outline-none" placeholder="e.g. Priya Sharma" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Email Address (For Token Verification)</label>
+              <input type="email" id="auth-reg-email" required class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 text-sm font-medium text-slate-900 outline-none" placeholder="priya@example.com" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Phone Number</label>
+                <input type="tel" id="auth-reg-phone" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 text-sm font-medium text-slate-900 outline-none" placeholder="+91 98765 43210" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Emergency Notes</label>
+                <input type="text" id="auth-reg-notes" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 text-sm font-medium text-slate-900 outline-none" placeholder="Blood group / Allergies" />
+              </div>
+            </div>
+
+            <button type="submit" id="btn-reg-send-token" class="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white font-bold rounded-xl text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer mt-2">
+              <span>🚀</span>
+              <span>Register & Send Verification Token</span>
+            </button>
+          </form>
+
+          <!-- Step 2: Register Token Verify -->
+          <div id="auth-reg-verify-container" class="hidden space-y-4 pt-2">
+            <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block animate-ping mr-1.5"></span>
+              <span class="text-xs font-bold text-emerald-900">Registration Token Sent!</span>
+              <p class="text-xs text-emerald-700 mt-1">Check your inbox at <strong id="auth-reg-display-email" class="font-bold underline text-emerald-900">user@email.com</strong></p>
+              <div id="auth-reg-dev-hint" class="hidden mt-2 p-2 rounded-lg bg-white border border-emerald-300 text-[11px] text-emerald-800 font-mono"></div>
+            </div>
+
+            <form id="form-auth-reg-verify" class="space-y-4">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 text-center">Enter 6-Digit Email Token</label>
+                <input type="text" id="auth-reg-token" maxlength="6" required pattern="[0-9]{6}" class="w-full text-center tracking-[0.5em] font-mono text-2xl font-black py-3 rounded-xl border-2 border-emerald-600 focus:ring-4 focus:ring-emerald-100 text-slate-900 outline-none bg-emerald-50/20" placeholder="123456" />
+                <p class="text-[11px] text-slate-400 text-center mt-1">Code expires in 10 minutes</p>
+              </div>
+
+              <button type="submit" id="btn-reg-verify-submit" class="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white font-bold rounded-xl text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+                <span>🎉</span>
+                <span>Confirm Token & Open SafeHer</span>
+              </button>
+
+              <div class="flex items-center justify-between text-xs pt-1">
+                <button type="button" id="btn-reg-change-details" class="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer">
+                  ← Back to Details
+                </button>
+                <button type="button" id="btn-reg-resend-token" class="text-emerald-700 hover:text-emerald-900 font-bold cursor-pointer">
+                  Resend Token
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- 3. EMAIL / SMTP CONFIGURATION DRAWER -->
+        <div class="mt-6 pt-5 border-t border-slate-100">
+          <details class="group">
+            <summary class="flex items-center justify-between cursor-pointer text-xs font-semibold text-slate-500 hover:text-slate-800 select-none">
+              <span class="flex items-center gap-1.5">
+                <span>⚙️</span>
+                <span>Email Authentication Server Status</span>
+                <span id="resend-status-pill" class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">🟢 Gmail SMTP Active</span>
+              </span>
+              <span class="transition group-open:rotate-180">▾</span>
+            </summary>
+            <div class="mt-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-2.5">
+              <div class="p-2.5 bg-emerald-50 rounded-lg border border-emerald-200 text-emerald-900">
+                <div class="font-bold flex items-center gap-1.5 mb-1">
+                  <span>✅</span>
+                  <span>Universal Token Delivery Active</span>
+                </div>
+                <p class="text-[11px] leading-relaxed">
+                  Connected to Gmail SMTP: <strong class="font-mono">bashaips91619@gmail.com</strong>.
+                  Verification tokens can now be delivered to <strong>any email address</strong> entered by the user.
+                </p>
+              </div>
+              <p>Optional: Configure fallback Resend API Key:</p>
+              <div class="flex items-center gap-2">
+                <input type="text" id="input-resend-api-key" placeholder="re_123456789..." class="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-xs text-slate-900 bg-white" />
+                <button type="button" id="btn-save-resend-key" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shrink-0 cursor-pointer">
+                  Save Key
+                </button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ========================================== -->
+  <!-- SCREEN 1: LANDING PAGE                     -->
+  <!-- ========================================== -->
+  <section id="screen-landing" class="screen-panel flex-col flex-1 hero-glow pb-24">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12 w-full flex-grow flex flex-col justify-center">
+      <!-- Hero Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-4 items-center mb-10 lg:mb-14">
+        <!-- Left Hero Copy Column -->
+        <div class="lg:col-span-5 flex flex-col items-start text-left z-10">
+          <h1 class="text-4xl sm:text-5xl lg:text-[54px] font-extrabold text-slate-900 tracking-tight leading-[1.15]">
+            SafeHer <span class="text-brand-600">Route</span>
+          </h1>
+          <p class="text-xl sm:text-2xl font-bold text-slate-800 mt-2 tracking-tight">
+            Safer Journeys. Smarter Choices.
+          </p>
+          <p class="mt-4 text-base sm:text-lg text-slate-600 leading-relaxed max-w-md">
+            AI-powered navigation, community alerts and emergency support for a safer tomorrow.
+          </p>
+          <!-- Hero Action Buttons -->
+          <div class="mt-8 flex flex-wrap items-center gap-4">
+            <button type="button" data-nav-target="home" class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-full text-base font-semibold text-white bg-brand-dark hover:bg-brand-900 shadow-md transition-all hover:translate-x-0.5 cursor-pointer">
+              <span>Get Started</span>
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M14 5l7 7m0 0l-7 7m7-7H3" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </button>
+            <button type="button" onclick="document.getElementById('features-section').scrollIntoView({behavior:'smooth'})" class="inline-flex items-center px-6 py-3.5 rounded-full text-base font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 transition-colors shadow-xs cursor-pointer">
+              Learn More
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Hero Graphic -->
+        <div class="lg:col-span-7 relative flex justify-center items-center w-full min-h-[360px] sm:min-h-[440px]">
+          <div class="relative w-full h-[380px] sm:h-[460px] max-w-2xl flex items-center justify-center">
+            <svg class="w-full h-full" fill="none" viewBox="0 0 720 480" xmlns="http://www.w3.org/2000/svg">
+              <ellipse cx="480" cy="360" fill="#e2fbe8" rx="360" ry="160"></ellipse>
+              <ellipse cx="640" cy="380" fill="#cbf7d8" rx="220" ry="120"></ellipse>
+              <g fill="#86efac" opacity="0.6">
+                <rect height="40" rx="3" width="16" x="520" y="240"></rect>
+                <rect height="60" rx="3" width="22" x="545" y="220"></rect>
+                <rect height="30" rx="3" width="18" x="575" y="250"></rect>
+                <rect height="45" rx="3" width="26" x="605" y="235"></rect>
+                <circle cx="430" cy="285" fill="#86efac" r="24"></circle>
+                <circle cx="460" cy="290" fill="#4ade80" r="18"></circle>
+                <circle cx="390" cy="300" fill="#a7f3d0" r="20"></circle>
+              </g>
+              <path d="M120 480 C 260 460, 240 370, 360 340 C 460 310, 480 250, 540 180" fill="none" stroke="#10b981" stroke-linecap="round" stroke-opacity="0.85" stroke-width="56"></path>
+              <path d="M120 480 C 260 460, 240 370, 360 340 C 460 310, 480 250, 540 180" fill="none" stroke="#ffffff" stroke-dasharray="14 14" stroke-linecap="round" stroke-width="4"></path>
+              <g transform="translate(528, 120)">
+                <ellipse cx="14" cy="46" fill="#000000" fill-opacity="0.15" rx="10" ry="4"></ellipse>
+                <path d="M14 0 C6.268 0 0 6.268 0 14 C0 24.5 14 42 14 42 C14 42 28 24.5 28 14 C28 6.268 21.732 0 14 0 Z" fill="#ef4444"></path>
+                <circle cx="14" cy="14" fill="#ffffff" r="5.5"></circle>
+              </g>
+            </svg>
+            <div class="absolute left-10 sm:left-24 bottom-2 sm:bottom-4 w-60 sm:w-72 h-[340px] pointer-events-none z-20">
+              <svg class="w-full h-full drop-shadow-xl" fill="none" viewBox="0 0 240 320" xmlns="http://www.w3.org/2000/svg">
+                <path d="M70 70 C 40 100, 30 180, 60 210 C 75 190, 85 150, 85 120 Z" fill="#1e293b"></path>
+                <path d="M92 140 C 85 160, 80 220, 85 280 L 140 280 C 145 220, 140 170, 130 140 Z" fill="#ea580c"></path>
+                <path d="M55 130 C 50 160, 52 210, 75 225 C 80 200, 78 150, 70 130 Z" fill="#064e3b" stroke="#047857" stroke-width="2"></path>
+                <ellipse cx="106" cy="85" fill="#fed7aa" rx="18" ry="24" transform="rotate(10 106 85)"></ellipse>
+                <path d="M95 62 C 105 50, 130 55, 126 80 C 118 78, 105 74, 95 62 Z" fill="#0f172a"></path>
+                <path d="M125 150 C 140 170, 160 180, 175 165 C 165 155, 145 140, 125 150 Z" fill="#fed7aa"></path>
+                <rect fill="#1e293b" height="30" rx="3" stroke="#ffffff" stroke-width="1.5" transform="rotate(-15 168 140)" width="16" x="168" y="140"></rect>
+                <rect fill="#34d399" height="20" rx="1.5" transform="rotate(-15 171 144)" width="10" x="171" y="144"></rect>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Feature Cards Section -->
+      <section id="features-section" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <article data-nav-target="home" class="bg-white rounded-2xl p-6 border border-slate-100 custom-shadow-card hover:shadow-lg transition-all duration-200 text-center flex flex-col items-center group cursor-pointer">
+          <div class="w-14 h-14 rounded-full bg-emerald-50 text-brand-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+          </div>
+          <h2 class="text-lg font-bold text-slate-800 mb-1.5">Safe Navigation</h2>
+          <p class="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[210px]">Choose safer, faster and shorter routes.</p>
+        </article>
+
+        <article data-nav-target="facilities" class="bg-white rounded-2xl p-6 border border-slate-100 custom-shadow-card hover:shadow-lg transition-all duration-200 text-center flex flex-col items-center group cursor-pointer">
+          <div class="w-14 h-14 rounded-full bg-emerald-50 text-brand-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><rect height="20" rx="2" ry="2" width="16" x="4" y="2"></rect><path d="M9 22v-4h6v4"></path></svg>
+          </div>
+          <h2 class="text-lg font-bold text-slate-800 mb-1.5">Nearby Facilities</h2>
+          <p class="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[210px]">Find police stations, hospitals and more.</p>
+        </article>
+
+        <article data-nav-target="sos" class="bg-white rounded-2xl p-6 border border-slate-100 custom-shadow-card hover:shadow-lg transition-all duration-200 text-center flex flex-col items-center group cursor-pointer">
+          <div class="w-14 h-14 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center mb-4 relative group-hover:scale-110 transition-transform">
+            <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path clip-rule="evenodd" d="M12 1.5l8.5 4.25v6.2c0 5.48-3.62 10.6-8.5 12.05-4.88-1.45-8.5-6.57-8.5-12.05V5.75L12 1.5zm0 5.5a1.2 1.2 0 00-1.2 1.2v3.6a1.2 1.2 0 102.4 0V8.2A1.2 1.2 0 0012 7zm0 7.8a1.3 1.3 0 100 2.6 1.3 1.3 0 000-2.6z" fill-rule="evenodd"></path></svg>
+            <span class="absolute -top-1 -right-1 bg-red-600 text-[10px] font-black text-white px-1.5 py-0.5 rounded-full shadow-xs">SOS!</span>
+          </div>
+          <h2 class="text-lg font-bold text-slate-800 mb-1.5">SOS Support</h2>
+          <p class="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[210px]">Quick emergency assistance.</p>
+        </article>
+
+        <article data-nav-target="alerts" class="bg-white rounded-2xl p-6 border border-slate-100 custom-shadow-card hover:shadow-lg transition-all duration-200 text-center flex flex-col items-center group cursor-pointer">
+          <div class="w-14 h-14 rounded-full bg-emerald-50 text-brand-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+          </div>
+          <h2 class="text-lg font-bold text-slate-800 mb-1.5">Community Alerts</h2>
+          <p class="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[210px]">Stay informed with verified alerts.</p>
+        </article>
+      </section>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- SCREEN 2: HOME MAP & SEARCH                -->
+  <!-- ========================================== -->
+  <section id="screen-home" class="screen-panel flex-col flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 pb-24">
+    <div class="relative w-full h-[760px] rounded-2xl overflow-hidden border border-slate-200 shadow-lg bg-slate-200 flex flex-col justify-between">
+      <!-- Google Maps / Leaflet Map Canvas -->
+      <div id="home-leaflet-map" class="absolute inset-0 z-0"></div>
+
+      <!-- Floating Map Layer & Engine Bar -->
+      <div class="absolute top-4 right-4 z-20 flex flex-wrap items-center gap-2">
+        <div id="home-gps-coords-pill" class="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-slate-200 flex items-center gap-1.5 text-xs font-mono font-bold text-slate-800">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+          <span id="gps-coords-display">13.08480° N, 80.21400° E</span>
+        </div>
+        <div class="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-slate-200 flex items-center gap-1.5 text-xs font-bold text-slate-800">
+          <span class="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
+          <select id="select-home-map-layer" class="bg-transparent border-0 text-xs font-bold text-slate-800 py-0 pl-1 pr-6 focus:ring-0 cursor-pointer">
+            <option value="roadmap">🗺️ Google Roadmap</option>
+            <option value="satellite">🛰️ Satellite View</option>
+            <option value="hybrid">🌐 Hybrid View</option>
+            <option value="terrain">⛰️ Terrain View</option>
+            <option value="streets">🏙️ SafeHer Streets</option>
+          </select>
+        </div>
+        <button id="btn-toggle-traffic" class="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer transition" title="Toggle Real-time Live Traffic">
+          <span>🚦 Traffic</span>
+        </button>
+        <button id="btn-recenter-home" class="bg-white/95 backdrop-blur-md px-3.5 py-1.5 rounded-xl shadow-md border border-blue-300 hover:bg-blue-50 text-xs font-bold text-blue-700 flex items-center gap-1.5 cursor-pointer transition" title="Recenter to Live GPS Location">
+          <span class="w-2 h-2 rounded-full bg-blue-600 animate-ping"></span>
+          <span>🎯 Live GPS</span>
+        </button>
+      </div>
+
+      <!-- Permission Overlay Banner -->
+      <div id="location-permission-banner" class="relative z-20 m-4 sm:m-6">
+        <div class="bg-white/95 backdrop-blur-md rounded-xl p-4 sm:p-5 shadow-lg border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="flex items-center space-x-3.5">
+            <div class="w-11 h-11 rounded-full bg-emerald-700 shrink-0 flex items-center justify-center text-white">
+              <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"></path></svg>
+            </div>
+            <div>
+              <h2 class="text-base font-bold text-slate-900 leading-snug">Allow location access</h2>
+              <p class="text-xs sm:text-sm text-slate-500">Get your current location and nearby support zones for safer routes.</p>
+            </div>
+          </div>
+          <div class="flex items-center space-x-3">
+            <button id="btn-allow-location" class="px-6 py-2 bg-brand-dark hover:bg-slate-900 text-white text-sm font-semibold rounded-lg shadow-xs cursor-pointer">Allow</button>
+            <button id="btn-not-now-location" class="px-5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-lg cursor-pointer">Not now</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Route Search Floating Panel -->
+      <div class="relative z-20 m-4 sm:m-6 mt-auto">
+        <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-2xl border border-slate-200 max-w-4xl mx-auto backdrop-blur-xs">
+          <div class="flex flex-col gap-3">
+            <div class="relative bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex flex-col justify-between">
+              <div class="flex items-center space-x-3 py-1.5 border-b border-slate-200">
+                <span class="w-3.5 h-3.5 rounded-full bg-emerald-600 ring-4 ring-emerald-100 shrink-0"></span>
+                <input id="input-origin" class="w-full bg-transparent border-0 p-0 text-slate-800 text-sm sm:text-base font-medium focus:ring-0" type="text" value="Current Location" />
+              </div>
+              <div class="flex items-center space-x-3 py-1.5 pt-2.5 relative">
+                <span class="text-rose-500 shrink-0">
+                  <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"></path></svg>
+                </span>
+                <input id="input-destination" class="w-full bg-transparent border-0 p-0 text-slate-800 text-sm sm:text-base focus:ring-0" placeholder="Where to? (e.g. Marina Beach, Airport, Tidel Park)" type="text" value="Central Street, Anna Nagar, Chennai" autocomplete="off" />
+              </div>
+              <button id="btn-swap-locations" class="absolute right-4 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white border border-slate-200 shadow-xs flex items-center justify-center text-slate-500 hover:text-slate-800 cursor-pointer" title="Swap locations">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M7 16V4m0 0L3 8m4-4l4 4m6 4v12m0 0l4-4m-4 4l-4-4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+              </button>
+              <!-- Live Autocomplete Suggestions Dropdown -->
+              <div id="search-suggestions-dropdown" class="hidden absolute left-0 right-14 top-full mt-2 bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 max-h-72 overflow-y-auto divide-y divide-slate-100 backdrop-blur-md"></div>
+            </div>
+
+            <!-- Quick Destination Pills -->
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+              <span class="text-[11px] font-bold text-slate-400 shrink-0 uppercase tracking-wider">Quick:</span>
+              <button type="button" class="quick-dest-chip shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Tidel Park, Tharamani, Chennai">🏢 Tidel Park</button>
+              <button type="button" class="quick-dest-chip shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Marina Beach Light House, Chennai">🏖️ Marina Beach</button>
+              <button type="button" class="quick-dest-chip shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Chennai Central Hub, Park Town">🚆 Central Hub</button>
+              <button type="button" class="quick-dest-chip shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Phoenix Marketcity, Velachery">🛍️ Phoenix Mall</button>
+              <button type="button" class="quick-dest-chip shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Apollo Hospitals, Greams Road">🏥 Apollo Hospital</button>
+              <button type="button" class="quick-dest-chip shrink-0 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Chennai International Airport">✈️ Airport</button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button id="btn-find-routes" class="w-full py-3 bg-brand-dark hover:bg-brand-900 text-white font-semibold rounded-xl text-center shadow-md transition-all cursor-pointer flex items-center justify-center gap-2">
+                <svg class="w-4 h-4 fill-none stroke-current" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.35-4.35"></path></svg>
+                <span>Find Real-Time Routes</span>
+              </button>
+              <button id="btn-home-randomize-routes" class="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-xl text-center shadow-md transition-all cursor-pointer flex items-center justify-center gap-2">
+                <span>🎲</span>
+                <span>Randomize / Live Routes</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- SCREEN 3: ROUTE OPTIONS & MY ROUTES        -->
+  <!-- ========================================== -->
+  <section id="screen-routes" class="screen-panel flex-col flex-1 max-w-7xl mx-auto px-4 sm:px-6 py-8 w-full pb-24">
+    <div class="mb-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2 mb-1">
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">Route Intelligence</span>
+          <span class="text-xs text-slate-400">GPS Live Ground Truth</span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">Route Options & Saved Corridors</h1>
+        <p class="text-sm text-slate-500 mt-0.5">Compare routes with real-time support facilities, high-illumination streetlights, and CCTV monitoring.</p>
+      </div>
+      <button data-nav-target="home" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 cursor-pointer shadow-2xs">
+        ← Search Other Locations
+      </button>
+    </div>
+
+    <!-- Real-Time Destination Switcher & Route Generator -->
+    <div class="mb-6 p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-base">📍</span>
+          <span class="text-sm font-bold text-slate-900">Destination Corridors (Real-Time GPS)</span>
+          <span id="route-dest-badge" class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">Central Street Hub</span>
+        </div>
+        <button type="button" id="btn-routes-randomize" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-xs transition cursor-pointer self-start sm:self-auto">
+          <span>🎲</span>
+          <span>Generate Real-Time Random Routes</span>
+        </button>
+      </div>
+      <div class="relative mb-3">
+        <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <span class="text-slate-400">🔍</span>
+          <input id="input-routes-search-dest" type="text" placeholder="Search destination (e.g. Marina Beach, Airport, Apollo Hospital)..." class="w-full bg-transparent border-0 p-0 text-slate-800 text-xs sm:text-sm focus:ring-0" autocomplete="off" />
+          <button id="btn-routes-search-go" type="button" class="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg shrink-0 transition cursor-pointer">Find Route</button>
+        </div>
+        <div id="routes-search-suggestions-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl shadow-2xl border border-slate-200 z-50 max-h-60 overflow-y-auto divide-y divide-slate-100"></div>
+      </div>
+      <div class="flex flex-wrap gap-2" id="routes-dest-pills">
+        <button type="button" class="route-dest-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Tidel Park, Tharamani, Chennai">🏢 Tidel Park</button>
+        <button type="button" class="route-dest-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Marina Beach Light House, Chennai">🏖️ Marina Beach</button>
+        <button type="button" class="route-dest-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Chennai Central Hub, Park Town">🚆 Central Hub</button>
+        <button type="button" class="route-dest-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Phoenix Marketcity, Velachery">🛍️ Phoenix Mall</button>
+        <button type="button" class="route-dest-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Apollo Hospitals, Greams Road">🏥 Apollo Hospital</button>
+        <button type="button" class="route-dest-pill px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer" data-dest="Chennai International Airport">✈️ Airport</button>
+      </div>
+    </div>
+
+    <!-- Map Preview of Selected Route -->
+    <div id="routes-preview-container" class="mb-8 rounded-2xl overflow-hidden border border-slate-200 shadow-md h-[320px] relative">
+      <div id="routes-preview-map" class="w-full h-full"></div>
+      <div class="absolute top-3 left-3 z-20 bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-lg shadow-xs text-xs font-semibold text-slate-800 border border-slate-200 flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span>Previewing: <strong id="preview-route-title" class="text-brand-700">Support-Facility-Based Route (5.8 km)</strong></span>
+      </div>
+      <div class="absolute top-3 right-3 z-20 flex items-center gap-2">
+        <button id="btn-preview-randomize" class="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-lg shadow-xs text-xs font-bold text-emerald-800 hover:bg-emerald-50 border border-emerald-300 flex items-center gap-1 cursor-pointer transition" title="Randomize Route Paths">
+          <span>🎲 Shuffle</span>
+        </button>
+        <button id="btn-preview-recenter" class="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-lg shadow-xs text-xs font-bold text-blue-700 hover:bg-blue-50 border border-blue-300 flex items-center gap-1.5 cursor-pointer transition" title="Center to My Live GPS Position">
+          <span class="w-2 h-2 rounded-full bg-blue-600 animate-ping"></span>
+          <span>🎯 Live GPS</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 3 Route Cards Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+      <!-- Card 1: Support-Facility-Based Route (Recommended) -->
+      <article data-preview-route="r1" id="route-card-r1" class="route-option-card active bg-white rounded-2xl border-2 border-emerald-600 ring-4 ring-emerald-100/70 p-6 flex flex-col justify-between shadow-md transition-all duration-200 cursor-pointer relative">
+        <div>
+          <div class="flex items-start justify-between gap-3 mb-2">
+            <div class="flex items-center space-x-2.5">
+              <div class="w-9 h-9 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-700 shrink-0 border border-emerald-200">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+              </div>
+              <div>
+                <h2 class="font-bold text-slate-900 text-base leading-snug">Support-Facility-Based Route</h2>
+                <span class="text-[11px] text-emerald-700 font-semibold flex items-center gap-1 mt-0.5">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  92/100 Safety Score • Highest Support Density
+                </span>
+              </div>
+            </div>
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-800 text-white shadow-2xs shrink-0">
+              ★ Recommended
+            </span>
+          </div>
+
+          <p class="text-xs text-slate-500 mb-5 pl-11.5">Route with better availability of nearby support facilities</p>
+
+          <!-- Distance & Time -->
+          <div class="grid grid-cols-2 gap-3 py-3 px-4 rounded-xl bg-slate-50 border border-slate-100 mb-5 text-slate-900">
+            <div>
+              <span id="card-r1-dist" class="text-xl font-black text-slate-900 tracking-tight">5.8 km</span>
+              <span class="text-[11px] text-slate-400 block font-medium">Distance</span>
+            </div>
+            <div>
+              <span id="card-r1-time" class="text-xl font-black text-emerald-700 tracking-tight">18 mins</span>
+              <span class="text-[11px] text-slate-400 block font-medium">Est. Time</span>
+            </div>
+          </div>
+
+          <!-- 4 Facility indicators with click-to-inspect -->
+          <div class="grid grid-cols-4 gap-2 text-center mb-5">
+            <button type="button" data-route-id="r1" data-inspect-fac="Police" class="p-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 flex flex-col items-center transition cursor-pointer" title="Police Stations along this route">
+              <span id="card-r1-police" class="text-xs font-bold text-emerald-800">Police (3)</span>
+              <span class="w-2 h-2 rounded-full bg-emerald-500 mt-1 shadow-2xs"></span>
+            </button>
+            <button type="button" data-route-id="r1" data-inspect-fac="Hospital" class="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 flex flex-col items-center transition cursor-pointer" title="Hospitals with 24/7 Emergency">
+              <span id="card-r1-hospital" class="text-xs font-bold text-rose-700">Hospital (2)</span>
+              <span class="w-2 h-2 rounded-full bg-rose-500 mt-1 shadow-2xs"></span>
+            </button>
+            <button type="button" data-route-id="r1" data-inspect-fac="Pharmacy" class="p-2 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 flex flex-col items-center transition cursor-pointer" title="Pharmacies along route">
+              <span id="card-r1-pharmacy" class="text-xs font-bold text-teal-700">Pharmacy (4)</span>
+              <span class="w-2 h-2 rounded-full bg-teal-500 mt-1 shadow-2xs"></span>
+            </button>
+            <button type="button" data-route-id="r1" data-inspect-fac="Metro" class="p-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 flex flex-col items-center transition cursor-pointer" title="Metro Stations">
+              <span id="card-r1-metro" class="text-xs font-bold text-purple-700">Metro (2)</span>
+              <span class="w-2 h-2 rounded-full bg-purple-500 mt-1 shadow-2xs"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pt-2">
+          <button data-start-nav="r1" class="w-full bg-[#055a40] hover:bg-[#044732] active:scale-[0.99] text-white py-3 rounded-xl text-sm font-bold shadow-xs transition cursor-pointer flex items-center justify-center gap-2">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>
+            <span>Start Live Navigation</span>
+          </button>
+        </div>
+      </article>
+
+      <!-- Card 2: Shortest Route -->
+      <article data-preview-route="r2" id="route-card-r2" class="route-option-card bg-white rounded-2xl border border-slate-200 hover:border-sky-400 p-6 flex flex-col justify-between shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer relative">
+        <div>
+          <div class="flex items-start justify-between gap-3 mb-2">
+            <div class="flex items-center space-x-2.5">
+              <div class="w-9 h-9 rounded-xl bg-sky-100 flex items-center justify-center text-sky-600 shrink-0 border border-sky-200">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M4.93 19.07L19.07 4.93"></path></svg>
+              </div>
+              <div>
+                <h2 class="font-bold text-slate-900 text-base leading-snug">Shortest Route</h2>
+                <span id="card-r2-score" class="text-[11px] text-sky-700 font-semibold flex items-center gap-1 mt-0.5">
+                  <span class="w-1.5 h-1.5 rounded-full bg-sky-500"></span>
+                  74/100 Safety Score • Minimum Travel Distance
+                </span>
+              </div>
+            </div>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-100 text-sky-800 shrink-0">
+              Direct Path
+            </span>
+          </div>
+
+          <p class="text-xs text-slate-500 mb-5 pl-11.5">Least distance to your destination</p>
+
+          <div class="grid grid-cols-2 gap-3 py-3 px-4 rounded-xl bg-slate-50 border border-slate-100 mb-5 text-slate-900">
+            <div>
+              <span id="card-r2-dist" class="text-xl font-black text-sky-700 tracking-tight">4.9 km</span>
+              <span class="text-[11px] text-slate-400 block font-medium">Distance</span>
+            </div>
+            <div>
+              <span id="card-r2-time" class="text-xl font-black text-slate-900 tracking-tight">20 mins</span>
+              <span class="text-[11px] text-slate-400 block font-medium">Est. Time</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-4 gap-2 text-center mb-5">
+            <button type="button" data-route-id="r2" data-inspect-fac="Police" class="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex flex-col items-center transition cursor-pointer" title="Police Station nearby">
+              <span id="card-r2-police" class="text-xs font-semibold text-slate-700">Police (1)</span>
+              <span class="w-2 h-2 rounded-full bg-slate-400 mt-1"></span>
+            </button>
+            <button type="button" data-route-id="r2" data-inspect-fac="Hospital" class="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 flex flex-col items-center transition cursor-pointer" title="Clinic nearby">
+              <span id="card-r2-hospital" class="text-xs font-semibold text-rose-600">Hospital (1)</span>
+              <span class="w-2 h-2 rounded-full bg-rose-500 mt-1"></span>
+            </button>
+            <button type="button" data-route-id="r2" data-inspect-fac="Pharmacy" class="p-2 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 flex flex-col items-center transition cursor-pointer" title="Pharmacies">
+              <span id="card-r2-pharmacy" class="text-xs font-semibold text-teal-600">Pharmacy (2)</span>
+              <span class="w-2 h-2 rounded-full bg-teal-500 mt-1"></span>
+            </button>
+            <button type="button" data-route-id="r2" data-inspect-fac="Metro" class="p-2 rounded-xl bg-slate-50 opacity-60 border border-slate-200 flex flex-col items-center transition cursor-pointer" title="Metro Stations">
+              <span id="card-r2-metro" class="text-xs font-semibold text-slate-400">Metro (0)</span>
+              <span class="w-2 h-2 rounded-full bg-slate-300 mt-1"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pt-2">
+          <button data-start-nav="r2" class="w-full bg-[#055a40] hover:bg-[#044732] active:scale-[0.99] text-white py-3 rounded-xl text-sm font-bold shadow-xs transition cursor-pointer flex items-center justify-center gap-2">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>
+            <span>Start Live Navigation</span>
+          </button>
+        </div>
+      </article>
+
+      <!-- Card 3: Fastest Route -->
+      <article data-preview-route="r3" id="route-card-r3" class="route-option-card bg-white rounded-2xl border border-slate-200 hover:border-amber-400 p-6 flex flex-col justify-between shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer relative">
+        <div>
+          <div class="flex items-start justify-between gap-3 mb-2">
+            <div class="flex items-center space-x-2.5">
+              <div class="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center text-amber-500 shrink-0 border border-amber-200">
+                <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg>
+              </div>
+              <div>
+                <h2 class="font-bold text-slate-900 text-base leading-snug">Fastest Route</h2>
+                <span id="card-r3-score" class="text-[11px] text-amber-700 font-semibold flex items-center gap-1 mt-0.5">
+                  <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                  83/100 Safety Score • Lowest Travel Time
+                </span>
+              </div>
+            </div>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 shrink-0">
+              ⚡ Express
+            </span>
+          </div>
+
+          <p class="text-xs text-slate-500 mb-5 pl-11.5">Lowest estimated travel time</p>
+
+          <div class="grid grid-cols-2 gap-3 py-3 px-4 rounded-xl bg-slate-50 border border-slate-100 mb-5 text-slate-900">
+            <div>
+              <span id="card-r3-dist" class="text-xl font-black text-slate-900 tracking-tight">6.2 km</span>
+              <span class="text-[11px] text-slate-400 block font-medium">Distance</span>
+            </div>
+            <div>
+              <span id="card-r3-time" class="text-xl font-black text-amber-600 tracking-tight">15 mins</span>
+              <span class="text-[11px] text-slate-400 block font-medium">Est. Time</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-4 gap-2 text-center mb-5">
+            <button type="button" data-route-id="r3" data-inspect-fac="Police" class="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex flex-col items-center transition cursor-pointer" title="Highway Patrol Post">
+              <span id="card-r3-police" class="text-xs font-semibold text-slate-700">Police (1)</span>
+              <span class="w-2 h-2 rounded-full bg-slate-400 mt-1"></span>
+            </button>
+            <button type="button" data-route-id="r3" data-inspect-fac="Hospital" class="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 flex flex-col items-center transition cursor-pointer" title="Medical Center">
+              <span id="card-r3-hospital" class="text-xs font-semibold text-rose-600">Hospital (1)</span>
+              <span class="w-2 h-2 rounded-full bg-rose-500 mt-1"></span>
+            </button>
+            <button type="button" data-route-id="r3" data-inspect-fac="Pharmacy" class="p-2 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 flex flex-col items-center transition cursor-pointer" title="Pharmacies">
+              <span id="card-r3-pharmacy" class="text-xs font-semibold text-teal-600">Pharmacy (2)</span>
+              <span class="w-2 h-2 rounded-full bg-teal-500 mt-1"></span>
+            </button>
+            <button type="button" data-route-id="r3" data-inspect-fac="Metro" class="p-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 flex flex-col items-center transition cursor-pointer" title="Metro Station">
+              <span id="card-r3-metro" class="text-xs font-semibold text-purple-600">Metro (1)</span>
+              <span class="w-2 h-2 rounded-full bg-purple-500 mt-1"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pt-2">
+          <button data-start-nav="r3" class="w-full bg-[#055a40] hover:bg-[#044732] active:scale-[0.99] text-white py-3 rounded-xl text-sm font-bold shadow-xs transition cursor-pointer flex items-center justify-center gap-2">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>
+            <span>Start Live Navigation</span>
+          </button>
+        </div>
+      </article>
+    </div>
+
+    <!-- Active Route Corridor Checkpoint Inspector -->
+    <div id="route-checkpoints-panel" class="p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
+        <div class="flex items-center gap-2.5">
+          <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center text-base font-bold shadow-2xs">🛡️</span>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900" id="checkpoints-panel-title">Corridor Facilities & Emergency Checkpoints: Support-Facility-Based Route</h3>
+            <p class="text-xs text-slate-500" id="checkpoints-panel-desc">All facilities along this route have verified 24/7 staff and emergency direct phone contact.</p>
+          </div>
+        </div>
+        <span id="checkpoints-panel-score" class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 self-start sm:self-auto border border-emerald-200">
+          92/100 Safety Score Verified
+        </span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" id="checkpoints-items-grid">
+        <!-- Rendered dynamically for active route -->
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- SCREEN 4: LIVE NAVIGATION                  -->
+  <!-- ========================================== -->
+  <section id="screen-navigation" class="screen-panel flex-col flex-1 relative w-full h-[calc(100vh-5rem)] overflow-hidden pb-20">
+    <!-- Fullscreen Google Map / Leaflet Canvas -->
+    <div id="nav-leaflet-map" class="absolute inset-0 z-0"></div>
+
+    <!-- Navigation Floating Layer Control -->
+    <div class="absolute top-4 sm:top-6 right-4 sm:right-6 z-20 flex items-center gap-2">
+      <div class="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-slate-200 flex items-center gap-1.5 text-xs font-bold text-slate-800">
+        <span class="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
+        <select id="select-nav-map-layer" class="bg-transparent border-0 text-xs font-bold text-slate-800 py-0 pl-1 pr-5 focus:ring-0 cursor-pointer">
+          <option value="roadmap">🗺️ Google Road</option>
+          <option value="satellite">🛰️ Satellite</option>
+          <option value="hybrid">🌐 Hybrid</option>
+          <option value="terrain">⛰️ Terrain</option>
+          <option value="streets">🏙️ Streets</option>
+        </select>
+      </div>
+      <button id="btn-nav-recenter" class="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-blue-300 hover:bg-blue-50 text-xs font-bold text-blue-700 flex items-center gap-1.5 cursor-pointer transition" title="Recenter Navigation to My Live GPS Location">
+        <span class="w-2 h-2 rounded-full bg-blue-600 animate-ping"></span>
+        <span>🎯 Live GPS</span>
+      </button>
+    </div>
+
+    <!-- Floating Top Turn-by-Turn Instruction Card -->
+    <aside class="absolute top-4 sm:top-6 left-4 sm:left-6 z-20 pointer-events-auto">
+      <div class="bg-[#0b3d26] text-white rounded-2xl shadow-xl p-4 sm:p-5 flex items-center space-x-4 min-w-[280px] sm:min-w-[320px] border border-emerald-800/40 backdrop-blur-xs">
+        <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-emerald-900/60 flex items-center justify-center shrink-0 border border-emerald-600/30">
+          <svg class="w-8 h-8 sm:w-9 sm:h-9 text-white stroke-current" fill="none" stroke-width="2.5" viewBox="0 0 24 24">
+            <path d="M9 14L4 9l5-5"></path><path d="M4 9h11a5 5 0 0 1 5 5v6"></path>
+          </svg>
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-1.5 text-xs uppercase tracking-wider text-emerald-300 font-semibold mb-0.5">
+            <span>Towards:</span>
+            <span id="nav-destination-name" class="font-bold text-white truncate max-w-[180px]">Central Street Hub</span>
+          </div>
+          <p id="nav-turn-instruction" class="text-base sm:text-xl font-bold leading-tight">Turn left in</p>
+          <p id="nav-turn-distance" class="text-xl sm:text-3xl font-extrabold text-white tracking-tight mt-0.5">200 m</p>
+        </div>
+        <button type="button" id="btn-audio-toggle" class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-emerald-900/70 text-white flex items-center justify-center border border-emerald-700/50 cursor-pointer" title="Audio guidance">
+          <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"></path></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Bottom Trip Safety Bar -->
+    <div class="absolute bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-4xl">
+      <div class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 p-4 sm:p-5 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div class="flex items-center space-x-3 w-full md:w-auto justify-between md:justify-start">
+          <div class="flex items-center space-x-2.5">
+            <div id="nav-route-icon" class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"></path></svg>
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <span id="nav-route-name" class="text-base sm:text-lg font-bold text-slate-800 tracking-tight block">Support-Facility-Based Route</span>
+                <span id="nav-destination-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200 truncate max-w-[150px]">🏁 Central Street</span>
+              </div>
+              <p id="nav-route-tagline" class="text-xs text-slate-500 font-medium line-clamp-1">Route with better availability of nearby support facilities</p>
+            </div>
+          </div>
+          <div id="nav-route-score-badge" class="bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-xs sm:text-sm px-3 py-1 rounded-full flex items-center shrink-0">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 animate-pulse"></span>
+            <span>Safety: <strong id="nav-route-score" class="font-bold text-emerald-900">92/100</strong></span>
+          </div>
+        </div>
+
+        <div class="text-center w-full md:w-auto py-1 border-t md:border-t-0 md:border-x border-slate-100 md:px-6">
+          <div id="nav-route-metrics" class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">5.8 km • 18 mins</div>
+          <div id="nav-route-submetrics" class="text-xs font-medium text-slate-500 mt-0.5">Lighting: <span id="nav-route-lighting" class="font-semibold text-slate-700">89%</span> • CCTV: <span id="nav-route-cctv" class="font-semibold text-slate-700">14 cams</span></div>
+        </div>
+
+        <div class="w-full md:w-auto flex items-center justify-end gap-2.5">
+          <button type="button" data-nav-target="share" class="px-4 py-3 rounded-xl sm:rounded-2xl border border-brand-600 bg-brand-50 text-brand-800 hover:bg-brand-100 font-semibold text-xs sm:text-sm transition cursor-pointer">
+            🔗 Share Live Link
+          </button>
+          <button type="button" id="btn-end-navigation" class="bg-red-600 hover:bg-red-700 text-white font-semibold text-xs sm:text-sm px-5 py-3 rounded-xl sm:rounded-2xl shadow-md transition cursor-pointer flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><rect height="12" rx="2" width="12" x="6" y="6"></rect></svg>
+            <span>End Navigation</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- SCREEN 5: SHARE LIVE LOCATION              -->
+  <!-- ========================================== -->
+  <section id="screen-share" class="screen-panel flex-col flex-1 justify-center items-center px-4 py-8 sm:py-12 pb-24">
+    <div class="w-full max-w-lg bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="px-6 sm:px-8 pt-7 pb-4 border-b border-slate-100 flex items-center justify-between">
+        <h1 class="text-xl sm:text-2xl font-bold text-slate-900">Share Live Location</h1>
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+      </div>
+
+      <div class="p-6 sm:p-8 space-y-6">
+        <div class="flex items-start p-3.5 sm:p-4 rounded-xl bg-emerald-50 border border-emerald-100 gap-3.5">
+          <div class="mt-0.5 w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="text-sm font-semibold text-emerald-950 leading-tight">Live location link is active</p>
+            <p class="text-xs text-emerald-800/80 mt-0.5">Share this link with your trusted contact.</p>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="text-xs font-semibold text-slate-600 uppercase tracking-wider">Live Location Link</label>
+          <div class="relative flex items-center">
+            <input id="input-share-link" readonly class="w-full bg-slate-50 border border-slate-200 text-slate-700 text-sm rounded-xl py-3 pl-4 pr-24 font-mono select-all" type="text" value="https://safeherroute.com/live/7f3a9d24" />
+            <button type="button" id="btn-copy-share-link" class="absolute right-2 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:text-emerald-700 transition cursor-pointer flex items-center gap-1">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect height="13" rx="2" width="13" x="9" y="9"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-4 pt-1 text-sm">
+          <div class="flex items-start gap-3.5">
+            <div class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0">⏹</div>
+            <div>
+              <p class="font-semibold text-slate-900">Manual stop</p>
+              <p class="text-xs text-slate-500">Tap 'Stop Sharing' anytime</p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3.5">
+            <div class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0">✓</div>
+            <div>
+              <p class="font-semibold text-slate-900">Auto-stop on arrival</p>
+              <p class="text-xs text-slate-500">Stops when you reach your destination</p>
+            </div>
+          </div>
+          <div class="flex items-start gap-3.5">
+            <div class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0">⏱</div>
+            <div>
+              <p class="font-semibold text-slate-900">Link expiry</p>
+              <p class="text-xs text-slate-500">Expires in 2 hours</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2.5 pt-2">
+          <button type="button" id="btn-share-whatsapp" class="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shadow-xs">
+            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
+            <span>Share via WhatsApp</span>
+          </button>
+          <button type="button" data-nav-target="recipient1" class="w-full py-3 px-4 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-sm rounded-xl transition cursor-pointer">
+            👁 Open Recipient Live View (Screen 6/7)
+          </button>
+          <button type="button" id="btn-stop-sharing" class="w-full py-2.5 px-4 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold text-sm rounded-xl transition cursor-pointer">
+            Revoke Sharing Link (Instant Stop)
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- SCREENS 6 & 7: RECIPIENT LIVE VIEW         -->
+  <!-- ========================================== -->
+  <section id="screen-recipient1" class="screen-panel flex-col flex-1 relative w-full h-[calc(100vh-5rem)] overflow-hidden pb-20">
+    <div id="recipient-leaflet-map" class="absolute inset-0 z-0"></div>
+
+    <div class="absolute top-4 sm:top-5 right-4 sm:right-6 z-20 flex items-center gap-2">
+      <div class="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-slate-200 flex items-center gap-1.5 text-xs font-bold text-slate-800">
+        <span class="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
+        <select id="select-rec-map-layer" class="bg-transparent border-0 text-xs font-bold text-slate-800 py-0 pl-1 pr-5 focus:ring-0 cursor-pointer">
+          <option value="roadmap">🗺️ Google Road</option>
+          <option value="satellite">🛰️ Satellite</option>
+          <option value="hybrid">🌐 Hybrid</option>
+          <option value="terrain">⛰️ Terrain</option>
+          <option value="streets">🏙️ Streets</option>
+        </select>
+      </div>
+      <button id="btn-rec-recenter" class="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-blue-300 hover:bg-blue-50 text-xs font-bold text-blue-700 flex items-center gap-1.5 cursor-pointer transition" title="Center Map on Live User Position">
+        <span class="w-2 h-2 rounded-full bg-blue-600 animate-ping"></span>
+        <span>🎯 Live GPS</span>
+      </button>
+    </div>
+
+    <div class="absolute top-4 sm:top-5 left-4 sm:left-6 z-20 flex items-center gap-2">
+      <div class="bg-white/95 backdrop-blur-md px-4 py-2 rounded-xl shadow-md border border-slate-200 inline-flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+        <h1 class="text-sm font-semibold text-slate-800 tracking-tight">Live Location</h1>
+      </div>
+      <div class="bg-white/90 backdrop-blur-xs p-1 rounded-xl border border-slate-200 text-xs font-semibold flex items-center gap-1">
+        <button id="btn-rec-variant-1" class="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-xs font-semibold cursor-pointer">View 1 (Expanded)</button>
+        <button id="btn-rec-variant-2" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 text-xs font-medium cursor-pointer">View 2 (Compact)</button>
+      </div>
+    </div>
+
+    <!-- Recipient Floating Card -->
+    <div class="absolute bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 sm:translate-x-0 sm:left-6 w-[94%] sm:w-[420px] z-30">
+      <div class="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden backdrop-blur-md">
+        <div class="p-4 sm:p-5 pb-3.5 flex items-center justify-between border-b border-gray-100">
+          <div class="flex items-center space-x-3.5">
+            <div class="relative shrink-0">
+              <img alt="Priya avatar" class="w-12 h-12 rounded-full object-cover ring-2 ring-emerald-500" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80" />
+              <span class="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-500 border-2 border-white rounded-full"></span>
+            </div>
+            <div>
+              <h2 class="text-base font-bold text-slate-900 leading-tight">Priya's Live Location</h2>
+              <div class="flex items-center text-xs text-slate-500 mt-1 space-x-1.5">
+                <span class="inline-flex items-center text-emerald-600 font-semibold">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5 animate-pulse"></span> Live
+                </span>
+                <span>•</span>
+                <span>Near Anna Nagar</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="recipient-details-panel" class="p-4 sm:p-5 pt-3.5 space-y-3.5 bg-slate-50/60">
+          <div class="flex items-start space-x-3 text-sm">
+            <span class="text-emerald-600 font-bold">✓</span>
+            <div>
+              <p class="font-semibold text-slate-900">Sharing Active</p>
+              <p class="text-xs text-slate-500">1 hour 50 minutes remaining</p>
+            </div>
+          </div>
+          <div class="flex items-center space-x-3 text-sm">
+            <span>🔋</span>
+            <p class="text-sm font-medium text-slate-800">Battery <strong>72%</strong></p>
+          </div>
+          <div class="flex items-start space-x-3 text-sm">
+            <span>📍</span>
+            <p class="text-sm text-slate-700">Near Central Street, Anna Nagar, Chennai</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
+            <a href="tel:+919876543210" class="py-2 px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-center text-slate-700 hover:text-emerald-700">📞 Call Priya</a>
+            <button type="button" data-nav-target="home" class="py-2 px-3 bg-emerald-700 text-white rounded-xl text-xs font-bold text-center cursor-pointer">Return</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- SCREEN 8: COMMUNITY ALERTS                 -->
+  <!-- ========================================== -->
+  <section id="screen-alerts" class="screen-panel flex-col flex-1 py-8 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full pb-28">
+    <div class="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Community Alerts</h1>
+        <p class="text-sm text-slate-500 mt-1">Real-time safety updates reported by verified travelers nearby.</p>
+      </div>
+      <button type="button" id="btn-open-report-modal" class="px-4 py-2.5 rounded-xl bg-[#0A3D2A] hover:bg-[#072F20] text-white text-xs sm:text-sm font-semibold shadow-xs transition cursor-pointer">
+        + Report Incident
+      </button>
+    </div>
+
+    <!-- Category Pills -->
+    <div class="flex items-center gap-2.5 overflow-x-auto pb-2 mb-6 no-scrollbar">
+      <button data-alert-cat="All" class="px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition shrink-0 bg-[#0A3D2A] text-white shadow-xs cursor-pointer">All</button>
+      <button data-alert-cat="Harassment" class="px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition shrink-0 bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 cursor-pointer">Harassment</button>
+      <button data-alert-cat="Suspicious Activity" class="px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition shrink-0 bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 cursor-pointer">Suspicious Activity</button>
+      <button data-alert-cat="Poor Lighting" class="px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition shrink-0 bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 cursor-pointer">Poor Lighting</button>
+      <button data-alert-cat="Road Obstruction" class="px-5 py-2 rounded-full text-xs sm:text-sm font-semibold transition shrink-0 bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 cursor-pointer">Road Obstruction</button>
+    </div>
+
+    <!-- Alerts Feed List Container -->
+    <div id="alerts-feed-list" class="space-y-3.5"></div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- SCREEN 9: NEARBY FACILITIES                -->
+  <!-- ========================================== -->
+  <section id="screen-facilities" class="screen-panel flex-col flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 pb-24">
+    <div class="bg-white w-full rounded-2xl shadow-xs border border-gray-200 overflow-hidden flex flex-col md:flex-row min-h-[640px] h-[calc(100vh-6.5rem)]">
+      <!-- Left Directory Panel -->
+      <div class="w-full md:w-[46%] flex flex-col border-b md:border-b-0 md:border-r border-gray-200 bg-white z-10">
+        <div class="p-4 sm:p-5 pb-3">
+          <h1 class="text-xl font-bold text-gray-900 tracking-tight mb-3">Nearby Facilities</h1>
+          <div class="relative rounded-xl mb-3">
+            <input id="input-facility-search" class="w-full rounded-xl border border-gray-200 bg-gray-50 py-2.5 pl-4 pr-4 text-sm text-gray-800 placeholder-gray-400 focus:bg-white focus:border-emerald-700" placeholder="Search nearby places or police..." type="text" />
+          </div>
+          <div class="flex items-center gap-2 overflow-x-auto pt-1 pb-1 no-scrollbar text-xs font-medium">
+            <button data-fac-cat="All" class="shrink-0 px-3.5 py-1.5 rounded-full transition bg-[#0B4734] text-white shadow-xs font-semibold cursor-pointer">All</button>
+            <button data-fac-cat="Police" class="shrink-0 px-3.5 py-1.5 rounded-full transition bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer">Police</button>
+            <button data-fac-cat="Hospitals" class="shrink-0 px-3.5 py-1.5 rounded-full transition bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer">Hospitals</button>
+            <button data-fac-cat="Metro" class="shrink-0 px-3.5 py-1.5 rounded-full transition bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer">Metro</button>
+            <button data-fac-cat="Railway" class="shrink-0 px-3.5 py-1.5 rounded-full transition bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer">Railway</button>
+            <button data-fac-cat="Pharmacies" class="shrink-0 px-3.5 py-1.5 rounded-full transition bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer">Pharmacies</button>
+            <button data-fac-cat="Petrol Stations" class="shrink-0 px-3.5 py-1.5 rounded-full transition bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer">⛽ Petrol Stations</button>
+            <button data-fac-cat="Clinics" class="shrink-0 px-3.5 py-1.5 rounded-full transition bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer">Clinics</button>
+            <button data-fac-cat="Bus Stops" class="shrink-0 px-3.5 py-1.5 rounded-full transition bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer">Bus Stops</button>
+          </div>
+        </div>
+        <!-- Live GPS Status & Location Anchor Strip -->
+        <div class="px-4 sm:px-5 py-2 bg-emerald-50/70 border-y border-emerald-100 flex items-center justify-between text-xs">
+          <div class="flex items-center gap-1.5 truncate text-emerald-950 font-medium">
+            <span class="w-2 h-2 rounded-full bg-emerald-600 animate-pulse shrink-0"></span>
+            <span id="facilities-gps-anchor-label" class="truncate font-semibold">Locating near GPS: Anna Nagar East</span>
+          </div>
+          <button type="button" id="btn-facilities-refresh-gps" class="text-emerald-800 hover:text-emerald-950 font-bold shrink-0 text-[11px] px-2 py-0.5 rounded-md bg-white border border-emerald-200 shadow-2xs hover:bg-emerald-50 cursor-pointer transition flex items-center gap-1" title="Re-scan facilities at current GPS location">
+            <span>⟳ Locate at GPS</span>
+          </button>
+        </div>
+        <div id="facilities-feed-list" class="flex-1 overflow-y-auto px-4 sm:px-5 pb-6 space-y-3 custom-scroll"></div>
+      </div>
+
+      <!-- Right Leaflet Map Canvas -->
+      <div class="flex-1 relative h-64 md:h-auto overflow-hidden bg-slate-100">
+        <div id="facilities-leaflet-map" class="w-full h-full"></div>
+
+        <!-- Floating Active Route & Navigation Banner on Facilities Map -->
+        <div id="facilities-route-banner" class="hidden absolute top-4 left-4 right-4 sm:right-auto sm:max-w-sm z-20 bg-white/95 backdrop-blur-md p-3.5 rounded-2xl shadow-xl border border-emerald-200 animate-in fade-in slide-in-from-top-2 duration-150">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-1.5 text-[10px] font-bold text-emerald-800 uppercase tracking-wider mb-0.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
+                <span>Active Route from Live GPS</span>
+              </div>
+              <h3 id="facilities-route-name" class="text-sm font-bold text-slate-900 leading-snug">Facility Name</h3>
+              <p id="facilities-route-stats" class="text-xs text-slate-500 mt-0.5">0.4 km from your current location • ~5 mins</p>
+            </div>
+            <button type="button" id="btn-facilities-clear-route" class="text-slate-400 hover:text-slate-700 text-lg leading-none p-1 cursor-pointer" title="Clear Route">&times;</button>
+          </div>
+          <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-2">
+            <button type="button" id="btn-facilities-start-nav" class="flex-1 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer transition flex items-center justify-center gap-1.5">
+              <span>▶</span>
+              <span>Start Navigation</span>
+            </button>
+            <button type="button" id="btn-facilities-view-routes" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold cursor-pointer transition">
+              <span>All Routes</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="absolute top-4 right-4 z-20 flex items-center gap-2">
+          <button id="btn-facilities-recenter" class="bg-white/95 backdrop-blur-md px-3.5 py-1.5 rounded-xl shadow-md border border-blue-300 hover:bg-blue-50 text-xs font-bold text-blue-700 flex items-center gap-1.5 cursor-pointer transition" title="Recenter to Live GPS Position">
+            <span class="w-2 h-2 rounded-full bg-blue-600 animate-ping"></span>
+            <span>🎯 Live GPS</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- SCREEN 10: SOS & TRUSTED CONTACTS          -->
+  <!-- ========================================== -->
+  <section id="screen-sos" class="screen-panel flex-col flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-28">
+    <div class="mb-8 pb-6 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Emergency & Contact Center</h1>
+        <p class="text-sm text-gray-500 mt-0.5">Quick access to distress dispatch and verified circle contacts.</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <!-- Screen 9: Giant SOS Button Card -->
+      <div class="lg:col-span-6 bg-white border border-gray-200 rounded-2xl p-6 sm:p-10 shadow-xs flex flex-col items-center text-center relative overflow-hidden">
+        <span class="absolute top-4 left-4 text-xs font-semibold uppercase tracking-wider text-gray-400 bg-gray-50 px-2.5 py-1 rounded-md border border-gray-200">
+          Screen 9: SOS Trigger
+        </span>
+        <div class="my-6 relative flex items-center justify-center">
+          <div class="w-56 h-56 rounded-full bg-red-100/60 flex items-center justify-center animate-sos-pulse">
+            <div class="w-44 h-44 rounded-full bg-red-200/70 flex items-center justify-center">
+              <button id="sos-main-trigger" class="w-32 h-32 rounded-full bg-red-600 hover:bg-red-700 active:scale-95 text-white flex flex-col items-center justify-center shadow-lg transition duration-200 cursor-pointer focus:outline-none focus:ring-4 focus:ring-red-400">
+                <svg class="w-7 h-7 mb-1 text-white animate-bounce" fill="currentColor" viewBox="0 0 24 24"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"></path></svg>
+                <span class="text-2xl font-black tracking-wider uppercase">SOS</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <h2 class="text-2xl font-bold text-gray-900 mb-2">Get Help Immediately</h2>
+        <p class="text-sm text-gray-500 mb-4 max-w-sm">Tap SOS or send an emergency WhatsApp alert with live GPS coordinates.</p>
+        <button type="button" id="btn-quick-sos-whatsapp" class="w-full mb-6 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+          <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
+          <span>Send Emergency WhatsApp to Trusted Contacts</span>
+        </button>
+        <div class="w-full grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
+          <a href="tel:112" class="p-4 rounded-xl border border-red-200 bg-red-50/50 hover:bg-red-50 transition flex items-center gap-3.5">
+            <div class="w-11 h-11 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">🚨</div>
+            <div>
+              <div class="text-xs font-semibold text-red-600">Police Emergency</div>
+              <div class="font-bold text-slate-900 text-base">Dial 112 / 100</div>
+            </div>
+          </a>
+          <a href="tel:1091" class="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 transition flex items-center gap-3.5">
+            <div class="w-11 h-11 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">🛡</div>
+            <div>
+              <div class="text-xs font-semibold text-emerald-700">Women Helpline</div>
+              <div class="font-bold text-slate-900 text-base">Dial 1091</div>
+            </div>
+          </a>
+        </div>
+      </div>
+
+      <!-- Screen 10: Trusted Contacts List Card -->
+      <div id="contacts-section" class="lg:col-span-6 bg-white border border-gray-200 rounded-2xl p-6 sm:p-8 shadow-xs flex flex-col justify-between transition-all duration-300">
+        <div>
+          <div class="flex items-center justify-between mb-6">
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 class="text-xl font-bold text-gray-900">Trusted Contacts</h2>
+                <span id="contacts-count-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">5 / 5 Active</span>
+              </div>
+              <p class="text-xs text-gray-500 mt-0.5">Contacts who receive your live emergency alerts & location updates (Max 5)</p>
+            </div>
+            <button id="btn-open-add-contact" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-1.5">
+              <span>+ Add Contact</span>
+            </button>
+          </div>
+          <div id="contacts-list-container" class="space-y-3"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- SCREEN 11: PROFILE & SETTINGS              -->
+  <!-- ========================================== -->
+  <section id="screen-profile" class="screen-panel flex-col flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 pb-28">
+    <div class="mb-6 flex items-center justify-between">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">My Profile & Security</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Manage your credentials, emergency trusted network, and safe corridors.</p>
+      </div>
+      <span class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+        🛡️ Protected by SafeHer
+      </span>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-8">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100">
+        <div class="flex items-center space-x-5">
+          <div class="relative group cursor-pointer" id="container-profile-avatar" title="Click to change profile picture">
+            <img alt="Priya profile" id="profile-display-avatar" class="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover ring-2 ring-slate-100 shadow-xs transition group-hover:brightness-90" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80" />
+            <div class="absolute bottom-0 right-0 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white"></div>
+            <!-- Overlay Camera Icon on Hover -->
+            <div class="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white transition-opacity">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+              <span class="text-[9px] font-bold mt-0.5">Change</span>
+            </div>
+            <input type="file" id="profile-avatar-file-input" accept="image/*" class="hidden" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex items-center gap-2.5">
+              <h2 id="profile-display-name" class="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">Priya</h2>
+              <button type="button" id="btn-trigger-change-photo" class="text-xs text-emerald-700 hover:text-emerald-800 font-semibold flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100/80 rounded-lg border border-emerald-200 cursor-pointer transition shadow-2xs">
+                <span>📷 Change Photo</span>
+              </button>
+            </div>
+            <p id="profile-display-email" class="text-sm text-slate-500">priya@email.com</p>
+            <p id="profile-display-phone" class="text-xs text-slate-400 font-mono">+91 98765 43210</p>
+          </div>
+        </div>
+        <div class="flex sm:flex-col items-start sm:items-end gap-2 text-xs text-slate-500">
+          <div class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 max-w-xs">
+            <span class="text-rose-600 font-bold">🩺 Medical:</span>
+            <span id="profile-display-notes" class="font-medium text-slate-700 truncate">Asthma patient, blood group O+</span>
+          </div>
+          <div class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 max-w-xs">
+            <span class="text-emerald-700 font-bold">📍 Home:</span>
+            <span id="profile-display-home" class="font-medium text-slate-700 truncate">Anna Nagar, Chennai</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2 Column Menu Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+        <div class="space-y-3">
+          <!-- 1. Edit Profile Button -->
+          <button id="btn-open-edit-profile" class="w-full text-left flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-white hover:border-emerald-500 hover:bg-slate-50/70 transition cursor-pointer shadow-2xs group">
+            <div class="flex items-center gap-3.5">
+              <span class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-lg shrink-0 border border-emerald-100">✏️</span>
+              <div>
+                <div class="text-sm font-bold text-slate-800 group-hover:text-emerald-700 transition">Edit Profile</div>
+                <p class="text-xs text-slate-400">Name, phone, emergency notes & addresses</p>
+              </div>
+            </div>
+            <span class="text-slate-400 group-hover:text-slate-700 text-lg transition">›</span>
+          </button>
+
+          <!-- 2. Trusted Contacts Button -->
+          <button id="btn-open-trusted-contacts" class="w-full text-left flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-white hover:border-emerald-500 hover:bg-slate-50/70 transition cursor-pointer shadow-2xs group">
+            <div class="flex items-center gap-3.5">
+              <span class="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center text-lg shrink-0 border border-blue-100">👥</span>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-bold text-slate-800 group-hover:text-emerald-700 transition">Trusted Contacts</span>
+                  <span id="profile-contacts-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">5/5 Active</span>
+                </div>
+                <p id="profile-contacts-summary" class="text-xs text-slate-400">Manage SOS contacts, phone numbers & alert triggers</p>
+              </div>
+            </div>
+            <span class="text-slate-400 group-hover:text-slate-700 text-lg transition">›</span>
+          </button>
+
+          <!-- 3. My Routes Button -->
+          <button id="btn-open-my-routes" data-nav-target="routes" class="w-full text-left flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-white hover:border-emerald-500 hover:bg-slate-50/70 transition cursor-pointer shadow-2xs group">
+            <div class="flex items-center gap-3.5">
+              <span class="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center text-lg shrink-0 border border-amber-100">🧭</span>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-bold text-slate-800 group-hover:text-emerald-700 transition">My Routes</span>
+                  <span id="profile-routes-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">3 Saved</span>
+                </div>
+                <p id="profile-routes-summary" class="text-xs text-slate-400">Home ↔ Work, Metro Transit & Night Safe Corridors</p>
+              </div>
+            </div>
+            <span class="text-slate-400 group-hover:text-slate-700 text-lg transition">›</span>
+          </button>
+        </div>
+        <div class="space-y-3">
+          <div class="p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+            <div class="text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">Privacy & Security Settings</div>
+            <div class="flex items-center justify-between py-1 text-xs">
+              <span>Auto-Share on SOS</span>
+              <input type="checkbox" id="pref-auto-share" checked class="rounded text-brand-600" />
+            </div>
+            <div class="flex items-center justify-between py-1 text-xs">
+              <span>Voice Navigation</span>
+              <input type="checkbox" id="pref-voice-nav" checked class="rounded text-brand-600" />
+            </div>
+            <div class="flex items-center justify-between py-1 text-xs">
+              <span>Night Safe Route Mode</span>
+              <input type="checkbox" id="pref-night-mode" checked class="rounded text-brand-600" />
+            </div>
+            <div class="flex items-center justify-between py-1 text-xs">
+              <span>Vibration Alerts</span>
+              <input type="checkbox" id="pref-vibration" checked class="rounded text-brand-600" />
+            </div>
+          </div>
+          <button id="btn-open-delete-account" class="w-full text-left flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-red-200 bg-red-50/40 hover:bg-red-50 text-red-600 transition cursor-pointer">
+            <span class="text-sm font-semibold">🗑 Delete Account & Data</span>
+            <span class="text-red-400">›</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- SCREEN 12: ADMIN DASHBOARD & MONITORING    -->
+  <!-- ========================================== -->
+  <section id="screen-admin" class="screen-panel flex-col flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-28">
+    <div class="mb-8 pb-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700">Security Command Center</span>
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">Admin Dashboard & Operations</h1>
+        <p class="text-sm text-slate-500 mt-0.5">Real-time user management, facility monitoring, telemetry health, and audit logs.</p>
+      </div>
+      <div class="flex items-center gap-2.5">
+        <button id="btn-admin-refresh" class="px-3.5 py-2 text-xs font-semibold bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl shadow-2xs transition cursor-pointer">
+          🔄 Refresh Telemetry
+        </button>
+        <button id="btn-open-add-facility" class="px-4 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs transition cursor-pointer">
+          + Add Facility
+        </button>
+      </div>
+    </div>
+
+    <!-- 5 KPI Metric Cards -->
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+        <span class="text-xs font-semibold text-slate-400 block mb-1">Registered Users</span>
+        <span id="admin-kpi-users" class="text-2xl sm:text-3xl font-black text-slate-900">4</span>
+        <span class="text-[11px] text-emerald-600 font-semibold block mt-1">↑ Active</span>
+      </div>
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+        <span class="text-xs font-semibold text-slate-400 block mb-1">Active Trips</span>
+        <span id="admin-kpi-trips" class="text-2xl sm:text-3xl font-black text-blue-600">1</span>
+        <span class="text-[11px] text-blue-500 font-semibold block mt-1">Live tracking</span>
+      </div>
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+        <span class="text-xs font-semibold text-slate-400 block mb-1">24h SOS Incidents</span>
+        <span id="admin-kpi-sos" class="text-2xl sm:text-3xl font-black text-red-600">0</span>
+        <span class="text-[11px] text-slate-400 font-semibold block mt-1">Dispatched: 0</span>
+      </div>
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+        <span class="text-xs font-semibold text-slate-400 block mb-1">Monitored Facilities</span>
+        <span id="admin-kpi-facilities" class="text-2xl sm:text-3xl font-black text-slate-900">14</span>
+        <span class="text-[11px] text-indigo-600 font-semibold block mt-1">Police, Petrol, Metro</span>
+      </div>
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+        <span class="text-xs font-semibold text-slate-400 block mb-1">Route Safety Avg</span>
+        <span id="admin-kpi-score" class="text-2xl sm:text-3xl font-black text-emerald-600">92%</span>
+        <span class="text-[11px] text-emerald-700 font-semibold block mt-1">Well-lit Corridors</span>
+      </div>
+    </div>
+
+    <!-- Admin Sub-Navigation Tabs -->
+    <div class="flex items-center gap-2 overflow-x-auto border-b border-slate-200 pb-2 mb-6 no-scrollbar text-sm font-semibold">
+      <button data-admin-tab="users" class="admin-tab-btn active px-4 py-2 rounded-xl bg-indigo-600 text-white cursor-pointer">
+        👥 User Management
+      </button>
+      <button data-admin-tab="facilities" class="admin-tab-btn px-4 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">
+        🏢 Facilities & Petrol
+      </button>
+      <button data-admin-tab="health" class="admin-tab-btn px-4 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">
+        ⚡ System Health
+      </button>
+      <button data-admin-tab="logs" class="admin-tab-btn px-4 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">
+        📋 Activity & Errors
+      </button>
+      <button data-admin-tab="audit" class="admin-tab-btn px-4 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">
+        🛡 Admin Audit Trail
+      </button>
+    </div>
+
+    <!-- Tab 1: User Management Panel -->
+    <div id="admin-panel-users" class="admin-tab-content bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div class="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Platform Users</h3>
+        <span class="text-xs text-slate-500">Live PostgreSQL records</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b border-slate-100 text-slate-500 font-semibold uppercase tracking-wider">
+            <tr>
+              <th class="py-3 px-4">User</th>
+              <th class="py-3 px-4">Email / Phone</th>
+              <th class="py-3 px-4">Role</th>
+              <th class="py-3 px-4">Status</th>
+              <th class="py-3 px-4">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="admin-users-table-body" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 2: Facility Data Monitoring -->
+    <div id="admin-panel-facilities" class="admin-tab-content bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden hidden">
+      <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <h3 class="text-base font-bold text-slate-900">Monitored Facilities & Stations</h3>
+        <div class="flex items-center gap-2">
+          <select id="admin-fac-filter" class="rounded-xl border border-slate-200 text-xs px-3 py-1.5 bg-slate-50">
+            <option value="All">All Categories</option>
+            <option value="Police">Police Stations</option>
+            <option value="Hospitals">Hospitals & Clinics</option>
+            <option value="Metro">Metro & Railway</option>
+            <option value="Pharmacies">Pharmacies</option>
+            <option value="Petrol Stations">Petrol Stations</option>
+          </select>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b border-slate-100 text-slate-500 font-semibold uppercase tracking-wider">
+            <tr>
+              <th class="py-3 px-4">Facility Name</th>
+              <th class="py-3 px-4">Category</th>
+              <th class="py-3 px-4">Address</th>
+              <th class="py-3 px-4">Phone</th>
+              <th class="py-3 px-4">24/7</th>
+              <th class="py-3 px-4">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="admin-facilities-table-body" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 3: System Health Monitoring -->
+    <div id="admin-panel-health" class="admin-tab-content bg-white rounded-2xl border border-slate-200 shadow-xs p-6 hidden space-y-6">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <span class="text-xs font-semibold text-slate-400 block mb-1">Server Runtime</span>
+          <p id="admin-health-uptime" class="text-xl font-bold text-slate-800">Online</p>
+          <span class="text-[11px] text-slate-500">Node.js Engine</span>
+        </div>
+        <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+          <span class="text-xs font-semibold text-emerald-700 block mb-1">Database Connectivity</span>
+          <p id="admin-health-db" class="text-xl font-bold text-emerald-900">Supabase Connected</p>
+          <span class="text-[11px] text-emerald-700">Project: jokxdxtzyoiiqtidvlph</span>
+        </div>
+        <div class="p-4 rounded-xl bg-blue-50 border border-blue-200">
+          <span class="text-xs font-semibold text-blue-700 block mb-1">WebSockets Stream</span>
+          <p id="admin-health-ws" class="text-xl font-bold text-blue-900">Active (Socket.IO)</p>
+          <span class="text-[11px] text-blue-700">Live GPS broadcasting</span>
+        </div>
+      </div>
+      <div class="p-4 rounded-xl bg-slate-900 text-white font-mono text-xs space-y-2">
+        <div class="text-emerald-400 font-bold mb-2">SafeHer Sentinel Diagnostics Output:</div>
+        <div>[OK] HTTP REST Endpoints responding (200 OK)</div>
+        <div>[OK] Web Speech API Synthesis synthesizer initialized</div>
+        <div>[OK] Emergency Web Audio siren module loaded</div>
+        <div>[OK] Google Maps Platform API latency: 12ms</div>
+      </div>
+    </div>
+
+    <!-- Tab 4: Activity and Error Logs -->
+    <div id="admin-panel-logs" class="admin-tab-content bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden hidden">
+      <div class="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Live Activity & Telemetry Feed</h3>
+        <span class="text-xs text-slate-500">Auto-refreshing</span>
+      </div>
+      <div id="admin-logs-container" class="p-4 divide-y divide-slate-100 font-mono text-xs"></div>
+    </div>
+
+    <!-- Tab 5: Admin Audit Trail -->
+    <div id="admin-panel-audit" class="admin-tab-content bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden hidden">
+      <div class="p-4 sm:p-5 border-b border-slate-100">
+        <h3 class="text-base font-bold text-slate-900">Immutable Security Audit Trail</h3>
+        <p class="text-xs text-slate-500 mt-0.5">Records of all administrative actions, safety broadcasts, and dispatch alerts.</p>
+      </div>
+      <div id="admin-audit-container" class="p-4 divide-y divide-slate-100 text-xs"></div>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- MODALS                                     -->
+  <!-- ========================================== -->
+  
+  <!-- Report Incident Modal -->
+  <div id="modal-report-incident" class="fixed inset-0 z-50 items-center justify-center p-4 bg-black/50 backdrop-blur-xs hidden">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100">
+      <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
+        <h2 class="text-xl font-bold text-slate-900">Report an Incident</h2>
+        <button id="btn-close-report-modal" class="text-slate-400 hover:text-slate-600 text-2xl cursor-pointer">&times;</button>
+      </div>
+      <form id="form-report-incident" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+          <select id="report-category" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white">
+            <option value="Suspicious Activity">Suspicious Activity</option>
+            <option value="Harassment">Harassment</option>
+            <option value="Poor Lighting">Poor Lighting</option>
+            <option value="Road Obstruction">Road Obstruction</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Title</label>
+          <input id="report-title" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm" placeholder="e.g. Broken street lamp near metro entrance" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Risk Level</label>
+          <select id="report-risk" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white">
+            <option value="High Risk">High Risk</option>
+            <option value="Medium Risk">Medium Risk</option>
+            <option value="Low Risk">Low Risk</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Location</label>
+          <input id="report-location" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm" value="Anna Nagar, Chennai" />
+        </div>
+        <div class="pt-2 flex justify-end gap-3">
+          <button type="button" id="btn-cancel-report-modal" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">Cancel</button>
+          <button type="submit" class="px-5 py-2 text-sm font-semibold text-white bg-brand-dark rounded-xl cursor-pointer">Publish Alert</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Contact Modal -->
+  <div id="modal-add-contact" class="fixed inset-0 z-50 items-center justify-center p-4 bg-black/50 backdrop-blur-xs hidden">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+      <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
+        <h2 class="text-xl font-bold text-slate-900">Add Trusted Contact</h2>
+        <button id="btn-close-add-contact" class="text-slate-400 hover:text-slate-600 text-2xl cursor-pointer">&times;</button>
+      </div>
+      <form id="form-add-contact" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Name</label>
+          <input id="contact-name" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm" placeholder="e.g. Sister (Pooja)" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
+          <input id="contact-phone" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-mono" value="+91 " />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Relationship</label>
+          <select id="contact-relationship" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white">
+            <option value="Mother">Mother</option>
+            <option value="Sister">Sister</option>
+            <option value="Father">Father</option>
+            <option value="Friend">Friend</option>
+            <option value="Colleague">Colleague</option>
+          </select>
+        </div>
+        <div class="pt-2 flex justify-end gap-3">
+          <button type="button" id="btn-cancel-add-contact" class="px-4 py-2 text-sm text-slate-600 rounded-xl cursor-pointer">Cancel</button>
+          <button type="submit" class="px-5 py-2 text-sm font-semibold text-white bg-brand-dark rounded-xl cursor-pointer">Save Contact</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Profile Modal -->
+  <div id="modal-edit-profile" class="fixed inset-0 z-50 items-center justify-center p-4 bg-black/60 backdrop-blur-xs hidden">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border border-slate-100 animate-in zoom-in-95 duration-150">
+      <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-lg">✏️</span>
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Edit Profile & Safety Info</h2>
+            <p class="text-xs text-slate-500">Your profile details are synced to live emergency responders.</p>
+          </div>
+        </div>
+        <button id="btn-close-edit-profile" class="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 text-xl cursor-pointer transition">&times;</button>
+      </div>
+
+      <form id="form-edit-profile" class="space-y-4">
+        <!-- Profile Picture Customizer -->
+        <div class="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">Profile Photo</label>
+          <div class="flex items-center gap-4">
+            <div class="relative shrink-0">
+              <img id="edit-profile-avatar-preview" class="w-14 h-14 rounded-full object-cover ring-2 ring-emerald-600 shadow-sm" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80" alt="Avatar preview" />
+            </div>
+            <div class="flex-1 space-y-1.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="btn-modal-upload-avatar" class="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold cursor-pointer transition shadow-xs flex items-center gap-1.5">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                  <span>Upload Image</span>
+                </button>
+                <input type="file" id="modal-avatar-file-input" accept="image/*" class="hidden" />
+                <span class="text-[11px] text-slate-400">JPG, PNG, WEBP</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Avatar Presets -->
+          <div class="pt-2 border-t border-slate-200">
+            <span class="text-[11px] text-slate-500 font-semibold mb-1.5 block">Or choose a preset:</span>
+            <div class="flex items-center gap-2.5 overflow-x-auto no-scrollbar py-1" id="avatar-presets-container">
+              <button type="button" data-avatar-preset="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80" class="shrink-0 w-10 h-10 rounded-full overflow-hidden ring-2 ring-slate-200 hover:ring-emerald-600 transition cursor-pointer" title="Preset 1">
+                <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80" class="w-full h-full object-cover" />
+              </button>
+              <button type="button" data-avatar-preset="https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=300&q=80" class="shrink-0 w-10 h-10 rounded-full overflow-hidden ring-2 ring-slate-200 hover:ring-emerald-600 transition cursor-pointer" title="Preset 2">
+                <img src="https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=300&q=80" class="w-full h-full object-cover" />
+              </button>
+              <button type="button" data-avatar-preset="https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=300&q=80" class="shrink-0 w-10 h-10 rounded-full overflow-hidden ring-2 ring-slate-200 hover:ring-emerald-600 transition cursor-pointer" title="Preset 3">
+                <img src="https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=300&q=80" class="w-full h-full object-cover" />
+              </button>
+              <button type="button" data-avatar-preset="https://images.unsplash.com/photo-1567532939604-b6b5b0db2604?auto=format&fit=crop&w=300&q=80" class="shrink-0 w-10 h-10 rounded-full overflow-hidden ring-2 ring-slate-200 hover:ring-emerald-600 transition cursor-pointer" title="Preset 4">
+                <img src="https://images.unsplash.com/photo-1567532939604-b6b5b0db2604?auto=format&fit=crop&w=300&q=80" class="w-full h-full object-cover" />
+              </button>
+              <button type="button" data-avatar-preset="https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=300&q=80" class="shrink-0 w-10 h-10 rounded-full overflow-hidden ring-2 ring-slate-200 hover:ring-emerald-600 transition cursor-pointer" title="Preset 5">
+                <img src="https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=300&q=80" class="w-full h-full object-cover" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Or Image URL -->
+          <div class="pt-1 flex items-center gap-2">
+            <input id="profile-avatar-url-input" type="url" placeholder="Or paste image URL (https://...)" class="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:border-emerald-600 focus:outline-none bg-white" />
+            <button type="button" id="btn-apply-avatar-url" class="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold cursor-pointer transition">Apply</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+            <input id="profile-name" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-emerald-600 focus:outline-none" value="Priya" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+            <input id="profile-email" type="email" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-emerald-600 focus:outline-none" value="priya@email.com" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Emergency Mobile Number (Primary SMS Alerts)</label>
+          <input id="profile-phone" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-mono focus:border-emerald-600 focus:outline-none" value="+91 98765 43210" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Home Safe Address</label>
+            <input id="profile-home" class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-emerald-600 focus:outline-none" value="42 Rose Garden, Anna Nagar, Chennai" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Work / College Location</label>
+            <input id="profile-work" class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-emerald-600 focus:outline-none" value="Tidel Park, Tharamani, Chennai" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Emergency Medical Notes & Blood Group</label>
+          <textarea id="profile-emergency-notes" rows="2" class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-emerald-600 focus:outline-none" placeholder="Allergies, conditions, blood group, emergency instructions">Asthma patient, blood group O+</textarea>
+          <p class="text-[11px] text-slate-400 mt-1">This info is automatically displayed to emergency services during SOS dispatch.</p>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex justify-end gap-3">
+          <button type="button" id="btn-cancel-edit-profile" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer transition">Cancel</button>
+          <button type="submit" id="btn-submit-edit-profile" class="px-6 py-2.5 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl shadow-xs cursor-pointer transition flex items-center gap-2">
+            <span>Save Changes</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Manage Trusted Contacts Dedicated Modal -->
+  <div id="modal-manage-contacts" class="fixed inset-0 z-50 items-center justify-center p-4 bg-black/60 backdrop-blur-xs hidden">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-7 shadow-2xl border border-slate-100 flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150">
+      <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+        <div class="flex items-center gap-3">
+          <span class="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center text-lg shrink-0 border border-blue-100">👥</span>
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">Manage Trusted Contacts</h2>
+            <p id="modal-contacts-counter" class="text-xs text-slate-500 font-medium">5 of 5 slots configured (Maximum 5)</p>
+          </div>
+        </div>
+        <button id="btn-close-manage-contacts" class="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 text-xl cursor-pointer transition">&times;</button>
+      </div>
+
+      <div class="py-3">
+        <p class="text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200">
+          🛡️ These contacts will immediately receive your live GPS coordinate stream, location history, and distress alerts when SOS is pressed.
+        </p>
+      </div>
+
+      <!-- Scrollable list of contacts -->
+      <div class="overflow-y-auto py-2 space-y-3 flex-1 pr-1" id="modal-contacts-list-container">
+        <!-- Injected dynamically by renderContacts() -->
+      </div>
+
+      <div class="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+        <button type="button" id="btn-modal-add-contact-trigger" class="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition cursor-pointer flex items-center gap-1.5">
+          <span>+ Add New Contact</span>
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btn-modal-goto-sos" class="px-3.5 py-2.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl cursor-pointer transition">
+            🚨 Open SOS Center
+          </button>
+          <button type="button" id="btn-close-manage-contacts-footer" class="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer transition">
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SOS Distress Countdown & Siren Modal -->
+  <div id="modal-sos-distress" class="fixed inset-0 z-50 items-center justify-center p-4 bg-red-950/80 backdrop-blur-md hidden">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border-2 border-red-500 text-center animate-in zoom-in-95 duration-200">
+      <div id="sos-modal-pre-dispatch">
+        <div class="relative w-32 h-32 mx-auto my-4 flex items-center justify-center">
+          <div class="absolute inset-0 rounded-full bg-red-100 animate-ping opacity-60"></div>
+          <div class="relative w-28 h-28 rounded-full bg-red-600 text-white flex flex-col items-center justify-center shadow-xl">
+            <span id="sos-countdown-number" class="text-4xl font-black">5</span>
+            <span class="text-[10px] font-bold uppercase tracking-wider">Sec to Alert</span>
+          </div>
+        </div>
+        <h2 class="text-2xl font-black text-slate-900 tracking-tight mb-2">EMERGENCY SOS TRIGGERED!</h2>
+        <p class="text-sm text-slate-600 mb-6 max-w-sm mx-auto">
+          Distress signal will be dispatched to Police (112) and 5 trusted contacts with your live GPS location.
+        </p>
+        <div class="grid grid-cols-2 gap-3">
+          <button type="button" id="btn-cancel-sos" class="w-full py-3.5 rounded-xl border-2 border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-sm cursor-pointer">
+            Cancel
+          </button>
+          <button type="button" id="btn-dispatch-sos-now" class="w-full py-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm shadow-md cursor-pointer">
+            Dispatch NOW
+          </button>
+        </div>
+      </div>
+
+      <div id="sos-modal-dispatched" style="display:none;" class="text-left">
+        <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 mb-4">
+          <div class="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-2xl font-bold shrink-0">✓</div>
+          <div>
+            <h2 class="text-lg font-black text-slate-900 leading-tight">Distress Alert Dispatched!</h2>
+            <p class="text-xs text-emerald-800 font-semibold mt-0.5">Emergency alert transmitted to Police & Trusted Contacts</p>
+          </div>
+        </div>
+
+        <!-- Coordinates Box -->
+        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 mb-4">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">📍 Dispatched Live GPS Location</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span> Verified Coordinates
+            </span>
+          </div>
+          <div id="sos-dispatched-coords" class="text-sm font-mono font-black text-slate-900">13.08480° N, 80.21400° E</div>
+          <p id="sos-dispatched-address" class="text-xs text-slate-600 mt-1">Anna Nagar East, Chennai (±15m accuracy)</p>
+          <div class="mt-2.5 pt-2 border-t border-slate-200/80 flex items-center gap-2">
+            <a id="sos-google-maps-link" href="#" target="_blank" class="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1">
+              <span>🗺️ Open in Google Maps</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+            </a>
+            <span class="text-slate-300">•</span>
+            <button type="button" id="btn-copy-sos-msg" class="text-xs font-bold text-slate-700 hover:text-slate-900 cursor-pointer flex items-center gap-1">
+              <span>📋 Copy Message</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Direct WhatsApp Action Button -->
+        <div class="mb-4">
+          <a id="sos-whatsapp-primary-btn" target="_blank" href="#" class="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
+            <span id="sos-whatsapp-btn-text">Open WhatsApp & Alert Emergency Contacts</span>
+          </a>
+        </div>
+
+        <!-- Per-Contact WhatsApp Quick Dispatch List -->
+        <div class="mb-5">
+          <span class="text-xs font-bold text-slate-700 block mb-2">Send WhatsApp Alert to Specific Contact:</span>
+          <div id="sos-contacts-whatsapp-list" class="space-y-2 max-h-44 overflow-y-auto pr-1 custom-scroll">
+            <!-- Dynamically populated from SafeHerData.contacts -->
+          </div>
+        </div>
+
+        <!-- Emergency Hotlines & Dismiss -->
+        <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200">
+          <a href="tel:112" class="py-2.5 px-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold text-xs flex items-center justify-center gap-1.5 border border-red-200 text-center">
+            <span>🚨 Police 112</span>
+          </a>
+          <a href="tel:1091" class="py-2.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs flex items-center justify-center gap-1.5 border border-emerald-200 text-center">
+            <span>🛡 Women 1091</span>
+          </a>
+          <button type="button" onclick="SafeHerApp.closeSosDistressModal()" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs cursor-pointer text-center">
+            Close / Safe
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- User Registration & Login Modal -->
+  <div id="modal-auth" class="fixed inset-0 z-50 items-center justify-center p-4 bg-black/60 backdrop-blur-xs hidden">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-slate-100">
+      <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900" id="auth-modal-title">Sign In to SafeHer</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Secure identity and emergency sync</p>
+        </div>
+        <button id="btn-close-auth-modal" class="text-slate-400 hover:text-slate-600 text-2xl cursor-pointer">&times;</button>
+      </div>
+
+      <!-- Auth Tabs -->
+      <div class="flex items-center gap-2 mb-5 p-1 bg-slate-100 rounded-xl text-xs font-semibold">
+        <button id="tab-auth-login" class="flex-1 py-2 rounded-lg bg-white shadow-2xs text-slate-900 cursor-pointer">Sign In</button>
+        <button id="tab-auth-register" class="flex-1 py-2 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer">Sign Up</button>
+        <button id="tab-auth-forgot" class="flex-1 py-2 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer">Recovery</button>
+      </div>
+
+      <!-- Sign In Form -->
+      <form id="form-auth-login" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+          <input id="login-email" type="email" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm" value="priya@email.com" placeholder="name@domain.com" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+          <input id="login-password" type="password" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm" value="password123" placeholder="••••••••" />
+        </div>
+        <button type="submit" class="w-full py-3 bg-brand-dark hover:bg-brand-900 text-white font-semibold text-sm rounded-xl transition cursor-pointer shadow-md">
+          Sign In
+        </button>
+      </form>
+
+      <!-- Registration Form -->
+      <form id="form-auth-register" class="space-y-3.5 hidden">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+          <input id="reg-name" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm" placeholder="e.g. Priya Sharma" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+          <input id="reg-email" type="email" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm" placeholder="priya@example.com" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Phone</label>
+          <input id="reg-phone" type="tel" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm" placeholder="+91 98765 43210" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Create Password</label>
+          <input id="reg-password" type="password" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm" placeholder="Minimum 6 characters" />
+        </div>
+        <button type="submit" class="w-full py-3 bg-brand-dark hover:bg-brand-900 text-white font-semibold text-sm rounded-xl transition cursor-pointer shadow-md">
+          Create SafeHer Account
+        </button>
+      </form>
+
+      <!-- Forgot Password Form -->
+      <form id="form-auth-forgot" class="space-y-4 hidden">
+        <p class="text-xs text-slate-600">Enter your registered email to receive account recovery and verification instructions.</p>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+          <input id="forgot-email" type="email" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm" placeholder="name@domain.com" value="priya@email.com" />
+        </div>
+        <button type="submit" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm rounded-xl transition cursor-pointer shadow-md">
+          Send Recovery Link
+        </button>
+      </form>
+
+      <!-- Quick Role Toggle Shortcuts -->
+      <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
+        <span class="text-slate-400">Quick Test:</span>
+        <button type="button" id="btn-quick-login-priya" class="text-emerald-700 font-semibold hover:underline cursor-pointer">Login as Priya</button>
+        <span class="text-slate-300">|</span>
+        <button type="button" id="btn-quick-login-admin" class="text-indigo-700 font-semibold hover:underline cursor-pointer">Login as Admin</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Add Facility Modal -->
+  <div id="modal-add-facility" class="fixed inset-0 z-50 items-center justify-center p-4 bg-black/60 backdrop-blur-xs hidden">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-100">
+      <div class="flex items-center justify-between pb-4 border-b border-slate-100 mb-5">
+        <h2 class="text-xl font-bold text-slate-900">Add Monitored Facility</h2>
+        <button id="btn-close-facility-modal" class="text-slate-400 hover:text-slate-600 text-2xl cursor-pointer">&times;</button>
+      </div>
+      <form id="form-add-facility" class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Facility Name</label>
+          <input id="new-fac-name" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm" placeholder="e.g. Kilpauk Police Booth" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+            <select id="new-fac-category" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white">
+              <option value="Police">Police</option>
+              <option value="Hospitals">Hospitals</option>
+              <option value="Clinics">Clinics</option>
+              <option value="Metro">Metro</option>
+              <option value="Pharmacies">Pharmacies</option>
+              <option value="Petrol Stations">Petrol Stations</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Phone</label>
+            <input id="new-fac-phone" class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm" placeholder="+91 44 ..." />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Address</label>
+          <input id="new-fac-address" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm" placeholder="Street / Avenue name" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Latitude</label>
+            <input id="new-fac-lat" type="number" step="0.0001" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-mono" value="13.0848" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Longitude</label>
+            <input id="new-fac-lng" type="number" step="0.0001" required class="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-mono" value="80.2140" />
+          </div>
+        </div>
+        <div class="flex items-center gap-2 pt-1 text-xs">
+          <input id="new-fac-247" type="checkbox" checked class="rounded text-brand-600" />
+          <label for="new-fac-247" class="text-slate-700 font-medium">Open 24/7 with emergency personnel</label>
+        </div>
+        <div class="pt-3 flex justify-end gap-3">
+          <button type="button" id="btn-cancel-facility-modal" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">Cancel</button>
+          <button type="submit" class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl cursor-pointer">Save Facility</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete Account Confirmation Modal -->
+  <div id="modal-delete-account" class="fixed inset-0 z-50 items-center justify-center p-4 bg-black/60 backdrop-blur-xs hidden">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-red-200 text-center">
+      <div class="w-16 h-16 rounded-full bg-red-100 text-red-600 mx-auto mb-4 flex items-center justify-center text-2xl font-black">
+        ⚠️
+      </div>
+      <h2 class="text-xl font-bold text-slate-900 mb-2">Delete Your Account?</h2>
+      <p class="text-xs text-slate-600 mb-6 leading-relaxed">
+        This action is irreversible. All your personal data, emergency notes, trusted contacts, and active tracking sessions will be permanently purged from Supabase and SafeHer systems.
+      </p>
+      <div class="grid grid-cols-2 gap-3">
+        <button type="button" id="btn-cancel-delete-account" class="py-3 rounded-xl border border-slate-200 text-slate-700 font-semibold text-sm hover:bg-slate-50 cursor-pointer">
+          Cancel
+        </button>
+        <button type="button" id="btn-confirm-delete-account" class="py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold text-sm cursor-pointer shadow-md">
+          Permanently Delete
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- FLOATING SCREEN SWITCHER & SIMULATION BAR  -->
+  <!-- ========================================== -->
+  <aside aria-label="Screen switcher and simulation controls" class="fixed bottom-0 left-0 right-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 text-white px-3 py-2 text-xs">
+    <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-2">
+      <!-- Screen Jump Buttons -->
+      <div class="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 no-scrollbar">
+        <span class="text-[11px] font-bold text-emerald-400 uppercase tracking-wider shrink-0 mr-1 flex items-center gap-1">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+          Screens:
+        </span>
+        <button data-sim-screen="landing" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#1 Landing</button>
+        <button data-sim-screen="home" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#2 Home Map</button>
+        <button data-sim-screen="routes" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#3 Routes</button>
+        <button data-sim-screen="navigation" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#4 Navigation</button>
+        <button data-sim-screen="share" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#5 Share</button>
+        <button data-sim-screen="recipient1" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#6 Recipient 1</button>
+        <button data-sim-screen="recipient2" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#7 Recipient 2</button>
+        <button data-sim-screen="alerts" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#8 Alerts</button>
+        <button data-sim-screen="facilities" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#9 Facilities</button>
+        <button data-sim-screen="sos" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#10 SOS</button>
+        <button data-sim-screen="profile" class="shrink-0 px-2.5 py-1 rounded-lg font-medium text-[11px] bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">#11 Profile</button>
+        <button data-sim-screen="admin" class="shrink-0 px-2.5 py-1 rounded-lg font-bold text-[11px] bg-indigo-900 text-indigo-200 hover:bg-indigo-800 cursor-pointer">#12 Admin</button>
+      </div>
+
+      <!-- Real-Time Actions -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-sim-gps" class="px-3 py-1 rounded-lg font-bold text-[11px] bg-slate-800 text-blue-300 hover:bg-slate-700 cursor-pointer transition">
+          <span>▶ Simulate GPS Move</span>
+        </button>
+        <button id="btn-sim-sos" class="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] cursor-pointer">
+          🚨 SOS
+        </button>
+        <span class="px-2 py-0.5 bg-slate-800 rounded text-slate-300 text-[10px]">🔋 72%</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Supabase JS Client & JavaScript Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/data.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

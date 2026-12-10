@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SafeHer Route - Community Alerts</title>
+<!-- Tailwind CSS CDN -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Tailwind Configuration -->
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              DEFAULT: '#0A4A34',
+              hover: '#073626',
+              light: '#EAF6F0',
+              accent: '#10B981',
+            },
+            risk: {
+              highBg: '#FEE2E2',
+              highText: '#DC2626',
+              highBorder: '#FECACA',
+              medBg: '#FEF3C7',
+              medText: '#D97706',
+              medBorder: '#FDE68A',
+              lowBg: '#E0F2FE',
+              lowText: '#0284C7',
+              lowBorder: '#BAE6FD',
+              greenBg: '#DCFCE7',
+              greenText: '#15803D',
+              greenBorder: '#BBF7D0',
+            }
+          }
+        }
+      }
+    };
+  </script>
+<style data-purpose="custom-styling">
+    body {
+      background-color: #F8FAFC;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    .custom-shadow {
+      box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.04);
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-800 flex flex-col justify-between">
+<!-- BEGIN: MainHeader -->
+<header class="bg-white border-b border-slate-200 sticky top-0 z-30" data-purpose="navigation-header">
+<div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+<!-- Brand Logo & Name -->
+<a class="flex items-center gap-2.5 text-decoration-none group" href="#">
+<div class="w-9 h-9 rounded-lg bg-emerald-700 flex items-center justify-center text-white shadow-sm transition-transform group-hover:scale-105">
+<!-- Shield Vector Icon -->
+<svg class="w-5 h-5 fill-current" viewbox="0 0 24 24">
+<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 16.5l-4-4 1.41-1.41L11 14.67l6.59-6.59L19 9.5l-8 8z"></path>
+</svg>
+</div>
+<span class="text-xl font-bold tracking-tight text-slate-900">
+          SafeHer <span class="text-emerald-700">Route</span>
+</span>
+</a>
+<!-- Desktop Navigation Menu -->
+<nav class="hidden md:flex items-center space-x-8 text-sm font-medium" data-purpose="nav-links">
+<a class="text-slate-600 hover:text-emerald-700 transition-colors" href="#">Home</a>
+<a class="text-slate-600 hover:text-emerald-700 transition-colors" href="#">Routes</a>
+<a class="text-slate-600 hover:text-emerald-700 transition-colors" href="#">SOS</a>
+<!-- Active Tab: Alerts -->
+<a class="text-emerald-800 font-semibold relative py-1 text-emerald-700" href="#">
+          Alerts
+          <span class="absolute bottom-[-18px] left-0 right-0 h-0.5 bg-emerald-700 rounded-full"></span>
+</a>
+<a class="text-slate-600 hover:text-emerald-700 transition-colors" href="#">Profile</a>
+</nav>
+<!-- Right User Profile Avatar -->
+<div class="flex items-center gap-3">
+<button aria-label="User profile" class="relative focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-600 rounded-full">
+<div class="w-10 h-10 rounded-full border-2 border-emerald-600 overflow-hidden bg-slate-100 flex items-center justify-center">
+<!-- User Avatar SVG -->
+<svg class="w-10 h-10 text-slate-400" fill="currentColor" viewbox="0 0 24 24">
+<path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"></path>
+</svg>
+</div>
+</button>
+</div>
+</div>
+</header>
+<!-- END: MainHeader -->
+<!-- BEGIN: MainContent -->
+<main class="flex-grow py-8 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full">
+<!-- Title Section -->
+<div class="mb-6">
+<h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Community Alerts</h1>
+<p class="text-sm text-slate-500 mt-1">Real-time safety updates reported by verified travelers nearby.</p>
+</div>
+<!-- Category Filter Tabs -->
+<!-- BEGIN: FilterPills -->
+<div class="flex items-center gap-2.5 overflow-x-auto pb-2 mb-6 scrollbar-none" data-purpose="alert-categories">
+<!-- Active Pill 'All' -->
+<button class="px-5 py-2 rounded-full text-xs sm:text-sm font-semibold bg-[#0A3D2A] text-white shadow-sm transition hover:bg-[#072F20] focus:ring-2 focus:ring-offset-2 focus:ring-[#0A3D2A] flex-shrink-0">
+        All
+      </button>
+<!-- Inactive Pills -->
+<button class="px-5 py-2 rounded-full text-xs sm:text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition flex-shrink-0">
+        Harassment
+      </button>
+<button class="px-5 py-2 rounded-full text-xs sm:text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition flex-shrink-0">
+        Suspicious Activity
+      </button>
+<button class="px-5 py-2 rounded-full text-xs sm:text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition flex-shrink-0">
+        Poor Lighting
+      </button>
+</div>
+<!-- END: FilterPills -->
+<!-- Alerts Feed List -->
+<!-- BEGIN: AlertsList -->
+<div class="space-y-3.5" data-purpose="alerts-feed">
+<!-- Incident Card 1: Suspicious Activity -->
+<article class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 custom-shadow flex items-center justify-between hover:border-slate-300 transition-shadow">
+<div class="flex items-center gap-4">
+<!-- Icon Badge: Red Caution Badge -->
+<div class="w-12 h-12 rounded-xl bg-red-50 flex items-center justify-center flex-shrink-0 border border-red-100">
+<svg class="w-6 h-6 text-red-500" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<!-- Incident Details -->
+<div>
+<h2 class="text-base font-semibold text-slate-900 leading-tight">Suspicious Activity</h2>
+<div class="flex flex-wrap items-center gap-y-1 gap-x-2 mt-1 text-xs sm:text-sm text-slate-500">
+<span class="font-medium text-slate-600">Anna Nagar, Chennai</span>
+<span class="text-slate-300">•</span>
+<span>2 hours ago</span>
+<span class="text-slate-300">•</span>
+<!-- Verified badge -->
+<span class="inline-flex items-center gap-1 text-emerald-600 font-medium">
+<svg class="w-3.5 h-3.5 fill-current" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" fill-rule="evenodd"></path>
+</svg>
+                Verified
+              </span>
+</div>
+</div>
+</div>
+<!-- Risk Pill Tag -->
+<span class="px-3.5 py-1 text-xs font-semibold rounded-full bg-red-50 text-red-600 border border-red-200">
+          High Risk
+        </span>
+</article>
+<!-- Incident Card 2: Poor Lighting -->
+<article class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 custom-shadow flex items-center justify-between hover:border-slate-300 transition-shadow">
+<div class="flex items-center gap-4">
+<!-- Icon Badge: Amber Lightbulb Badge -->
+<div class="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center flex-shrink-0 border border-amber-100">
+<svg class="w-6 h-6 text-amber-500" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<!-- Incident Details -->
+<div>
+<h2 class="text-base font-semibold text-slate-900 leading-tight">Poor Lighting</h2>
+<div class="flex flex-wrap items-center gap-y-1 gap-x-2 mt-1 text-xs sm:text-sm text-slate-500">
+<span class="font-medium text-slate-600">T. Nagar, Chennai</span>
+<span class="text-slate-300">•</span>
+<span>5 hours ago</span>
+<span class="text-slate-300">•</span>
+<!-- Verified badge -->
+<span class="inline-flex items-center gap-1 text-emerald-600 font-medium">
+<svg class="w-3.5 h-3.5 fill-current" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" fill-rule="evenodd"></path>
+</svg>
+                Verified
+              </span>
+</div>
+</div>
+</div>
+<!-- Risk Pill Tag -->
+<span class="px-3.5 py-1 text-xs font-semibold rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+          Medium Risk
+        </span>
+</article>
+<!-- Incident Card 3: Harassment -->
+<article class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 custom-shadow flex items-center justify-between hover:border-slate-300 transition-shadow">
+<div class="flex items-center gap-4">
+<!-- Icon Badge: Red Alert Badge -->
+<div class="w-12 h-12 rounded-xl bg-red-50 flex items-center justify-center flex-shrink-0 border border-red-100">
+<svg class="w-6 h-6 text-red-500" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<path d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<!-- Incident Details -->
+<div>
+<h2 class="text-base font-semibold text-slate-900 leading-tight">Harassment</h2>
+<div class="flex flex-wrap items-center gap-y-1 gap-x-2 mt-1 text-xs sm:text-sm text-slate-500">
+<span class="font-medium text-slate-600">Guindy, Chennai</span>
+<span class="text-slate-300">•</span>
+<span>1 day ago</span>
+<span class="text-slate-300">•</span>
+<!-- Verified badge -->
+<span class="inline-flex items-center gap-1 text-emerald-600 font-medium">
+<svg class="w-3.5 h-3.5 fill-current" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" fill-rule="evenodd"></path>
+</svg>
+                Verified
+              </span>
+</div>
+</div>
+</div>
+<!-- Risk Pill Tag -->
+<span class="px-3.5 py-1 text-xs font-semibold rounded-full bg-red-50 text-red-600 border border-red-200">
+          High Risk
+        </span>
+</article>
+<!-- Incident Card 4: Road Obstruction -->
+<article class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 custom-shadow flex items-center justify-between hover:border-slate-300 transition-shadow">
+<div class="flex items-center gap-4">
+<!-- Icon Badge: Green / Construction Warning Badge -->
+<div class="w-12 h-12 rounded-xl bg-emerald-50 flex items-center justify-center flex-shrink-0 border border-emerald-100">
+<svg class="w-6 h-6 text-emerald-600" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+</div>
+<!-- Incident Details -->
+<div>
+<h2 class="text-base font-semibold text-slate-900 leading-tight">Road Obstruction</h2>
+<div class="flex flex-wrap items-center gap-y-1 gap-x-2 mt-1 text-xs sm:text-sm text-slate-500">
+<span class="font-medium text-slate-600">Near Central Station</span>
+<span class="text-slate-300">•</span>
+<span>1 day ago</span>
+<span class="text-slate-300">•</span>
+<!-- Verified badge -->
+<span class="inline-flex items-center gap-1 text-emerald-600 font-medium">
+<svg class="w-3.5 h-3.5 fill-current" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" fill-rule="evenodd"></path>
+</svg>
+                Verified
+              </span>
+</div>
+</div>
+</div>
+<!-- Risk Pill Tag -->
+<span class="px-3.5 py-1 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+          Low Risk
+        </span>
+</article>
+</div>
+<!-- END: AlertsList -->
+<!-- BEGIN: ReportCTA -->
+<!-- Action CTA Button -->
+<div class="mt-8 pt-2" data-purpose="report-action-container">
+<button class="w-full py-3.5 px-6 rounded-xl bg-[#0A3D2A] hover:bg-[#072F20] text-white text-base font-medium shadow-md transition-all duration-150 flex items-center justify-center gap-2 focus:ring-4 focus:ring-emerald-200" type="button">
+<svg class="w-5 h-5 text-emerald-300" fill="none" stroke="currentColor" viewbox="0 0 24 24">
+<path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+</svg>
+<span>Report an Incident</span>
+</button>
+</div>
+<!-- END: ReportCTA -->
+</main>
+<!-- END: MainContent -->
+<!-- BEGIN: PageFooter -->
+<footer class="py-6 text-center text-xs text-slate-400 border-t border-slate-200 bg-white">
+<div class="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+<p>© 2024 SafeHer Route. All safety reports are community validated.</p>
+<div class="flex items-center gap-4 text-slate-500">
+<a class="hover:underline" href="#">Privacy Policy</a>
+<a class="hover:underline" href="#">Emergency Helpline</a>
+</div>
+</div>
+</footer>
+<!-- END: PageFooter -->
+</body></html>

@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SafeHer Route - Live Navigation</title>
+<!-- Tailwind CSS v3 CDN with forms & container queries plugins -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Google Fonts: Inter -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<script data-purpose="tailwind-config">
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              900: '#063820',
+              800: '#0c4a2b',
+              700: '#0f5b35',
+              600: '#15803d',
+              500: '#16a34a',
+              400: '#22c55e',
+              50: '#f0fdf4',
+            },
+            coral: {
+              500: '#dc2626',
+              600: '#b91c1c',
+            }
+          }
+        }
+      }
+    };
+  </script>
+<style data-purpose="custom-animations">
+    @keyframes locationPulse {
+      0% {
+        transform: scale(0.95);
+        box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.6);
+      }
+      70% {
+        transform: scale(1.05);
+        box-shadow: 0 0 0 16px rgba(37, 99, 235, 0);
+      }
+      100% {
+        transform: scale(0.95);
+        box-shadow: 0 0 0 0 rgba(37, 99, 235, 0);
+      }
+    }
+
+    .pulse-indicator {
+      animation: locationPulse 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
+    }
+
+    /* Map Road & Path Styling */
+    .route-glow {
+      filter: drop-shadow(0 0 6px rgba(37, 99, 235, 0.45));
+    }
+  </style>
+</head>
+<body class="bg-slate-100 font-sans text-slate-900 antialiased h-screen overflow-hidden flex flex-col">
+<!-- BEGIN: MainHeader -->
+<header class="bg-white border-b border-slate-200 z-30 shrink-0">
+<div class="w-full px-6 lg:px-10 h-16 flex items-center justify-between">
+<!-- Brand Logo -->
+<div class="flex items-center space-x-3 cursor-pointer">
+<div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-800 to-brand-600 flex items-center justify-center text-white shadow-sm shadow-brand-900/20">
+<!-- SafeHer Shield Logo Icon -->
+<svg class="w-5 h-5 fill-current" viewbox="0 0 24 24">
+<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm1.15 14.85l-3.3-3.3 1.41-1.41 1.89 1.89 4.39-4.39 1.41 1.41-5.8 5.8z"></path>
+</svg>
+</div>
+<div class="flex items-baseline">
+<span class="text-xl font-bold tracking-tight text-brand-900">SafeHer</span>
+<span class="text-xl font-bold tracking-tight text-brand-500 ml-1">Route</span>
+</div>
+</div>
+<!-- Center Desktop Navigation -->
+<nav class="hidden md:flex items-center space-x-8 text-sm font-medium">
+<a class="text-slate-600 hover:text-brand-800 transition-colors py-1" href="#">Home</a>
+<a class="text-brand-800 font-semibold border-b-2 border-brand-800 py-1" href="#">Routes</a>
+<a class="text-slate-600 hover:text-brand-800 transition-colors py-1" href="#">SOS</a>
+<a class="text-slate-600 hover:text-brand-800 transition-colors py-1" href="#">Alerts</a>
+<a class="text-slate-600 hover:text-brand-800 transition-colors py-1" href="#">Profile</a>
+</nav>
+<!-- Right Header: Avatar -->
+<div class="flex items-center space-x-3">
+<div class="relative cursor-pointer group">
+<div class="w-10 h-10 rounded-full ring-2 ring-brand-500/30 overflow-hidden bg-brand-50 border border-slate-200">
+<img alt="User avatar" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA_u72igt573DKAc95a5OYtVOwOlG-2ZGL2_U-h7kQ_o7x60UfVPQD0Z_Pzq8Da40o8S7dXOx7WxbiInpNH4_m3QX6n8rdEYn1dHIgKkATVATZVp5RItkxKU34PJoI5JpWAlXkfmOCIW5abJDFu8MNlNom3N6_mr_iYvWStM2SDnlGSz6Ac3hpDT9oGc7Z5W2LnIchv9XHi3PpM9HwnWL6xzEaZ4nstORYh6xxuwHUbnfGO0RV_JHa1SA"/>
+</div>
+<span class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"></span>
+</div>
+</div>
+</div>
+</header>
+<!-- END: MainHeader -->
+<!-- BEGIN: LiveNavigationWorkspace -->
+<main class="relative flex-1 w-full h-full overflow-hidden bg-[#eaf1ec]">
+<!-- BEGIN: VectorMapCanvas -->
+<!-- Rich vector-styled SVG Map background replicating the navigation view -->
+<div class="absolute inset-0 w-full h-full select-none" data-purpose="interactive-map-area">
+<svg class="w-full h-full" preserveaspectratio="xMidYMid slice" viewbox="0 0 1440 850" xmlns="http://www.w3.org/2000/svg">
+<!-- Base Map Fill -->
+<rect fill="#f2f5f1" height="850" width="1440"></rect>
+<!-- Soft Green Zones / Parks -->
+<path d="M-50,120 Q180,60 320,180 T680,240 T540,580 T120,490 Z" fill="#d9ede2" opacity="0.8"></path>
+<path d="M850,-40 Q1120,-20 1260,110 T1480,340 T1220,520 T890,320 Z" fill="#dcf0e5" opacity="0.75"></path>
+<path d="M980,560 Q1220,510 1460,620 T1500,900 T900,920 Z" fill="#e2f2e8" opacity="0.85"></path>
+<path d="M60,620 Q240,580 340,710 T260,920 T-80,880 Z" fill="#d8ebe0" opacity="0.7"></path>
+<!-- Water Features / Canal -->
+<path d="M1100,0 C1040,160 1080,320 990,460 C910,580 940,750 900,850" fill="none" stroke="#cae3f5" stroke-linecap="round" stroke-linejoin="round" stroke-width="48"></path>
+<!-- Secondary / Minor City Roads (White grid networks) -->
+<g stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+<!-- Background Road Lines -->
+<line stroke-width="12" x1="-100" x2="1600" y1="210" y2="290"></line>
+<line stroke-width="14" x1="-100" x2="1600" y1="460" y2="520"></line>
+<line stroke-width="10" x1="-100" x2="1600" y1="680" y2="710"></line>
+<line stroke-width="12" x1="220" x2="280" y1="-50" y2="900"></line>
+<line stroke-width="14" x1="480" x2="520" y1="-50" y2="900"></line>
+<line stroke-width="12" x1="780" x2="740" y1="-50" y2="900"></line>
+<line stroke-width="10" x1="1180" x2="1140" y1="-50" y2="900"></line>
+<!-- Diagonal Secondary Connectors -->
+<path d="M120,80 L420,380 L620,380 L880,640" fill="none" stroke-width="9"></path>
+<path d="M840,90 L620,310 L380,310 L180,510" fill="none" stroke-width="8"></path>
+<path d="M680,180 L1100,600" fill="none" stroke-width="11"></path>
+<path d="M300,740 L700,340" fill="none" stroke-width="8"></path>
+<path d="M680,520 L1320,520" fill="none" stroke-width="10"></path>
+<path d="M510,720 L1100,130" fill="none" stroke-width="7"></path>
+</g>
+<!-- Main Avenues / Secondary Outlines -->
+<g fill="none" stroke="#e2e8f0" stroke-width="2">
+<line x1="-100" x2="1600" y1="453" y2="513"></line>
+<line x1="-100" x2="1600" y1="467" y2="527"></line>
+<line x1="473" x2="513" y1="-50" y2="900"></line>
+<line x1="487" x2="527" y1="-50" y2="900"></line>
+</g>
+<!-- LIVE ACTIVE ROUTE (Vibrant Blue Polyline with outer border) -->
+<g class="route-glow" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<!-- Outer border for contrast -->
+<path d="M 520,620 L 590,520 L 710,380 L 890,260 L 980,240" opacity="0.25" stroke="#1d4ed8" stroke-width="13"></path>
+<!-- Primary Blue Navigation Path -->
+<path d="M 520,620 L 590,520 L 710,380 L 890,260 L 980,240" stroke="#2563eb" stroke-width="9"></path>
+<!-- Route directional ticks / chevrons could be represented here -->
+<path d="M 520,620 L 590,520 L 710,380 L 890,260 L 980,240" stroke="#60a5fa" stroke-dasharray="10 16" stroke-width="3"></path>
+</g>
+<!-- DESTINATION PIN (at coordinate 980, 240) -->
+<g class="cursor-pointer" transform="translate(980, 240)">
+<!-- Pin Shadow -->
+<ellipse cx="0" cy="8" fill="#64748b" opacity="0.4" rx="8" ry="4"></ellipse>
+<!-- Pin Icon Shape -->
+<path d="M0,6 C-7,6 -13,-1 -13,-8 C-13,-17 0,-29 0,-29 C0,-29 13,-17 13,-8 C13,-1 7,6 0,6 Z" fill="#ef4444"></path>
+<circle cx="0" cy="-8" fill="#ffffff" r="5"></circle>
+<circle cx="0" cy="-8" fill="#b91c1c" r="2.5"></circle>
+</g>
+</svg>
+<!-- HTML Overlay Markers on Map for high crispness and responsiveness -->
+<!-- Current User Live GPS Location (Pulsing blue indicator) -->
+<!-- Placed along route: near 520, 620 position (~36% X, ~73% Y) -->
+<div class="absolute left-[36%] top-[72%] -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 flex items-center justify-center">
+<div class="w-12 h-12 rounded-full pulse-indicator bg-blue-500/25 flex items-center justify-center">
+<div class="w-6 h-6 rounded-full bg-white shadow-lg flex items-center justify-center border-2 border-blue-600">
+<div class="w-3 h-3 rounded-full bg-blue-600"></div>
+</div>
+</div>
+</div>
+<!-- Nearby Safety Marker: Police Station / Safe Zone (Green Shield) -->
+<div class="absolute left-[44%] top-[48%] -translate-x-1/2 -translate-y-1/2 z-10 cursor-pointer group" title="Verified Safe Zone / Police Point">
+<div class="w-7 h-7 rounded-full bg-emerald-600 text-white shadow-md flex items-center justify-center hover:scale-110 transition-transform ring-2 ring-white">
+<svg class="w-4 h-4 fill-current" viewbox="0 0 24 24">
+<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"></path>
+</svg>
+</div>
+</div>
+<!-- Nearby Safety Marker: Hospital / Medical (Red Cross) -->
+<div class="absolute left-[54%] top-[34%] -translate-x-1/2 -translate-y-1/2 z-10 cursor-pointer group" title="Nearby 24/7 Hospital">
+<div class="w-7 h-7 rounded-full bg-rose-500 text-white shadow-md flex items-center justify-center hover:scale-110 transition-transform ring-2 ring-white">
+<svg class="w-4 h-4 fill-current" viewbox="0 0 24 24">
+<path d="M19 10.5h-5.5V5c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v5.5H5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5h5.5V19c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-5.5H19c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5z"></path>
+</svg>
+</div>
+</div>
+<!-- Safety Marker: Metro / Transit (Blue) -->
+<div class="absolute left-[30%] top-[42%] -translate-x-1/2 -translate-y-1/2 z-10 cursor-pointer group" title="Metro Station Hub">
+<div class="w-7 h-7 rounded-full bg-blue-600 text-white shadow-md flex items-center justify-center hover:scale-110 transition-transform ring-2 ring-white">
+<svg class="w-4 h-4 fill-current" viewbox="0 0 24 24">
+<path d="M12 2c-4.42 0-8 .5-8 4v10c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4zm5 11H7V7h10v6zm-8.5 3c-.83 0-1.5-.67-1.5-1.5S7.67 13 8.5 13s1.5.67 1.5 1.5S9.33 16 8.5 16zm7 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"></path>
+</svg>
+</div>
+</div>
+<!-- Safety Marker: Caution / Low Lit Area warning pin (Red Hazard Pin) -->
+<div class="absolute left-[62%] top-[60%] -translate-x-1/2 -translate-y-1/2 z-10 cursor-pointer group" title="Reported Caution Area">
+<div class="w-7 h-7 rounded-full bg-red-600 text-white shadow-md flex items-center justify-center hover:scale-110 transition-transform ring-2 ring-white">
+<svg class="w-4 h-4 fill-current" viewbox="0 0 24 24">
+<path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"></path>
+</svg>
+</div>
+</div>
+</div>
+<!-- END: VectorMapCanvas -->
+<!-- BEGIN: TurnByTurnInstructionCard -->
+<!-- Floating top-left navigation banner matching Screen 6 -->
+<aside aria-label="Turn-by-turn direction instructions" class="absolute top-6 left-6 z-20">
+<div class="bg-[#0b3d26] text-white rounded-2xl shadow-xl p-4 sm:p-5 flex items-center space-x-4 min-w-[280px] sm:min-w-[320px] border border-emerald-800/40 backdrop-blur-sm">
+<!-- Large Turn Left Arrow Icon -->
+<div class="w-14 h-14 rounded-xl bg-emerald-900/60 flex items-center justify-center shrink-0 border border-emerald-600/30">
+<svg class="w-9 h-9 text-white stroke-current" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewbox="0 0 24 24">
+<!-- Smooth Turn Left Path -->
+<path d="M9 14L4 9l5-5"></path>
+<path d="M4 9h11a5 5 0 0 1 5 5v6"></path>
+</svg>
+</div>
+<!-- Maneuver Details -->
+<div class="flex-1 min-w-0">
+<span class="block text-xs uppercase tracking-wider text-emerald-300 font-semibold">Next Maneuver</span>
+<p class="text-xl sm:text-2xl font-bold leading-tight">Turn left in</p>
+<p class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-0.5">200 m</p>
+</div>
+<!-- Audio Guidance Speaker Toggle Button -->
+<button aria-label="Audio guidance speaker toggle" class="w-10 h-10 rounded-full bg-emerald-900/70 hover:bg-emerald-800 text-emerald-200 hover:text-white flex items-center justify-center transition-colors self-start shrink-0 border border-emerald-700/50" type="button">
+<svg class="w-5 h-5 fill-current" viewbox="0 0 24 24">
+<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"></path>
+</svg>
+</button>
+</div>
+</aside>
+<!-- END: TurnByTurnInstructionCard -->
+<!-- BEGIN: FloatingMapControls -->
+<!-- Right side controls: Layers/Compass, Zoom (+ / -), Recenter -->
+<div class="absolute right-6 top-6 z-20 flex flex-col space-y-3" data-purpose="map-zoom-controls">
+<!-- Compass / Layer Toggle Button -->
+<button aria-label="Map layers and orientation" class="w-11 h-11 bg-white hover:bg-slate-50 text-slate-700 rounded-full shadow-lg border border-slate-200/80 flex items-center justify-center transition-all hover:scale-105 active:scale-95" type="button">
+<svg class="w-5 h-5 text-slate-700" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="10"></circle>
+<polygon fill="#dc2626" points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" stroke="#b91c1c"></polygon>
+</svg>
+</button>
+<!-- Zoom In & Out Stack -->
+<div class="bg-white rounded-full shadow-lg border border-slate-200/80 flex flex-col overflow-hidden">
+<button aria-label="Zoom in" class="w-11 h-11 flex items-center justify-center text-slate-700 hover:bg-slate-100 font-bold text-xl transition-colors border-b border-slate-100" type="button">
+<svg class="w-5 h-5 stroke-current" fill="none" stroke-width="2.5" viewbox="0 0 24 24">
+<line x1="12" x2="12" y1="5" y2="19"></line>
+<line x1="5" x2="19" y1="12" y2="12"></line>
+</svg>
+</button>
+<button aria-label="Zoom out" class="w-11 h-11 flex items-center justify-center text-slate-700 hover:bg-slate-100 font-bold text-xl transition-colors" type="button">
+<svg class="w-5 h-5 stroke-current" fill="none" stroke-width="2.5" viewbox="0 0 24 24">
+<line x1="5" x2="19" y1="12" y2="12"></line>
+</svg>
+</button>
+</div>
+<!-- Recenter Live Location Button -->
+<button aria-label="Recenter current location" class="w-11 h-11 bg-white hover:bg-slate-50 text-blue-600 rounded-full shadow-lg border border-slate-200/80 flex items-center justify-center transition-all hover:scale-105 active:scale-95" type="button">
+<svg class="w-5 h-5 fill-current" viewbox="0 0 24 24">
+<path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3c-.46-4.17-3.77-7.48-7.94-7.94V1h-2v2.06C6.83 3.52 3.52 6.83 3.06 11H1v2h2.06c.46 4.17 3.77 7.48 7.94 7.94V23h2v-2.06c4.17-.46 7.48-3.77 7.94-7.94H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"></path>
+</svg>
+</button>
+</div>
+<!-- END: FloatingMapControls -->
+<!-- BEGIN: BottomSafetyNavigationBar -->
+<!-- Floating status card at the bottom matching Screen 6 specifications -->
+<div class="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-4xl" data-purpose="trip-safety-bar">
+<div class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200/90 p-4 sm:p-5 flex flex-col md:flex-row items-center justify-between gap-4">
+<!-- Left: Safest Route Label & Score Badge -->
+<div class="flex items-center space-x-3 w-full md:w-auto justify-between md:justify-start">
+<div class="flex items-center space-x-2">
+<!-- Shield Checkmark Icon -->
+<div class="w-8 h-8 rounded-lg bg-emerald-100 text-brand-700 flex items-center justify-center">
+<svg class="w-5 h-5 fill-current" viewbox="0 0 24 24">
+<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"></path>
+</svg>
+</div>
+<span class="text-base sm:text-lg font-bold text-slate-800 tracking-tight">Safest Route</span>
+</div>
+<!-- Safety Score Pill Badge -->
+<div class="bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-xs sm:text-sm px-3 py-1 rounded-full flex items-center">
+<span class="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 animate-pulse"></span>
+<span>Score: <strong class="font-bold text-emerald-900">92/100</strong></span>
+</div>
+</div>
+<!-- Center: Distance, ETA, and Map Coverage Rate -->
+<div class="flex items-center justify-center space-x-6 text-center w-full md:w-auto py-1 border-t md:border-t-0 md:border-x border-slate-100 md:px-8">
+<div>
+<div class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+              2.8 km <span class="text-slate-400 font-normal mx-1">•</span> 12 min
+            </div>
+<div class="text-xs font-medium text-slate-500 mt-0.5">
+              Map Coverage: <span class="font-semibold text-slate-700">78%</span>
+</div>
+</div>
+</div>
+<!-- Right: End Navigation Action Button -->
+<div class="w-full md:w-auto flex justify-end">
+<button class="w-full md:w-auto bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-semibold text-sm sm:text-base px-6 py-3 rounded-xl sm:rounded-2xl shadow-md hover:shadow-lg transition-all text-center flex items-center justify-center space-x-2" type="button">
+<svg class="w-4 h-4 fill-current" viewbox="0 0 24 24">
+<rect height="12" rx="2" width="12" x="6" y="6"></rect>
+</svg>
+<span>End Navigation</span>
+</button>
+</div>
+</div>
+</div>
+<!-- END: BottomSafetyNavigationBar -->
+</main>
+<!-- END: LiveNavigationWorkspace -->
+<!-- Small helper script for interaction state handling -->
+<script data-purpose="interaction-handlers">
+    // Add lightweight interactions for active screen controls
+    document.addEventListener('DOMContentLoaded', () => {
+      const endNavBtn = document.querySelector('button:has(span:contains("End Navigation")), button');
+      if (endNavBtn) {
+        endNavBtn.addEventListener('click', (e) => {
+          if (e.target.closest('button').innerText.includes('End Navigation')) {
+            const confirmed = window.confirm('Are you sure you want to exit live safe navigation?');
+            if (confirmed) {
+              console.log('Navigation ended by user.');
+            }
+          }
+        });
+      }
+    });
+  </script>
+</body></html>

@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SafeHer Route - Route Options</title>
+<!-- Load Tailwind CSS v3 with forms and container-queries -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b'
+            }
+          }
+        }
+      }
+    }
+  </script>
+<style data-purpose="base-styling">
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body class="bg-[#f8fafc] text-slate-800 min-h-screen flex flex-col justify-between">
+<!-- BEGIN: MainHeader -->
+<header class="bg-white border-b border-slate-200 px-6 py-3.5 shadow-sm sticky top-0 z-50">
+<div class="max-w-7xl mx-auto flex items-center justify-between">
+<!-- Logo & Brand name -->
+<div class="flex items-center space-x-2.5">
+<div class="w-8 h-8 rounded-lg bg-emerald-700 flex items-center justify-center text-white shadow-sm" data-purpose="brand-logo">
+<!-- Shield with path icon representing SafeHer -->
+<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+<path d="M9 12l2 2 4-4"></path>
+</svg>
+</div>
+<div class="flex items-center font-bold text-lg tracking-tight">
+<span class="text-emerald-800">SafeHer</span>
+<span class="text-emerald-600 ml-1">Route</span>
+</div>
+</div>
+<!-- Navigation Links -->
+<nav class="hidden md:flex items-center space-x-8 text-sm font-medium text-slate-600">
+<a class="hover:text-emerald-700 transition-colors" href="#">Home</a>
+<a class="text-emerald-700 font-semibold relative after:content-[''] after:absolute after:-bottom-2.5 after:left-0 after:right-0 after:h-0.5 after:bg-emerald-600" href="#">Routes</a>
+<a class="hover:text-emerald-700 transition-colors" href="#">SOS</a>
+<a class="hover:text-emerald-700 transition-colors" href="#">Alerts</a>
+<a class="hover:text-emerald-700 transition-colors" href="#">Profile</a>
+</nav>
+<!-- User Profile Avatar -->
+<div class="flex items-center">
+<button aria-label="User Profile" class="relative rounded-full ring-2 ring-emerald-500/30 p-0.5 focus:outline-none focus:ring-2 focus:ring-emerald-600">
+<div class="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-800 font-semibold text-xs border border-emerald-300 overflow-hidden">
+<!-- Stylized avatar face icon -->
+<svg class="w-6 h-6 text-emerald-700" fill="currentColor" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" fill-rule="evenodd"></path>
+</svg>
+</div>
+</button>
+</div>
+</div>
+</header>
+<!-- END: MainHeader -->
+<!-- BEGIN: MainContent -->
+<main class="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex-grow w-full">
+<!-- Page Header Title Area -->
+<section class="mb-7" data-purpose="page-title-section">
+<h1 class="text-2xl font-bold text-slate-900 tracking-tight">Route Options</h1>
+<p class="text-sm text-slate-500 mt-1">Compare routes and choose the one that suits you.</p>
+</section>
+<!-- BEGIN: RouteCardsGrid -->
+<section class="grid grid-cols-1 md:grid-cols-3 gap-6" data-purpose="route-cards-comparison">
+<!-- Card 1: Support-Facility-Based Route (Recommended) -->
+<article class="bg-white rounded-2xl border-2 border-emerald-500/70 p-6 flex flex-col justify-between shadow-sm relative transition hover:shadow-md">
+<div>
+<!-- Title & Recommended Badge -->
+<div class="flex items-start justify-between gap-3 mb-2">
+<div class="flex items-center space-x-2.5">
+<div class="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
+<!-- Safe shield pin icon -->
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+</svg>
+</div>
+<h2 class="font-bold text-slate-900 leading-snug text-base">Support-Facility-Based Route</h2>
+</div>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-800 text-white tracking-wide shrink-0">
+              Recommended
+            </span>
+</div>
+<!-- Description -->
+<p class="text-xs text-slate-500 mb-6 pl-10.5">Route with better availability of nearby support facilities</p>
+<!-- Metrics Row -->
+<div class="grid grid-cols-2 gap-3 py-3 border-y border-slate-100 mb-6">
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="10"></circle>
+<polyline points="12 6 12 12 14 14"></polyline>
+</svg>
+<div>
+<span class="text-sm font-bold text-slate-800">5.8 km</span>
+<span class="text-[11px] text-slate-400 block -mt-0.5">Distance</span>
+</div>
+</div>
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="13" r="8"></circle>
+<path d="M12 9v4l2 2"></path>
+<path d="M5 3L2 6"></path>
+<path d="M22 6l-3-3"></path>
+<path d="M6 19l-2 2"></path>
+<path d="M18 19l2 2"></path>
+</svg>
+<div>
+<span class="text-sm font-bold text-slate-800">18 mins</span>
+<span class="text-[11px] text-slate-400 block -mt-0.5">Est. Time</span>
+</div>
+</div>
+</div>
+<!-- Nearby Facilities Row -->
+<div class="mb-6">
+<div class="grid grid-cols-4 gap-2 text-center">
+<!-- Police Stations -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 24 24">
+<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Police</span>
+<span class="text-[9px] text-slate-400">Stations</span>
+<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1"></span>
+</div>
+<!-- Hospitals -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 24 24">
+<path d="M19 10.5h-5.5V5h-3v5.5H5v3h5.5V19h3v-5.5H19v-3z"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Hospitals</span>
+<span class="text-[9px] text-slate-400 invisible">.</span>
+<span class="w-1.5 h-1.5 rounded-full bg-rose-500 mt-1"></span>
+</div>
+<!-- Pharmacies -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-teal-50 text-teal-600 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="9"></circle>
+<path d="M12 8v8m-4-4h8"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Pharmacies</span>
+<span class="text-[9px] text-slate-400 invisible">.</span>
+<span class="w-1.5 h-1.5 rounded-full bg-teal-500 mt-1"></span>
+</div>
+<!-- Metro Stations -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<rect height="13" rx="2" width="16" x="4" y="3"></rect>
+<path d="M16 19l2 2m-12 0l2-2m-2-7h12"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Metro</span>
+<span class="text-[9px] text-slate-400">Stations</span>
+<span class="w-1.5 h-1.5 rounded-full bg-purple-500 mt-1"></span>
+</div>
+</div>
+</div>
+</div>
+<!-- Action Button -->
+<button class="w-full bg-[#055a40] hover:bg-[#044732] text-white py-2.5 rounded-lg text-sm font-medium transition shadow-sm">
+          View on Map
+        </button>
+</article>
+<!-- Card 2: Shortest Route -->
+<article class="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col justify-between shadow-sm transition hover:shadow-md">
+<div>
+<!-- Title & Icon -->
+<div class="flex items-center space-x-2.5 mb-2">
+<div class="w-8 h-8 rounded-full bg-sky-100 flex items-center justify-center text-sky-600 shrink-0">
+<!-- Route Distance Asterisk/Node icon -->
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M4.93 19.07L19.07 4.93"></path>
+</svg>
+</div>
+<h2 class="font-bold text-slate-900 leading-snug text-base">Shortest Route</h2>
+</div>
+<!-- Description -->
+<p class="text-xs text-slate-500 mb-6 pl-10.5">Least distance to your destination</p>
+<!-- Metrics Row -->
+<div class="grid grid-cols-2 gap-3 py-3 border-y border-slate-100 mb-6">
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="10"></circle>
+<polyline points="12 6 12 12 14 14"></polyline>
+</svg>
+<div>
+<span class="text-sm font-bold text-slate-800">4.9 km</span>
+<span class="text-[11px] text-slate-400 block -mt-0.5">Distance</span>
+</div>
+</div>
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="13" r="8"></circle>
+<path d="M12 9v4l2 2"></path>
+<path d="M5 3L2 6"></path>
+<path d="M22 6l-3-3"></path>
+<path d="M6 19l-2 2"></path>
+<path d="M18 19l2 2"></path>
+</svg>
+<div>
+<span class="text-sm font-bold text-slate-800">20 mins</span>
+<span class="text-[11px] text-slate-400 block -mt-0.5">Est. Time</span>
+</div>
+</div>
+</div>
+<!-- Nearby Facilities Row -->
+<div class="mb-6">
+<div class="grid grid-cols-4 gap-2 text-center">
+<!-- Police Stations -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 24 24">
+<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Police</span>
+<span class="text-[9px] text-slate-400">Stations</span>
+<span class="w-1.5 h-1.5 rounded-full bg-slate-300 mt-1"></span>
+</div>
+<!-- Hospitals -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 24 24">
+<path d="M19 10.5h-5.5V5h-3v5.5H5v3h5.5V19h3v-5.5H19v-3z"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Hospitals</span>
+<span class="text-[9px] text-slate-400 invisible">.</span>
+<span class="w-1.5 h-1.5 rounded-full bg-rose-500 mt-1"></span>
+</div>
+<!-- Pharmacies -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-teal-50 text-teal-600 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="9"></circle>
+<path d="M12 8v8m-4-4h8"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Pharmacies</span>
+<span class="text-[9px] text-slate-400 invisible">.</span>
+<span class="w-1.5 h-1.5 rounded-full bg-teal-500 mt-1"></span>
+</div>
+<!-- Metro Stations -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<rect height="13" rx="2" width="16" x="4" y="3"></rect>
+<path d="M16 19l2 2m-12 0l2-2m-2-7h12"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Metro</span>
+<span class="text-[9px] text-slate-400">Stations</span>
+<span class="w-1.5 h-1.5 rounded-full bg-slate-300 mt-1"></span>
+</div>
+</div>
+</div>
+</div>
+<!-- Action Button -->
+<button class="w-full bg-[#055a40] hover:bg-[#044732] text-white py-2.5 rounded-lg text-sm font-medium transition shadow-sm">
+          View on Map
+        </button>
+</article>
+<!-- Card 3: Fastest Route -->
+<article class="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col justify-between shadow-sm transition hover:shadow-md">
+<div>
+<!-- Title & Icon -->
+<div class="flex items-center space-x-2.5 mb-2">
+<div class="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-amber-500 shrink-0">
+<!-- Lightning bolt speed icon -->
+<svg class="w-4 h-4 fill-current" viewbox="0 0 24 24">
+<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
+</svg>
+</div>
+<h2 class="font-bold text-slate-900 leading-snug text-base">Fastest Route</h2>
+</div>
+<!-- Description -->
+<p class="text-xs text-slate-500 mb-6 pl-10.5">Lowest estimated travel time</p>
+<!-- Metrics Row -->
+<div class="grid grid-cols-2 gap-3 py-3 border-y border-slate-100 mb-6">
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="10"></circle>
+<polyline points="12 6 12 12 14 14"></polyline>
+</svg>
+<div>
+<span class="text-sm font-bold text-slate-800">6.2 km</span>
+<span class="text-[11px] text-slate-400 block -mt-0.5">Distance</span>
+</div>
+</div>
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="13" r="8"></circle>
+<path d="M12 9v4l2 2"></path>
+<path d="M5 3L2 6"></path>
+<path d="M22 6l-3-3"></path>
+<path d="M6 19l-2 2"></path>
+<path d="M18 19l2 2"></path>
+</svg>
+<div>
+<span class="text-sm font-bold text-slate-800">15 mins</span>
+<span class="text-[11px] text-slate-400 block -mt-0.5">Est. Time</span>
+</div>
+</div>
+</div>
+<!-- Nearby Facilities Row -->
+<div class="mb-6">
+<div class="grid grid-cols-4 gap-2 text-center">
+<!-- Police Stations -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 24 24">
+<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Police</span>
+<span class="text-[9px] text-slate-400">Stations</span>
+<span class="w-1.5 h-1.5 rounded-full bg-slate-300 mt-1"></span>
+</div>
+<!-- Hospitals -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 24 24">
+<path d="M19 10.5h-5.5V5h-3v5.5H5v3h5.5V19h3v-5.5H19v-3z"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Hospitals</span>
+<span class="text-[9px] text-slate-400 invisible">.</span>
+<span class="w-1.5 h-1.5 rounded-full bg-rose-500 mt-1"></span>
+</div>
+<!-- Pharmacies -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-teal-50 text-teal-600 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="9"></circle>
+<path d="M12 8v8m-4-4h8"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Pharmacies</span>
+<span class="text-[9px] text-slate-400 invisible">.</span>
+<span class="w-1.5 h-1.5 rounded-full bg-slate-300 mt-1"></span>
+</div>
+<!-- Metro Stations -->
+<div class="flex flex-col items-center">
+<div class="w-7 h-7 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center mb-1">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<rect height="13" rx="2" width="16" x="4" y="3"></rect>
+<path d="M16 19l2 2m-12 0l2-2m-2-7h12"></path>
+</svg>
+</div>
+<span class="text-[10px] text-slate-500 font-medium">Metro</span>
+<span class="text-[9px] text-slate-400">Stations</span>
+<span class="w-1.5 h-1.5 rounded-full bg-purple-500 mt-1"></span>
+</div>
+</div>
+</div>
+</div>
+<!-- Action Button -->
+<button class="w-full bg-[#055a40] hover:bg-[#044732] text-white py-2.5 rounded-lg text-sm font-medium transition shadow-sm">
+          View on Map
+        </button>
+</article>
+</section>
+<!-- END: RouteCardsGrid -->
+</main>
+<!-- END: MainContent -->
+<!-- BEGIN: BottomNoticeBar -->
+<footer class="bg-white border-t border-slate-200 py-3.5 px-6">
+<div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+<!-- Informational indicator -->
+<div class="flex items-center space-x-2">
+<svg class="w-4 h-4 text-emerald-700 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="10"></circle>
+<path d="M12 16v-4m0-4h.01"></path>
+</svg>
+<span>Facility information is based on available map data and may be incomplete.</span>
+</div>
+<!-- Learn More link button -->
+<div>
+<a class="font-medium text-slate-800 hover:text-emerald-700 underline underline-offset-4 decoration-slate-300 hover:decoration-emerald-600 transition-colors" href="#learn-more">
+          Learn More
+        </a>
+</div>
+</div>
+</footer>
+<!-- END: BottomNoticeBar -->
+</body></html>

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SafeHer Route - Safer Journeys. Smarter Choices.</title>
+<!-- Load Tailwind CSS v3 with forms & container queries plugins -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              200: '#a7f3d0',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+              dark: '#0e3a2f',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+<!-- BEGIN: CustomStyles -->
+<style data-purpose="custom-decorations">
+    /* Subtle background glow and clean landscape curve styling */
+    .hero-glow {
+      background: radial-gradient(circle at 70% 40%, rgba(167, 243, 208, 0.45) 0%, rgba(236, 253, 245, 0.2) 50%, rgba(255, 255, 255, 0) 70%);
+    }
+    .custom-shadow-card {
+      box-shadow: 0 4px 20px -2px rgba(16, 185, 129, 0.08), 0 2px 6px -1px rgba(0, 0, 0, 0.04);
+    }
+  </style>
+<!-- END: CustomStyles -->
+</head>
+<body class="bg-[#fcfdfd] text-slate-800 font-sans antialiased min-h-screen flex flex-col justify-between selection:bg-brand-500 selection:text-white">
+<!-- BEGIN: MainHeader -->
+<header class="w-full bg-white/95 backdrop-blur-md border-b border-slate-100 sticky top-0 z-50">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+<!-- SafeHer Route Logo -->
+<a class="flex items-center gap-3 group" data-purpose="site-logo" href="#">
+<div class="w-10 h-10 rounded-xl bg-brand-700 flex items-center justify-center shadow-md shadow-brand-700/20 text-white transition-transform group-hover:scale-105">
+<!-- Shield with safe path icon -->
+<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+<path d="M10 12c1.5-2 2.5-2 4-4" stroke-width="2"></path>
+<path d="M10 17c1.5-2 2.5-3 4-6" stroke-width="2"></path>
+</svg>
+</div>
+<span class="text-2xl font-bold text-brand-900 tracking-tight">SafeHer <span class="text-brand-600">Route</span></span>
+</a>
+<!-- Center Navigation Links -->
+<nav class="hidden md:flex items-center gap-8 text-[15px] font-medium text-slate-600" data-purpose="main-navigation">
+<a class="text-brand-700 font-semibold transition-colors" href="#">Home</a>
+<a class="hover:text-brand-700 transition-colors" href="#features">Features</a>
+<a class="hover:text-brand-700 transition-colors" href="#about">About</a>
+<a class="hover:text-brand-700 transition-colors" href="#contact">Contact</a>
+</nav>
+<!-- Right Action CTA Buttons -->
+<div class="flex items-center gap-3.5" data-purpose="auth-actions">
+<a class="px-5 py-2 text-sm font-semibold text-slate-700 hover:text-brand-800 transition-colors rounded-lg" href="#login">
+          Login
+        </a>
+<a class="px-5 py-2.5 text-sm font-semibold text-white bg-brand-dark hover:bg-brand-900 rounded-lg shadow-sm hover:shadow transition-all" href="#signup">
+          Sign Up
+        </a>
+</div>
+</div>
+</header>
+<!-- END: MainHeader -->
+<!-- BEGIN: MainContent -->
+<main class="flex-grow flex flex-col justify-center hero-glow relative overflow-hidden">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12 w-full">
+<!-- BEGIN: HeroSection -->
+<section aria-label="Hero Overview" class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-4 items-center mb-10 lg:mb-14">
+<!-- Left Hero Copy Column -->
+<div class="lg:col-span-5 flex flex-col items-start text-left z-10">
+<h1 class="text-4xl sm:text-5xl lg:text-[54px] font-extrabold text-slate-900 tracking-tight leading-[1.15]">
+            SafeHer <span class="text-brand-600">Route</span>
+</h1>
+<p class="text-xl sm:text-2xl font-bold text-slate-800 mt-2 tracking-tight">
+            Safer Journeys. Smarter Choices.
+          </p>
+<p class="mt-4 text-base sm:text-lg text-slate-600 leading-relaxed max-w-md">
+            AI-powered navigation, community alerts and emergency support for a safer tomorrow.
+          </p>
+<!-- Hero Action Buttons -->
+<div class="mt-8 flex flex-wrap items-center gap-4">
+<a class="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-full text-base font-semibold text-white bg-brand-dark hover:bg-brand-900 shadow-md shadow-brand-950/10 transition-all hover:translate-x-0.5" href="#routes">
+<span>Get Started</span>
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M14 5l7 7m0 0l-7 7m7-7H3" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</a>
+<a class="inline-flex items-center px-6 py-3.5 rounded-full text-base font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 transition-colors shadow-sm" href="#learn-more">
+              Learn More
+            </a>
+</div>
+</div>
+<!-- Right Hero Graphic Representation -->
+<div class="lg:col-span-7 relative flex justify-center items-center w-full min-h-[360px] sm:min-h-[440px]" data-purpose="hero-illustration">
+<!-- Illustrated Landscape & Safe Illuminated Path SVG Canvas -->
+<div class="relative w-full h-[380px] sm:h-[460px] max-w-2xl flex items-center justify-center">
+<svg class="w-full h-full" fill="none" viewbox="0 0 720 480" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<lineargradient id="skyGrad" x1="0%" x2="100%" y1="0%" y2="100%">
+<stop offset="0%" stop-color="#f0fdf4"></stop>
+<stop offset="100%" stop-color="#dcfce7"></stop>
+</lineargradient>
+<lineargradient id="roadGrad" x1="0%" x2="100%" y1="100%" y2="0%">
+<stop offset="0%" stop-color="#10b981"></stop>
+<stop offset="50%" stop-color="#34d399"></stop>
+<stop offset="100%" stop-color="#6ee7b7"></stop>
+</lineargradient>
+<filter height="140%" id="softGlow" width="140%" x="-20%" y="-20%">
+<fegaussianblur result="blur" stddeviation="6"></fegaussianblur>
+<fecomposite in="SourceGraphic" in2="blur" operator="over"></fecomposite>
+</filter>
+</defs>
+<!-- Gentle rolling hills background -->
+<ellipse cx="480" cy="360" fill="#e2fbe8" rx="360" ry="160"></ellipse>
+<ellipse cx="640" cy="380" fill="#cbf7d8" rx="220" ry="120"></ellipse>
+<!-- Distant city skyline hint / trees -->
+<g fill="#86efac" opacity="0.6">
+<rect height="40" rx="3" width="16" x="520" y="240"></rect>
+<rect height="60" rx="3" width="22" x="545" y="220"></rect>
+<rect height="30" rx="3" width="18" x="575" y="250"></rect>
+<rect height="45" rx="3" width="26" x="605" y="235"></rect>
+<circle cx="430" cy="285" fill="#86efac" r="24"></circle>
+<circle cx="460" cy="290" fill="#4ade80" r="18"></circle>
+<circle cx="390" cy="300" fill="#a7f3d0" r="20"></circle>
+</g>
+<!-- Safe Winding Glowing Pathway -->
+<path d="M120 480 C 260 460, 240 370, 360 340 C 460 310, 480 250, 540 180" fill="none" stroke="#10b981" stroke-linecap="round" stroke-opacity="0.85" stroke-width="56"></path>
+<path d="M120 480 C 260 460, 240 370, 360 340 C 460 310, 480 250, 540 180" fill="none" stroke="#ffffff" stroke-dasharray="14 14" stroke-linecap="round" stroke-width="4"></path>
+<!-- Safety Destination Red Pin on Route -->
+<g transform="translate(528, 120)">
+<ellipse cx="14" cy="46" fill="#000000" fill-opacity="0.15" rx="10" ry="4"></ellipse>
+<path d="M14 0 C6.268 0 0 6.268 0 14 C0 24.5 14 42 14 42 C14 42 28 24.5 28 14 C28 6.268 21.732 0 14 0 Z" fill="#ef4444"></path>
+<circle cx="14" cy="14" fill="#ffffff" r="5.5"></circle>
+</g>
+<!-- Safety Secondary Safe Zone Marker -->
+<g transform="translate(380, 270)">
+<ellipse cx="10" cy="32" fill="#000000" fill-opacity="0.1" rx="8" ry="3"></ellipse>
+<path d="M10 0 C4.477 0 0 4.477 0 10 C0 17.5 10 30 10 30 C10 30 20 17.5 20 10 C20 4.477 15.523 0 10 0 Z" fill="#10b981"></path>
+<circle cx="10" cy="10" fill="#ffffff" r="4"></circle>
+</g>
+</svg>
+<!-- Illustrated Confident Female Traveler Silhouette with Backpack & Phone -->
+<div class="absolute left-10 sm:left-24 bottom-2 sm:bottom-4 w-60 sm:w-72 h-[340px] pointer-events-none z-20">
+<!-- SVG depiction matching the reference character -->
+<svg class="w-full h-full drop-shadow-xl" fill="none" viewbox="0 0 240 320" xmlns="http://www.w3.org/2000/svg">
+<!-- Hair flow back -->
+<path d="M70 70 C 40 100, 30 180, 60 210 C 75 190, 85 150, 85 120 Z" fill="#1e293b"></path>
+<!-- Torso / Orange-Coral Top -->
+<path d="M92 140 C 85 160, 80 220, 85 280 L 140 280 C 145 220, 140 170, 130 140 Z" fill="#ea580c"></path>
+<!-- Backpack (Dark Emerald) -->
+<path d="M55 130 C 50 160, 52 210, 75 225 C 80 200, 78 150, 70 130 Z" fill="#064e3b" stroke="#047857" stroke-width="2"></path>
+<rect fill="#065f46" height="40" rx="6" width="22" x="52" y="145"></rect>
+<!-- Neck & Head -->
+<ellipse cx="106" cy="85" fill="#fed7aa" rx="18" ry="24" transform="rotate(10 106 85)"></ellipse>
+<!-- Face features & hair fringe -->
+<path d="M95 62 C 105 50, 130 55, 126 80 C 118 78, 105 74, 95 62 Z" fill="#0f172a"></path>
+<path d="M118 82 Q 124 84 121 89" fill="none" stroke="#9a3412" stroke-width="2"></path> <!-- smile hint -->
+<!-- Arm raised holding smartphone -->
+<path d="M125 150 C 140 170, 160 180, 175 165 C 165 155, 145 140, 125 150 Z" fill="#fed7aa"></path>
+<!-- Smartphone device with safe screen -->
+<rect fill="#1e293b" height="30" rx="3" stroke="#ffffff" stroke-width="1.5" transform="rotate(-15 168 140)" width="16" x="168" y="140"></rect>
+<rect fill="#34d399" height="20" rx="1.5" transform="rotate(-15 171 144)" width="10" x="171" y="144"></rect>
+</svg>
+</div>
+</div>
+</div>
+</section>
+<!-- END: HeroSection -->
+<!-- BEGIN: FeatureCardsSection -->
+<section aria-label="SafeHer Core Features" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5" id="features">
+<!-- Card 1: Safe Navigation -->
+<article class="bg-white rounded-2xl p-6 border border-slate-100 custom-shadow-card hover:shadow-lg transition-all duration-200 text-center flex flex-col items-center group">
+<div class="w-14 h-14 rounded-full bg-emerald-50 text-brand-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+<!-- Navigation / Compass Pin Icon -->
+<svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path>
+<circle cx="12" cy="10" r="3"></circle>
+</svg>
+</div>
+<h2 class="text-lg font-bold text-slate-800 mb-1.5">Safe Navigation</h2>
+<p class="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[210px]">
+            Choose safer, faster and shorter routes.
+          </p>
+</article>
+<!-- Card 2: Nearby Facilities -->
+<article class="bg-white rounded-2xl p-6 border border-slate-100 custom-shadow-card hover:shadow-lg transition-all duration-200 text-center flex flex-col items-center group">
+<div class="w-14 h-14 rounded-full bg-emerald-50 text-brand-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+<!-- Nearby Facilities / Building / Landmark Icon -->
+<svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<rect height="20" rx="2" ry="2" width="16" x="4" y="2"></rect>
+<path d="M9 22v-4h6v4"></path>
+<line x1="8" x2="8.01" y1="6" y2="6"></line>
+<line x1="16" x2="16.01" y1="6" y2="6"></line>
+<line x1="12" x2="12.01" y1="6" y2="6"></line>
+<line x1="12" x2="12.01" y1="10" y2="10"></line>
+<line x1="12" x2="12.01" y1="14" y2="14"></line>
+<line x1="16" x2="16.01" y1="10" y2="10"></line>
+<line x1="16" x2="16.01" y1="14" y2="14"></line>
+<line x1="8" x2="8.01" y1="10" y2="10"></line>
+<line x1="8" x2="8.01" y1="14" y2="14"></line>
+</svg>
+</div>
+<h2 class="text-lg font-bold text-slate-800 mb-1.5">Nearby Facilities</h2>
+<p class="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[210px]">
+            Find police stations, hospitals and more.
+          </p>
+</article>
+<!-- Card 3: SOS Support -->
+<article class="bg-white rounded-2xl p-6 border border-slate-100 custom-shadow-card hover:shadow-lg transition-all duration-200 text-center flex flex-col items-center group">
+<!-- SOS Red Shield Accent Badge -->
+<div class="w-14 h-14 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center mb-4 relative group-hover:scale-110 transition-transform">
+<svg class="w-7 h-7" fill="currentColor" viewbox="0 0 24 24">
+<path clip-rule="evenodd" d="M12 1.5l8.5 4.25v6.2c0 5.48-3.62 10.6-8.5 12.05-4.88-1.45-8.5-6.57-8.5-12.05V5.75L12 1.5zm0 5.5a1.2 1.2 0 00-1.2 1.2v3.6a1.2 1.2 0 102.4 0V8.2A1.2 1.2 0 0012 7zm0 7.8a1.3 1.3 0 100 2.6 1.3 1.3 0 000-2.6z" fill-rule="evenodd"></path>
+</svg>
+<span class="absolute -top-1 -right-1 bg-red-600 text-[10px] font-black text-white px-1.5 py-0.5 rounded-full shadow-sm">
+              SOS!
+            </span>
+</div>
+<h2 class="text-lg font-bold text-slate-800 mb-1.5">SOS Support</h2>
+<p class="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[210px]">
+            Quick emergency assistance.
+          </p>
+</article>
+<!-- Card 4: Community Alerts -->
+<article class="bg-white rounded-2xl p-6 border border-slate-100 custom-shadow-card hover:shadow-lg transition-all duration-200 text-center flex flex-col items-center group">
+<div class="w-14 h-14 rounded-full bg-emerald-50 text-brand-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+<!-- Megaphone / Alert Notification Icon -->
+<svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24">
+<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+<path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+<path d="M2 8c0-2.2 1.8-4 4-4" stroke-dasharray="2 2"></path>
+</svg>
+</div>
+<h2 class="text-lg font-bold text-slate-800 mb-1.5">Community Alerts</h2>
+<p class="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[210px]">
+            Stay informed with verified alerts.
+          </p>
+</article>
+</section>
+<!-- END: FeatureCardsSection -->
+</div>
+</main>
+<!-- END: MainContent -->
+<!-- BEGIN: PageFooter -->
+<footer class="w-full border-t border-slate-100 bg-white py-6">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-brand-500 inline-block"></span>
+<p>© 2025 SafeHer Route. Empowering women with secure mobility.</p>
+</div>
+<div class="flex items-center space-x-6">
+<a class="hover:text-slate-800 transition-colors" href="#">Privacy Policy</a>
+<a class="hover:text-slate-800 transition-colors" href="#">Terms of Service</a>
+<a class="hover:text-slate-800 transition-colors" href="#">Emergency Helplines</a>
+</div>
+</div>
+</footer>
+<!-- END: PageFooter -->
+</body></html>

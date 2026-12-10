@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SafeHer Route - Share Live Location</title>
+<!-- Tailwind CSS CDN with plugins -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Custom Tailwind Configuration for Brand Colors -->
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+<style data-purpose="base-layout">
+    body {
+      background-color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col text-slate-800">
+<!-- BEGIN: MainHeader -->
+<header class="bg-white border-b border-slate-200 sticky top-0 z-50">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+<!-- Brand Logo & Name -->
+<a class="flex items-center space-x-2.5" href="#">
+<div class="w-9 h-9 rounded-lg bg-emerald-700 flex items-center justify-center text-white shadow-sm">
+<svg class="w-5 h-5" fill="currentColor" viewbox="0 0 24 24">
+<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.06 13.54L7.4 12l1.41-1.41 2.12 2.12 4.24-4.24 1.41 1.41-5.64 5.66z"></path>
+</svg>
+</div>
+<span class="text-xl font-bold text-emerald-900 tracking-tight">SafeHer Route</span>
+</a>
+<!-- Desktop Navigation Links -->
+<nav class="hidden md:flex items-center space-x-8 text-sm font-medium text-slate-600">
+<a class="hover:text-emerald-700 transition-colors" href="#">Home</a>
+<a class="hover:text-emerald-700 transition-colors" href="#">Routes</a>
+<a class="hover:text-emerald-700 transition-colors" href="#">SOS</a>
+<a class="hover:text-emerald-700 transition-colors" href="#">Alerts</a>
+<a class="text-emerald-700 font-semibold transition-colors" href="#">Profile</a>
+</nav>
+<!-- User Profile Avatar -->
+<div class="flex items-center">
+<button class="flex rounded-full ring-2 ring-emerald-600/30 hover:ring-emerald-600 focus:outline-none transition" type="button">
+<span class="sr-only">Open user menu</span>
+<div class="w-9 h-9 rounded-full bg-emerald-100 border border-emerald-300 flex items-center justify-center text-emerald-800 font-semibold text-sm">
+            P
+          </div>
+</button>
+</div>
+</div>
+</header>
+<!-- END: MainHeader -->
+<!-- BEGIN: MainContent -->
+<main class="flex-1 flex flex-col justify-center items-center px-4 py-8 sm:py-12">
+<!-- Card Container -->
+<div class="w-full max-w-lg bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+<!-- Card Header -->
+<div class="px-6 sm:px-8 pt-7 pb-4 border-b border-slate-100">
+<h1 class="text-xl sm:text-2xl font-bold text-slate-900">Share Live Location</h1>
+</div>
+<div class="p-6 sm:p-8 space-y-6">
+<!-- Active Link Notification Pill -->
+<div class="flex items-start p-3.5 sm:p-4 rounded-xl bg-emerald-50 border border-emerald-100 gap-3.5">
+<div class="mt-0.5 w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</div>
+<div class="flex-1 min-w-0">
+<p class="text-sm font-semibold text-emerald-950 leading-tight">Live location link is active</p>
+<p class="text-xs text-emerald-800/80 mt-0.5">Share this link with your trusted contact.</p>
+</div>
+</div>
+<!-- Copyable Link Field -->
+<div class="space-y-1.5">
+<label class="sr-only" for="shareLink">Live Location Link</label>
+<div class="relative flex items-center">
+<input class="w-full bg-slate-50 border border-slate-200 text-slate-700 text-sm rounded-xl py-3 pl-4 pr-12 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none select-all font-mono" id="shareLink" readonly="" type="text" value="https://safeherroute.com/live/7f3a9d24"/>
+<button class="absolute right-2 p-2 text-slate-500 hover:text-emerald-700 hover:bg-slate-200/60 rounded-lg transition" id="copyButton" title="Copy to clipboard" type="button">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<rect height="13" rx="2" ry="2" width="13" x="9" y="9"></rect>
+<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+</svg>
+</button>
+</div>
+</div>
+<!-- Sharing Options / Status Details List -->
+<div class="space-y-4 pt-1">
+<!-- Item 1: Manual Stop -->
+<div class="flex items-start gap-3.5">
+<div class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0 mt-0.5">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="9"></circle>
+<rect fill="currentColor" height="6" rx="1" width="6" x="9" y="9"></rect>
+</svg>
+</div>
+<div>
+<p class="text-sm font-semibold text-slate-900 leading-snug">Manual stop</p>
+<p class="text-xs text-slate-500">Tap 'Stop Sharing' anytime</p>
+</div>
+</div>
+<!-- Item 2: Auto-stop on arrival -->
+<div class="flex items-start gap-3.5">
+<div class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0 mt-0.5">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</div>
+<div>
+<p class="text-sm font-semibold text-slate-900 leading-snug">Auto-stop on arrival</p>
+<p class="text-xs text-slate-500">Stops when you reach your destination (reliably detected)</p>
+</div>
+</div>
+<!-- Item 3: Link Expiry -->
+<div class="flex items-start gap-3.5">
+<div class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0 mt-0.5">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<circle cx="12" cy="12" r="9"></circle>
+<polyline points="12 6 12 12 16 14"></polyline>
+</svg>
+</div>
+<div>
+<p class="text-sm font-semibold text-slate-900 leading-snug">Link expiry</p>
+<p class="text-xs text-slate-500">Expires in 2 hours</p>
+</div>
+</div>
+<!-- Item 4: Last known location -->
+<div class="flex items-start gap-3.5">
+<div class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0 mt-0.5">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+<path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</div>
+<div>
+<p class="text-sm font-semibold text-slate-900 leading-snug">Last known location</p>
+<p class="text-xs text-slate-500">Updated 10 min ago</p>
+</div>
+</div>
+</div>
+<!-- Danger Stop Sharing Button -->
+<div class="pt-2">
+<button class="w-full py-3.5 px-4 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-semibold text-base rounded-xl transition duration-150 shadow-sm shadow-red-200 focus:outline-none focus:ring-4 focus:ring-red-200" type="button">
+            Stop Sharing
+          </button>
+</div>
+</div>
+</div>
+</main>
+<!-- END: MainContent -->
+<!-- BEGIN: InteractiveScripts -->
+<script data-purpose="clipboard-interaction">
+    document.getElementById('copyButton').addEventListener('click', function() {
+      const input = document.getElementById('shareLink');
+      input.select();
+      input.setSelectionRange(0, 99999);
+      navigator.clipboard.writeText(input.value);
+      
+      const originalTitle = this.getAttribute('title');
+      this.setAttribute('title', 'Copied!');
+      setTimeout(() => {
+        this.setAttribute('title', originalTitle);
+      }, 2000);
+    });
+  </script>
+<!-- END: InteractiveScripts -->
+</body></html>

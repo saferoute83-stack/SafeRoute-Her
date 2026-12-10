@@ -1,0 +1,298 @@
+-- ==============================================================================
+-- SafeHer Route - Complete & Robust Supabase Database Setup
+-- ==============================================================================
+-- Instructions:
+-- 1. Open your Supabase Dashboard:
+--    https://supabase.com/dashboard/project/jokxdxtzyoiiqtidvlph
+-- 2. Go to "SQL Editor" on the left menu.
+-- 3. Click "New Query", paste this ENTIRE script (Ctrl+A then Ctrl+V), and click "Run".
+-- ==============================================================================
+
+-- ------------------------------------------------------------------------------
+-- 1. PROFILES TABLE (User Profile & Safety Settings)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.profiles (
+    id TEXT PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    full_name TEXT NOT NULL DEFAULT 'Priya',
+    phone TEXT DEFAULT '+91 98765 43210',
+    avatar_url TEXT DEFAULT 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
+    emergency_notes TEXT DEFAULT 'Asthma patient, allergic to penicillin. Emergency contact: Mom (+91 98401 23456)',
+    home_address TEXT DEFAULT '42 Rose Garden, Anna Nagar, Chennai',
+    work_address TEXT DEFAULT 'Tidel Park, Tharamani, Chennai',
+    battery_level INTEGER DEFAULT 72,
+    status TEXT DEFAULT 'Safe',
+    settings JSONB DEFAULT '{"night_mode": false, "offline_maps": true, "voice_guidance": true, "auto_share_on_sos": true, "vibration_alert": true, "community_notifications": true}'::jsonb,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "profiles_open_policy" ON public.profiles;
+CREATE POLICY "profiles_open_policy" ON public.profiles FOR ALL USING (true) WITH CHECK (true);
+
+INSERT INTO public.profiles (id, full_name, email, phone, avatar_url, emergency_notes, home_address, work_address, battery_level, status)
+VALUES (
+    'user-priya-01',
+    'Priya',
+    'priya@email.com',
+    '+91 98765 43210',
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
+    'Asthma patient, allergic to penicillin. Emergency contact: Mom (+91 98401 23456)',
+    '42 Rose Garden, Anna Nagar, Chennai',
+    'Tidel Park, Tharamani, Chennai',
+    72,
+    'Safe'
+)
+ON CONFLICT (id) DO UPDATE SET
+    full_name = EXCLUDED.full_name,
+    emergency_notes = EXCLUDED.emergency_notes;
+
+
+-- ------------------------------------------------------------------------------
+-- 2. NEARBY FACILITIES TABLE (Police, Hospitals, 24/7 Pharmacies, Metro, etc.)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.nearby_facilities (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    address TEXT NOT NULL,
+    phone TEXT,
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
+    distance_km DOUBLE PRECISION DEFAULT 1.0,
+    is_open_24_7 BOOLEAN DEFAULT TRUE,
+    rating DOUBLE PRECISION DEFAULT 4.5,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.nearby_facilities ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "facilities_open_policy" ON public.nearby_facilities;
+CREATE POLICY "facilities_open_policy" ON public.nearby_facilities FOR ALL USING (true) WITH CHECK (true);
+
+INSERT INTO public.nearby_facilities (id, name, category, address, phone, lat, lng, distance_km, is_open_24_7, rating)
+VALUES
+    ('facility-1', 'Anna Nagar Police Station', 'Police', '6th Avenue, Anna Nagar East, Chennai', '+91 44 2621 3450', 13.0872, 80.2135, 0.4, true, 4.8),
+    ('facility-2', 'All Women Police Station (W-26)', 'Police', '2nd Avenue, Near Roundtana, Anna Nagar', '+91 44 2621 0100', 13.0841, 80.2185, 0.8, true, 4.9),
+    ('facility-3', 'Apollo Hospital & Emergency Casualty', 'Hospitals', 'Greams Road / Off Poonamallee High Rd', '+91 44 2829 0200', 13.0760, 80.2220, 1.2, true, 4.7),
+    ('facility-4', 'MGM Healthcare 24/7 Casualty', 'Hospitals', 'No. 72, Nelson Manickam Road, Aminjikarai', '+91 44 4524 2424', 13.0725, 80.2180, 1.5, true, 4.6),
+    ('facility-5', 'Anna Nagar Tower Metro Station', 'Metro', 'Tower Park Junction, 3rd Avenue', '+91 44 2435 3000', 13.0880, 80.2110, 0.5, false, 4.8),
+    ('facility-6', 'Anna Nagar East Metro Station', 'Metro', '2nd Avenue, Block C, Anna Nagar East', '+91 44 2435 3001', 13.0845, 80.2240, 0.9, false, 4.7),
+    ('facility-7', 'Chennai Central Suburban Railway', 'Railway', 'EVR Periyar Salai, Park Town', '+91 44 2535 7398', 13.0827, 80.2757, 5.4, true, 4.3),
+    ('facility-8', 'Apollo 24/7 Pharmacy', 'Pharmacies', 'Shop No 14, 2nd Avenue, Anna Nagar', '+91 44 2620 5511', 13.0848, 80.2140, 0.3, true, 4.9),
+    ('facility-9', 'MedPlus 24 Hours Chemist', 'Pharmacies', '4th Avenue, Shanthi Colony, Anna Nagar', '+91 44 2626 7788', 13.0830, 80.2105, 0.6, true, 4.5),
+    ('facility-10', 'Dr. Mohan Speciality Clinic', 'Clinics', 'Near Shanthi Colony, Anna Nagar', '+91 44 4396 8888', 13.0820, 80.2120, 0.7, false, 4.6),
+    ('facility-11', 'Anna Nagar West Bus Terminus', 'Bus Stops', 'Inner Ring Road, Anna Nagar West', '+91 44 2345 5801', 13.0910, 80.2030, 1.1, true, 4.2),
+    ('facility-12', 'Indian Oil 24/7 Petrol Station & QuickMart', 'Petrol Stations', '2nd Avenue, Block F, Anna Nagar', '+91 44 2621 8899', 13.0855, 80.2175, 0.5, true, 4.7),
+    ('facility-13', 'Bharat Petroleum 24 Hours Service', 'Petrol Stations', '100 Feet Road, Near Metro Junction', '+91 44 2622 1100', 13.0875, 80.2090, 0.8, true, 4.5),
+    ('facility-14', 'Shell Select 24/7 Well-Lit Fuel Station', 'Petrol Stations', 'Poonamallee High Road, Kilpauk', '+91 44 2836 4455', 13.0785, 80.2280, 1.4, true, 4.9)
+ON CONFLICT (id) DO NOTHING;
+
+
+-- ------------------------------------------------------------------------------
+-- 3. COMMUNITY ALERTS TABLE (Verified Crowd-Sourced Safety Alerts)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.community_alerts (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    risk_level TEXT NOT NULL,
+    location_name TEXT NOT NULL,
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
+    is_verified BOOLEAN DEFAULT TRUE,
+    reported_by TEXT DEFAULT 'Verified Traveler',
+    time_ago TEXT DEFAULT 'Just now',
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.community_alerts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "alerts_open_policy" ON public.community_alerts;
+CREATE POLICY "alerts_open_policy" ON public.community_alerts FOR ALL USING (true) WITH CHECK (true);
+
+INSERT INTO public.community_alerts (id, title, category, risk_level, location_name, lat, lng, is_verified, reported_by, time_ago)
+VALUES
+    ('alert-1', 'Suspicious Activity', 'Suspicious Activity', 'High Risk', 'Anna Nagar, Chennai', 13.0850, 80.2100, true, 'Kavitha R.', '2 hours ago'),
+    ('alert-2', 'Poor Lighting', 'Poor Lighting', 'Medium Risk', 'T. Nagar, Chennai', 13.0418, 80.2341, true, 'Meera S.', '5 hours ago'),
+    ('alert-3', 'Harassment', 'Harassment', 'High Risk', 'Guindy, Chennai', 13.0067, 80.2025, true, 'Ananya D.', '1 day ago'),
+    ('alert-4', 'Road Obstruction', 'Road Obstruction', 'Low Risk', 'Near Central Station', 13.0827, 80.2707, true, 'Deepa M.', '1 day ago'),
+    ('alert-5', 'Poor Lighting', 'Poor Lighting', 'Medium Risk', 'Velachery Main Road', 12.9815, 80.2180, true, 'Ritu P.', '2 days ago')
+ON CONFLICT (id) DO NOTHING;
+
+
+-- ------------------------------------------------------------------------------
+-- 4. TRUSTED CONTACTS TABLE (Emergency SOS Circle)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.trusted_contacts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT 'user-priya-01',
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    relationship TEXT NOT NULL DEFAULT 'Family',
+    is_active BOOLEAN DEFAULT TRUE,
+    avatar TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.trusted_contacts ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "contacts_open_policy" ON public.trusted_contacts;
+CREATE POLICY "contacts_open_policy" ON public.trusted_contacts FOR ALL USING (true) WITH CHECK (true);
+
+INSERT INTO public.trusted_contacts (id, user_id, name, phone, relationship, is_active, avatar)
+VALUES
+    ('contact-1', 'user-priya-01', 'Mom (Radha)', '+91 98401 23456', 'Mother', true, 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=150&q=80'),
+    ('contact-2', 'user-priya-01', 'Ananya (Sister)', '+91 98402 34567', 'Sister', true, 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=150&q=80'),
+    ('contact-3', 'user-priya-01', 'Dad (Karthik)', '+91 98403 45678', 'Father', true, 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80'),
+    ('contact-4', 'user-priya-01', 'Sarah (Roommate)', '+91 98404 56789', 'Friend', true, 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=150&q=80'),
+    ('contact-5', 'user-priya-01', 'Neha (Office Colleague)', '+91 98405 67890', 'Colleague', false, 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=150&q=80')
+ON CONFLICT (id) DO NOTHING;
+
+
+-- ------------------------------------------------------------------------------
+-- 5. LIVE SESSIONS TABLE (Real-Time GPS Tracking & Share Link)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.live_sessions (
+    id TEXT PRIMARY KEY,
+    user_name TEXT NOT NULL DEFAULT 'Priya',
+    avatar_url TEXT DEFAULT 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
+    current_lat DOUBLE PRECISION NOT NULL,
+    current_lng DOUBLE PRECISION NOT NULL,
+    destination_name TEXT DEFAULT 'Central Street, Anna Nagar',
+    destination_lat DOUBLE PRECISION DEFAULT 13.0850,
+    destination_lng DOUBLE PRECISION DEFAULT 80.2150,
+    current_address TEXT DEFAULT 'Near Central Street, Anna Nagar, Chennai',
+    battery_percent INTEGER DEFAULT 72,
+    is_active BOOLEAN DEFAULT TRUE,
+    expires_in_hours INTEGER DEFAULT 2,
+    sharing_duration TEXT DEFAULT 'Active now',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.live_sessions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "sessions_open_policy" ON public.live_sessions;
+CREATE POLICY "sessions_open_policy" ON public.live_sessions FOR ALL USING (true) WITH CHECK (true);
+
+INSERT INTO public.live_sessions (id, user_name, current_lat, current_lng, destination_name, destination_lat, destination_lng, current_address, battery_percent, is_active, expires_in_hours, sharing_duration)
+VALUES (
+    '7f3a9d24',
+    'Priya',
+    13.0820,
+    80.2100,
+    'Central Street, Anna Nagar',
+    13.0850,
+    80.2150,
+    'Near Central Street, Anna Nagar, Chennai',
+    72,
+    true,
+    2,
+    'Active now'
+)
+ON CONFLICT (id) DO NOTHING;
+
+
+-- ------------------------------------------------------------------------------
+-- 6. SOS EVENTS TABLE (Emergency Signals & Dispatch Status)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.sos_events (
+    id TEXT PRIMARY KEY,
+    user_name TEXT NOT NULL DEFAULT 'Priya',
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
+    location_name TEXT NOT NULL DEFAULT 'Current Location',
+    status TEXT NOT NULL DEFAULT 'ACTIVE',
+    notified_contacts_count INTEGER DEFAULT 5,
+    timestamp TIMESTAMPTZ DEFAULT NOW(),
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.sos_events ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "sos_open_policy" ON public.sos_events;
+CREATE POLICY "sos_open_policy" ON public.sos_events FOR ALL USING (true) WITH CHECK (true);
+
+
+-- ------------------------------------------------------------------------------
+-- 7. SUPPORT ZONES TABLE (Emergency Safe Corridors & Safe Havens)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.support_zones (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT,
+    safety_score INTEGER DEFAULT 95,
+    cctv_coverage TEXT DEFAULT '95%',
+    lighting_rating TEXT DEFAULT 'Optimal High-Lumen LED',
+    police_patrol_freq TEXT DEFAULT 'Every 10 mins',
+    polygon JSONB,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.support_zones ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "zones_open_policy" ON public.support_zones;
+CREATE POLICY "zones_open_policy" ON public.support_zones FOR ALL USING (true) WITH CHECK (true);
+
+INSERT INTO public.support_zones (id, name, description, safety_score, cctv_coverage, lighting_rating, police_patrol_freq, polygon)
+VALUES
+    ('zone-1', 'Anna Nagar Women Safe Corridor', 'Continuous street illumination (95%), 24/7 CCTV surveillance, active police PCR vans every 10 mins', 96, '94%', 'Optimal High-Lumen LED', 'Every 8-10 mins', '[[13.0810, 80.2080], [13.0900, 80.2090], [13.0910, 80.2230], [13.0830, 80.2250]]'::jsonb),
+    ('zone-2', 'Central Transit Safe Haven Zone', 'High footfall public transit hub with constant railway protection force & CCTV monitoring', 91, '98%', 'Good (88%)', 'Stationary Booths + 24/7 Staff', '[[13.0800, 80.2700], [13.0860, 80.2700], [13.0860, 80.2800], [13.0800, 80.2800]]'::jsonb)
+ON CONFLICT (id) DO NOTHING;
+
+
+-- ------------------------------------------------------------------------------
+-- 8. SYSTEM USERS TABLE (User Management & Roles)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.users (
+    id TEXT PRIMARY KEY,
+    full_name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    phone TEXT,
+    role TEXT DEFAULT 'user',
+    status TEXT DEFAULT 'Active',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    last_active TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "users_open_policy" ON public.users;
+CREATE POLICY "users_open_policy" ON public.users FOR ALL USING (true) WITH CHECK (true);
+
+INSERT INTO public.users (id, full_name, email, phone, role, status)
+VALUES
+    ('user-priya-01', 'Priya', 'priya@email.com', '+91 98765 43210', 'user', 'Active'),
+    ('user-admin-01', 'Ananya (Security Admin)', 'admin@safeher.org', '+91 98402 34567', 'admin', 'Active'),
+    ('user-meera-02', 'Meera Sundaram', 'meera.s@example.com', '+91 98411 99221', 'user', 'Active'),
+    ('user-kavitha-03', 'Kavitha Ramasamy', 'kavitha.r@example.com', '+91 98400 11445', 'user', 'Active')
+ON CONFLICT (id) DO NOTHING;
+
+
+-- ------------------------------------------------------------------------------
+-- 9. ACTIVITY & ERROR LOGS TABLE
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.activity_logs (
+    id TEXT PRIMARY KEY,
+    timestamp TIMESTAMPTZ DEFAULT NOW(),
+    level TEXT DEFAULT 'INFO',
+    category TEXT DEFAULT 'SYSTEM',
+    message TEXT NOT NULL
+);
+
+ALTER TABLE public.activity_logs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "logs_open_policy" ON public.activity_logs;
+CREATE POLICY "logs_open_policy" ON public.activity_logs FOR ALL USING (true) WITH CHECK (true);
+
+
+-- ------------------------------------------------------------------------------
+-- 10. ADMIN AUDIT TRAIL TABLE
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.audit_logs (
+    id TEXT PRIMARY KEY,
+    admin_name TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL,
+    details TEXT,
+    timestamp TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "audit_open_policy" ON public.audit_logs;
+CREATE POLICY "audit_open_policy" ON public.audit_logs FOR ALL USING (true) WITH CHECK (true);
+

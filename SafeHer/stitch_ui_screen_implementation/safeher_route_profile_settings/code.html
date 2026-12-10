@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SafeHer Route - Profile &amp; Settings</title>
+<!-- Tailwind CSS CDN with forms and container queries plugins -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Tailwind Configuration for SafeHer Route Brand Palette -->
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              100: '#dcfce7',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+              dark: '#0f3a28',
+              accent: '#00a86b'
+            }
+          }
+        }
+      }
+    }
+  </script>
+<style data-purpose="custom-enhancements">
+    /* Subtle transitions for interactive cards and buttons */
+    .menu-item-card {
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .menu-item-card:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.05), 0 2px 6px -1px rgba(0, 0, 0, 0.03);
+    }
+  </style>
+</head>
+<body class="bg-[#f8fafc] text-slate-800 antialiased min-h-screen flex flex-col font-sans">
+<!-- BEGIN: MainHeader -->
+<header class="bg-white border-b border-slate-200 sticky top-0 z-50">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+<!-- Brand Logo -->
+<a class="flex items-center space-x-2.5 group" data-purpose="brand-logo" href="#">
+<div class="w-8 h-9 flex items-center justify-center">
+<!-- Green Shield SafeHer Logo Icon -->
+<svg class="w-8 h-8 text-[#047857]" fill="currentColor" viewbox="0 0 24 24">
+<path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm1 14.5h-2v-2h2v2zm0-4h-2V7h2v5.5z"></path>
+</svg>
+</div>
+<div class="flex items-baseline">
+<span class="text-xl font-bold tracking-tight text-slate-900">SafeHer</span>
+<span class="text-xl font-bold tracking-tight text-[#047857] ml-1">Route</span>
+</div>
+</a>
+<!-- Primary Navigation Links -->
+<nav class="hidden md:flex items-center space-x-8 text-sm font-medium" data-purpose="navigation-menu">
+<a class="text-slate-600 hover:text-slate-900 transition-colors" href="#">Home</a>
+<a class="text-slate-600 hover:text-slate-900 transition-colors" href="#">Routes</a>
+<a class="text-slate-600 hover:text-slate-900 transition-colors" href="#">SOS</a>
+<a class="text-slate-600 hover:text-slate-900 transition-colors" href="#">Alerts</a>
+<a class="text-[#047857] font-semibold flex items-center space-x-1 border-b-2 border-[#047857] pb-0.5" href="#">
+<span>Profile</span>
+</a>
+</nav>
+<!-- User Profile Header Avatar -->
+<div class="flex items-center space-x-3" data-purpose="header-user-avatar">
+<a class="relative block rounded-full ring-2 ring-[#047857] ring-offset-2 transition-transform hover:scale-105" href="#">
+<img alt="Priya avatar" class="h-9 w-9 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuArC0WgteEdNySuggPg8RFXvPYmCfunrurHQGjKq6VAmRZY3SJrV5jincmRxEnKAAfd3BWLnK_XOPKS9dpnPLScgEAkmXnsWFTo_wfM5zJMi_XjZee6OErwIhDGUJ2heH1TqfbPPlaT0jMQQtQx0eWX_8QVjyOSxwR49j5Hj1ezR0BG7hh_jkaEkvjhKSTlWaB3uOC-7bUjdGl3OLpiu-vSgKGaA56sXPVcsxAyRpkZQpIHUjJuO1y55g"/>
+</a>
+</div>
+</div>
+</header>
+<!-- END: MainHeader -->
+<!-- BEGIN: MainContent -->
+<main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12" data-purpose="profile-page-content">
+<!-- Page Header Title -->
+<div class="mb-6">
+<h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">My Profile</h1>
+</div>
+<!-- Main Container Card -->
+<div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-6 sm:p-8 space-y-8">
+<!-- User Profile Bio Card Section -->
+<div class="flex items-center space-x-5 pb-6 border-b border-slate-100" data-purpose="user-info-section">
+<div class="relative">
+<img alt="Priya profile image" class="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover ring-2 ring-slate-100 shadow-sm" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDE5ISlsf9JOEStVYIsT4WTDz2Urb-06m3ACfIPbuKZ75vwFsPCsQfxSprjwXCq7nhCWBPZ9eoIRPOqzC0bfCcutfjgy6I_paORd3NDio7lAtOQWwUMN5meVd9BbKJ6-Hxw-3XtlNh6njPZ7zAwb0xbw4u6444sBkuVn-GSrElsEIav36VF4sSIQtSQlPBKFfu0WQg-8acWgi-lzL4MsRebTVIj_r8V7y73gNk3prgsxQCLY4RBMRELww"/>
+<div class="absolute bottom-0 right-0 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white ring-1 ring-slate-100"></div>
+</div>
+<div class="space-y-0.5">
+<h2 class="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">Priya</h2>
+<p class="text-sm font-normal text-slate-500">priya@email.com</p>
+</div>
+</div>
+<!-- Settings & Links Grid (Two Columns as presented in Screen 13) -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4" data-purpose="profile-settings-grid">
+<!-- Left Column Menu Items -->
+<div class="space-y-3">
+<!-- Edit Profile -->
+<a class="menu-item-card flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/50 group" href="#">
+<div class="flex items-center space-x-3.5">
+<span class="text-slate-500 group-hover:text-[#047857] transition-colors">
+<!-- Pencil/Edit Icon -->
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewbox="0 0 24 24">
+<path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</span>
+<span class="text-sm sm:text-base font-medium text-slate-800 group-hover:text-slate-900">Edit Profile</span>
+</div>
+<svg class="w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</a>
+<!-- Trusted Contacts -->
+<a class="menu-item-card flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/50 group" href="#">
+<div class="flex items-center space-x-3.5">
+<span class="text-slate-500 group-hover:text-[#047857] transition-colors">
+<!-- Users / Trusted Contacts Icon -->
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewbox="0 0 24 24">
+<path d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</span>
+<span class="text-sm sm:text-base font-medium text-slate-800 group-hover:text-slate-900">Trusted Contacts</span>
+</div>
+<svg class="w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</a>
+<!-- My Routes -->
+<a class="menu-item-card flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/50 group" href="#">
+<div class="flex items-center space-x-3.5">
+<span class="text-slate-500 group-hover:text-[#047857] transition-colors">
+<!-- Compass / Routes Icon -->
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewbox="0 0 24 24">
+<path d="M9 6.75V15m6-6v8.25m.503 3.498l4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.314c-.317-.159-.69-.159-1.006 0L3.622 5.75A1.125 1.125 0 003 6.755v12.425c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</span>
+<span class="text-sm sm:text-base font-medium text-slate-800 group-hover:text-slate-900">My Routes</span>
+</div>
+<svg class="w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</a>
+<!-- Privacy Settings (General Info) -->
+<a class="menu-item-card flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/50 group" href="#">
+<div class="flex items-center space-x-3.5">
+<span class="text-slate-500 group-hover:text-[#047857] transition-colors">
+<!-- Info Circle Icon -->
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewbox="0 0 24 24">
+<path d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</span>
+<span class="text-sm sm:text-base font-medium text-slate-800 group-hover:text-slate-900">Privacy Settings</span>
+</div>
+<svg class="w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</a>
+</div>
+<!-- Right Column Menu Items -->
+<div class="space-y-3">
+<!-- Privacy & Security -->
+<a class="menu-item-card flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/50 group" href="#">
+<div class="flex items-center space-x-3.5">
+<span class="text-slate-500 group-hover:text-[#047857] transition-colors">
+<!-- Shield / Privacy Lock Icon -->
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewbox="0 0 24 24">
+<path d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</span>
+<span class="text-sm sm:text-base font-medium text-slate-800 group-hover:text-slate-900">Privacy Settings</span>
+</div>
+<svg class="w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</a>
+<!-- App Settings -->
+<a class="menu-item-card flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/50 group" href="#">
+<div class="flex items-center space-x-3.5">
+<span class="text-slate-500 group-hover:text-[#047857] transition-colors">
+<!-- Cog / Settings Icon -->
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewbox="0 0 24 24">
+<path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" stroke-linecap="round" stroke-linejoin="round"></path>
+<path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</span>
+<span class="text-sm sm:text-base font-medium text-slate-800 group-hover:text-slate-900">App Settings</span>
+</div>
+<svg class="w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</a>
+<!-- About SafeHer Route -->
+<a class="menu-item-card flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/50 group" href="#">
+<div class="flex items-center space-x-3.5">
+<span class="text-slate-500 group-hover:text-[#047857] transition-colors">
+<!-- Safe Shield Info Outline Icon -->
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewbox="0 0 24 24">
+<path d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</span>
+<span class="text-sm sm:text-base font-medium text-slate-800 group-hover:text-slate-900">About SafeHer Route</span>
+</div>
+<svg class="w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-colors" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</a>
+</div>
+</div>
+<!-- Bottom Action / Log Out -->
+<div class="pt-4 flex justify-end" data-purpose="logout-section">
+<button class="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl border border-red-200 text-red-600 hover:text-red-700 hover:bg-red-50/80 hover:border-red-300 transition-all font-medium text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2 cursor-pointer shadow-sm" type="button">
+<!-- Log Out Exit Icon -->
+<svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>Log Out</span>
+</button>
+</div>
+</div>
+</main>
+<!-- END: MainContent -->
+<!-- BEGIN: Footer -->
+<footer class="py-6 border-t border-slate-200/70 bg-white/60 text-center text-xs text-slate-400 mt-auto">
+<div class="max-w-7xl mx-auto px-4">
+<p>© 2025 SafeHer Route. Safer Journeys, Smarter Choices.</p>
+</div>
+</footer>
+<!-- END: Footer -->
+</body></html>

@@ -1,0 +1,233 @@
+/* SafeHer Route - Custom Styles */
+
+/* Hero glow and landscape background */
+.hero-glow {
+  background: radial-gradient(circle at 70% 40%, rgba(167, 243, 208, 0.45) 0%, rgba(236, 253, 245, 0.2) 50%, rgba(255, 255, 255, 0) 70%);
+}
+
+.custom-shadow-card {
+  box-shadow: 0 4px 20px -2px rgba(16, 185, 129, 0.08), 0 2px 6px -1px rgba(0, 0, 0, 0.04);
+}
+
+/* User live location pulsing ring */
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.9;
+  }
+  80%, 100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.user-pulse-ring {
+  animation: pulse-ring 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+@keyframes locationPulse {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.6);
+  }
+  70% {
+    transform: scale(1.05);
+    box-shadow: 0 0 0 16px rgba(37, 99, 235, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0);
+  }
+}
+
+.pulse-indicator {
+  animation: locationPulse 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
+}
+
+@keyframes sosPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4), 0 0 0 10px rgba(239, 68, 68, 0.2);
+  }
+  70% {
+    box-shadow: 0 0 0 24px rgba(239, 68, 68, 0), 0 0 0 42px rgba(239, 68, 68, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0), 0 0 0 0 rgba(239, 68, 68, 0);
+  }
+}
+
+.animate-sos-pulse {
+  animation: sosPulse 2.4s infinite cubic-bezier(0.4, 0, 0.6, 1);
+}
+
+/* Hide scrollbars for pill bars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom scrollbar for facility lists */
+.custom-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.custom-scroll::-webkit-scrollbar-track {
+  background: #f8fafc;
+}
+.custom-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+/* Leaflet map customizations */
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+  z-index: 10;
+  font-family: inherit;
+}
+
+/* Real-Time Animated Route Traffic Flow */
+@keyframes routeFlow {
+  from {
+    stroke-dashoffset: 40;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.leaflet-route-flow {
+  stroke-dasharray: 8 12;
+  animation: routeFlow 1s linear infinite;
+}
+
+.leaflet-route-flow-fast {
+  stroke-dasharray: 10 14;
+  animation: routeFlow 0.75s linear infinite;
+}
+
+/* User Live Heading Cone & Radar Pulse */
+@keyframes radarSweep {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  75%, 100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+.radar-ring {
+  position: absolute;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(37, 99, 235, 0.7);
+  background: rgba(59, 130, 246, 0.18);
+  animation: radarSweep 2.4s cubic-bezier(0.1, 0.8, 0.3, 1) infinite;
+}
+
+.radar-ring-delay {
+  animation-delay: 1.2s;
+}
+
+.user-heading-cone {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-left: 22px solid transparent;
+  border-right: 22px solid transparent;
+  border-top: 52px solid rgba(37, 99, 235, 0.38);
+  transform-origin: 50% 0%;
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(37, 99, 235, 0.4));
+  transition: transform 0.3s ease-out;
+}
+
+/* Interactive Map Route ETA Badges */
+.route-eta-badge {
+  background: rgba(15, 23, 42, 0.92);
+  color: white;
+  padding: 3px 9px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  border: 1.5px solid rgba(255, 255, 255, 0.5);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.route-eta-badge.active-badge {
+  background: #047857;
+  border-color: #6ee7b7;
+  box-shadow: 0 4px 16px rgba(4, 120, 87, 0.4);
+}
+
+.route-eta-badge:hover {
+  transform: scale(1.1);
+}
+
+
+.leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  padding: 0;
+  overflow: hidden;
+}
+
+.leaflet-popup-content {
+  margin: 0;
+  line-height: 1.4;
+}
+
+/* Screen transition */
+.screen-panel {
+  display: none;
+  animation: fadeIn 0.2s ease-in-out;
+}
+
+.screen-panel.active {
+  display: flex;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Google Maps Custom Styling */
+.gm-style .gm-style-iw-c {
+  padding: 0 !important;
+  border-radius: 14px !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1) !important;
+  overflow: hidden !important;
+}
+
+.gm-style .gm-style-iw-d {
+  padding: 0 !important;
+  overflow: hidden !important;
+  max-width: 320px !important;
+}
+
+.gm-style .gm-style-iw-t::after {
+  background: white !important;
+  box-shadow: -2px 2px 4px 0 rgba(0, 0, 0, 0.08) !important;
+}
+
+.gm-ui-hover-effect {
+  top: 4px !important;
+  right: 4px !important;
+  background: rgba(255, 255, 255, 0.8) !important;
+  border-radius: 9999px !important;
+}
+

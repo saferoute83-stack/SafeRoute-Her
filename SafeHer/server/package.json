@@ -1,0 +1,19 @@
+{
+  "name": "safeher-server",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "SafeHer Route - Real-time Node.js & Express backend with Supabase and Socket.IO",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "nodemailer": "^10.5.0",
+    "socket.io": "^4.8.1"
+  }
+}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SafeHer Route - Safer Journeys. Smarter Choices.</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+    <!-- Leaflet CSS for Map Rendering -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <!-- Google Maps Platform JavaScript API -->
+    <script>
+      window.GOOGLE_MAPS_API_KEY = "AIzaSyDKd9IJkPHG83xJpe2Vs90E3Uzi6Xr7lLw";
+      window.isGoogleMapsLoaded = false;
+      // Suppress Google Maps unactivated project alert popup
+      const _origAlert = window.alert;
+      window.alert = function(msg) {
+        if (typeof msg === 'string' && (msg.includes('Google Maps') || msg.includes('development purposes') || msg.includes('load Google Maps correctly'))) {
+          console.warn('[SafeHer] Suppressed Google Maps alert:', msg);
+          return;
+        }
+        return _origAlert.apply(this, arguments);
+      };
+      window.onGoogleMapsInit = function() {
+        window.isGoogleMapsLoaded = true;
+        window.dispatchEvent(new Event('google-maps-loaded'));
+      };
+      window.gm_authFailure = function() {
+        console.warn('[SafeHer] Google Maps API: Authentication callback triggered. SafeHer Resilient Map Engine is active.');
+      };
+    </script>
+    <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDKd9IJkPHG83xJpe2Vs90E3Uzi6Xr7lLw&libraries=places,geometry,marker&v=weekly&callback=onGoogleMapsInit"></script>
+  </head>
+  <body class="bg-[#fcfdfd] text-slate-800 font-sans antialiased selection:bg-brand-500 selection:text-white min-h-screen">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

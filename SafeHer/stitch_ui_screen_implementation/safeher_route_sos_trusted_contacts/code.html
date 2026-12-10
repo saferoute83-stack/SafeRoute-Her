@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SafeHer Route - SOS &amp; Trusted Contacts</title>
+<!-- Tailwind CSS CDN with Plugins -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Tailwind Configuration -->
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              100: '#dcfce7',
+              500: '#22c55e',
+              600: '#16a34a',
+              700: '#15803d',
+              800: '#166534',
+              900: '#14532d',
+            },
+            danger: {
+              50: '#fef2f2',
+              100: '#fee2e2',
+              500: '#ef4444',
+              600: '#dc2626',
+              700: '#b91c1c',
+            }
+          },
+          boxShadow: {
+            'sos': '0 0 0 16px rgba(239, 68, 68, 0.15), 0 0 0 32px rgba(239, 68, 68, 0.08)',
+            'sos-pulse': '0 0 0 24px rgba(239, 68, 68, 0.22), 0 0 0 44px rgba(239, 68, 68, 0.1)'
+          }
+        }
+      }
+    }
+  </script>
+<!-- Lucide Icons -->
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet"/>
+<style data-purpose="custom-animations">
+    @keyframes pulse-ring {
+      0% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4), 0 0 0 10px rgba(239, 68, 68, 0.2);
+      }
+      70% {
+        box-shadow: 0 0 0 24px rgba(239, 68, 68, 0), 0 0 0 42px rgba(239, 68, 68, 0);
+      }
+      100% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0), 0 0 0 0 rgba(239, 68, 68, 0);
+      }
+    }
+    .animate-sos-pulse {
+      animation: pulse-ring 2.4s infinite cubic-bezier(0.4, 0, 0.6, 1);
+    }
+  </style>
+</head>
+<body class="bg-[#f8fafc] text-gray-800 min-h-screen flex flex-col font-sans antialiased">
+<!-- BEGIN: MainHeader -->
+<header class="bg-white border-b border-gray-100 shadow-sm sticky top-0 z-50">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+<div class="flex items-center justify-between h-16">
+<!-- Brand Logo -->
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-emerald-700 flex items-center justify-center text-white shadow-sm">
+<i class="fa-solid fa-shield-halved text-lg"></i>
+</div>
+<span class="text-xl font-bold tracking-tight text-gray-900">
+            SafeHer <span class="text-emerald-700">Route</span>
+</span>
+</div>
+<!-- Navigation Links -->
+<nav class="hidden md:flex items-center space-x-8 text-sm font-medium">
+<a class="text-gray-600 hover:text-emerald-700 transition" href="#home">Home</a>
+<a class="text-gray-600 hover:text-emerald-700 transition" href="#routes">Routes</a>
+<a class="text-emerald-700 font-semibold flex items-center gap-1.5 border-b-2 border-emerald-700 pb-1" href="#sos">
+<span>SOS</span>
+</a>
+<a class="text-gray-600 hover:text-emerald-700 transition" href="#alerts">Alerts</a>
+<a class="text-gray-600 hover:text-emerald-700 transition" href="#profile">Profile</a>
+</nav>
+<!-- User Avatar & Status -->
+<div class="flex items-center gap-3">
+<div class="relative cursor-pointer">
+<div class="w-9 h-9 rounded-full bg-emerald-100 border-2 border-emerald-600 flex items-center justify-center overflow-hidden">
+<i class="fa-solid fa-user text-emerald-800 text-sm"></i>
+</div>
+<span class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"></span>
+</div>
+</div>
+</div>
+</div>
+</header>
+<!-- END: MainHeader -->
+<!-- BEGIN: MainContent -->
+<main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8" data-purpose="safety-hub-container">
+<!-- Tab Controls / Screen View Switcher -->
+<div class="flex flex-wrap items-center justify-between pb-6 border-b border-gray-200 mb-8 gap-4">
+<div>
+<h1 class="text-2xl font-bold text-gray-900 tracking-tight">Emergency &amp; Contact Center</h1>
+<p class="text-sm text-gray-500 mt-0.5">Quick access to distress dispatch (Screen 9) and verified circle contacts (Screen 10).</p>
+</div>
+<div class="inline-flex p-1 bg-gray-100 rounded-xl" role="tablist">
+<button class="px-5 py-2 rounded-lg text-sm font-semibold shadow-sm bg-white text-gray-900 transition flex items-center gap-2" id="tab-sos-btn" onclick="switchView('sos')">
+<span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+          Emergency SOS
+        </button>
+<button class="px-5 py-2 rounded-lg text-sm font-medium text-gray-600 hover:text-gray-900 transition flex items-center gap-2" id="tab-contacts-btn" onclick="switchView('contacts')">
+<i class="fa-solid fa-address-book text-emerald-600 text-xs"></i>
+          Trusted Contacts (5)
+        </button>
+</div>
+</div>
+<!-- Dual Layout View (Combined Screen 9 & Screen 10) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+<!-- BEGIN: Screen 9 - Emergency SOS Center -->
+<section class="lg:col-span-6 bg-white border border-gray-200/80 rounded-2xl p-6 sm:p-10 shadow-sm flex flex-col items-center text-center relative overflow-hidden" data-purpose="emergency-sos-screen" id="screen-sos">
+<!-- Screen Badge -->
+<span class="absolute top-4 left-4 text-xs font-semibold uppercase tracking-wider text-gray-400 bg-gray-50 px-2.5 py-1 rounded-md border border-gray-200">
+          Screen 9: SOS
+        </span>
+<!-- Giant Pulsing SOS Button Container -->
+<div class="my-6 relative flex items-center justify-center">
+<!-- Background Concentric Glow Rings -->
+<div class="w-56 h-56 rounded-full bg-red-100/60 flex items-center justify-center animate-sos-pulse">
+<div class="w-44 h-44 rounded-full bg-red-200/70 flex items-center justify-center">
+<!-- Core Interactive SOS Button -->
+<button aria-label="Activate Emergency SOS" class="w-32 h-32 rounded-full bg-red-600 hover:bg-red-700 active:scale-95 text-white flex flex-col items-center justify-center shadow-lg transition duration-200 cursor-pointer focus:outline-none focus:ring-4 focus:ring-red-400" id="sos-main-trigger">
+<i class="fa-solid fa-bell text-2xl mb-1 text-white animate-bounce"></i>
+<span class="text-2xl font-black tracking-wider uppercase">SOS</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Headline & Subtitle -->
+<h2 class="text-2xl font-bold text-gray-900 mb-2">Get Help Immediately</h2>
+<p class="text-sm text-gray-500 mb-8 max-w-sm">Choose an option to get immediate support.</p>
+<!-- Two Primary Action Cards -->
+<div class="w-full grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
+<!-- Card 1: Trusted Contacts -->
+<div class="group p-4 bg-gray-50 hover:bg-emerald-50/50 border border-gray-200 hover:border-emerald-300 rounded-xl transition duration-200 cursor-pointer flex items-start gap-3.5" onclick="switchView('contacts')" role="button" tabindex="0">
+<div class="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-800 shrink-0 group-hover:bg-emerald-200 transition">
+<i class="fa-solid fa-user-group text-sm"></i>
+</div>
+<div>
+<h3 class="text-sm font-semibold text-gray-900 group-hover:text-emerald-800 transition">Trusted Contacts</h3>
+<p class="text-xs text-gray-500 mt-1 leading-relaxed">Send your location to your saved contacts.</p>
+</div>
+</div>
+<!-- Card 2: Nearby Support Zones -->
+<div class="group p-4 bg-gray-50 hover:bg-blue-50/60 border border-gray-200 hover:border-blue-300 rounded-xl transition duration-200 cursor-pointer flex items-start gap-3.5" role="button" tabindex="0">
+<div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 shrink-0 group-hover:bg-blue-200 transition">
+<i class="fa-solid fa-shield-heart text-sm"></i>
+</div>
+<div>
+<h3 class="text-sm font-semibold text-gray-900 group-hover:text-blue-800 transition">Nearby Support Zones</h3>
+<p class="text-xs text-gray-500 mt-1 leading-relaxed">View nearby police stations and hospitals.</p>
+</div>
+</div>
+</div>
+<!-- SOS Disclaimer Footer -->
+<p class="mt-8 text-xs text-gray-400 flex items-center gap-1.5 font-medium">
+<i class="fa-solid fa-circle-exclamation text-xs text-gray-400"></i>
+          Use SOS only in an emergency.
+        </p>
+</section>
+<!-- END: Screen 9 - Emergency SOS Center -->
+<!-- BEGIN: Screen 10 - Trusted Contacts -->
+<section class="lg:col-span-6 bg-white border border-gray-200/80 rounded-2xl p-6 sm:p-8 shadow-sm relative" data-purpose="trusted-contacts-screen" id="screen-contacts">
+<!-- Screen Badge -->
+<span class="absolute top-4 right-4 text-xs font-semibold uppercase tracking-wider text-gray-400 bg-gray-50 px-2.5 py-1 rounded-md border border-gray-200">
+          Screen 10: Contacts
+        </span>
+<!-- Contacts Header -->
+<div class="flex items-start justify-between mb-6 pb-4 border-b border-gray-100">
+<div>
+<h2 class="text-xl font-bold text-gray-900">Trusted Contacts</h2>
+<p class="text-xs text-gray-500 mt-0.5">You can add up to 5 trusted contacts.</p>
+</div>
+<!-- Add Contact Button -->
+<button class="inline-flex items-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm transition active:scale-95" type="button">
+<i class="fa-solid fa-plus text-xs"></i>
+            Add Contact
+          </button>
+</div>
+<!-- Contact Entry List (1 to 5) -->
+<div class="space-y-3" data-purpose="contact-list">
+<!-- Contact Item 1 -->
+<div class="flex items-center justify-between p-3.5 rounded-xl border border-gray-100 hover:border-gray-200 bg-white hover:bg-slate-50/60 transition group">
+<div class="flex items-center gap-3.5">
+<span class="text-xs font-bold text-gray-400 w-4">1</span>
+<div class="w-9 h-9 rounded-full bg-emerald-50 text-emerald-700 font-semibold flex items-center justify-center text-sm border border-emerald-100">
+                AS
+              </div>
+<div>
+<h4 class="text-sm font-semibold text-gray-900 leading-none">Anu Sharma</h4>
+<p class="text-xs text-gray-500 mt-1 font-mono">+91 98765 43210</p>
+</div>
+</div>
+<!-- Action Icons -->
+<div class="flex items-center gap-3 text-gray-400">
+<button class="hover:text-emerald-700 transition p-1" title="Edit contact">
+<i class="fa-regular fa-pen-to-square text-sm"></i>
+</button>
+<button class="hover:text-red-500 transition p-1" title="Delete contact">
+<i class="fa-regular fa-trash-can text-sm"></i>
+</button>
+</div>
+</div>
+<!-- Contact Item 2 -->
+<div class="flex items-center justify-between p-3.5 rounded-xl border border-gray-100 hover:border-gray-200 bg-white hover:bg-slate-50/60 transition group">
+<div class="flex items-center gap-3.5">
+<span class="text-xs font-bold text-gray-400 w-4">2</span>
+<div class="w-9 h-9 rounded-full bg-rose-50 text-rose-700 font-semibold flex items-center justify-center text-sm border border-rose-100">
+                M
+              </div>
+<div>
+<h4 class="text-sm font-semibold text-gray-900 leading-none">Mom</h4>
+<p class="text-xs text-gray-500 mt-1 font-mono">+91 87654 32109</p>
+</div>
+</div>
+<!-- Action Icons -->
+<div class="flex items-center gap-3 text-gray-400">
+<button class="hover:text-emerald-700 transition p-1" title="Edit contact">
+<i class="fa-regular fa-pen-to-square text-sm"></i>
+</button>
+<button class="hover:text-red-500 transition p-1" title="Delete contact">
+<i class="fa-regular fa-trash-can text-sm"></i>
+</button>
+</div>
+</div>
+<!-- Contact Item 3 -->
+<div class="flex items-center justify-between p-3.5 rounded-xl border border-gray-100 hover:border-gray-200 bg-white hover:bg-slate-50/60 transition group">
+<div class="flex items-center gap-3.5">
+<span class="text-xs font-bold text-gray-400 w-4">3</span>
+<div class="w-9 h-9 rounded-full bg-sky-50 text-sky-700 font-semibold flex items-center justify-center text-sm border border-sky-100">
+                P
+              </div>
+<div>
+<h4 class="text-sm font-semibold text-gray-900 leading-none">Priya</h4>
+<p class="text-xs text-gray-500 mt-1 font-mono">+91 91234 56789</p>
+</div>
+</div>
+<!-- Action Icons -->
+<div class="flex items-center gap-3 text-gray-400">
+<button class="hover:text-emerald-700 transition p-1" title="Edit contact">
+<i class="fa-regular fa-pen-to-square text-sm"></i>
+</button>
+<button class="hover:text-red-500 transition p-1" title="Delete contact">
+<i class="fa-regular fa-trash-can text-sm"></i>
+</button>
+</div>
+</div>
+<!-- Contact Item 4 -->
+<div class="flex items-center justify-between p-3.5 rounded-xl border border-gray-100 hover:border-gray-200 bg-white hover:bg-slate-50/60 transition group">
+<div class="flex items-center gap-3.5">
+<span class="text-xs font-bold text-gray-400 w-4">4</span>
+<div class="w-9 h-9 rounded-full bg-amber-50 text-amber-700 font-semibold flex items-center justify-center text-sm border border-amber-100">
+                BF
+              </div>
+<div>
+<h4 class="text-sm font-semibold text-gray-900 leading-none">Best Friend</h4>
+<p class="text-xs text-gray-500 mt-1 font-mono">+91 76643 21098</p>
+</div>
+</div>
+<!-- Action Icons -->
+<div class="flex items-center gap-3 text-gray-400">
+<button class="hover:text-emerald-700 transition p-1" title="Edit contact">
+<i class="fa-regular fa-pen-to-square text-sm"></i>
+</button>
+<button class="hover:text-red-500 transition p-1" title="Delete contact">
+<i class="fa-regular fa-trash-can text-sm"></i>
+</button>
+</div>
+</div>
+<!-- Contact Item 5 -->
+<div class="flex items-center justify-between p-3.5 rounded-xl border border-gray-100 hover:border-gray-200 bg-white hover:bg-slate-50/60 transition group">
+<div class="flex items-center gap-3.5">
+<span class="text-xs font-bold text-gray-400 w-4">5</span>
+<div class="w-9 h-9 rounded-full bg-purple-50 text-purple-700 font-semibold flex items-center justify-center text-sm border border-purple-100">
+                C
+              </div>
+<div>
+<h4 class="text-sm font-semibold text-gray-900 leading-none">Cousin</h4>
+<p class="text-xs text-gray-500 mt-1 font-mono">+91 65432 10987</p>
+</div>
+</div>
+<!-- Action Icons -->
+<div class="flex items-center gap-3 text-gray-400">
+<button class="hover:text-emerald-700 transition p-1" title="Edit contact">
+<i class="fa-regular fa-pen-to-square text-sm"></i>
+</button>
+<button class="hover:text-red-500 transition p-1" title="Delete contact">
+<i class="fa-regular fa-trash-can text-sm"></i>
+</button>
+</div>
+</div>
+</div>
+<!-- Safety Notice Banner in Contacts Screen -->
+<div class="mt-6 p-3 bg-emerald-50 rounded-xl border border-emerald-100 flex items-center gap-3">
+<i class="fa-solid fa-circle-check text-emerald-600 text-base shrink-0"></i>
+<p class="text-xs text-emerald-800">
+            Contacts will automatically receive live GPS tracking alerts when you press the SOS button.
+          </p>
+</div>
+</section>
+<!-- END: Screen 10 - Trusted Contacts -->
+</div>
+<!-- Active SOS Modal Preview (Hidden by Default) -->
+<div class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" id="sos-confirm-modal">
+<div class="bg-white rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl transform transition-all">
+<div class="w-16 h-16 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto mb-4 text-2xl">
+<i class="fa-solid fa-triangle-exclamation"></i>
+</div>
+<h3 class="text-xl font-bold text-gray-900 mb-2">Trigger SOS Emergency?</h3>
+<p class="text-xs text-gray-500 mb-6">
+          Your live GPS location and distress message will be dispatched immediately to all 5 Trusted Contacts and the nearest support unit.
+        </p>
+<div class="flex flex-col gap-2.5">
+<button class="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-sm shadow" onclick="dismissModal()">
+            Confirm Distress Dispatch
+          </button>
+<button class="w-full py-2.5 text-gray-600 hover:bg-gray-100 rounded-xl text-sm font-medium" onclick="dismissModal()">
+            Cancel
+          </button>
+</div>
+</div>
+</div>
+</main>
+<!-- END: MainContent -->
+<!-- BEGIN: PageFooter -->
+<footer class="mt-auto border-t border-gray-200 bg-white py-4">
+<div class="max-w-7xl mx-auto px-4 text-center text-xs text-gray-500">
+      © 2024 SafeHer Route. Safer Journeys. Smarter Choices.
+    </div>
+</footer>
+<!-- END: PageFooter -->
+<!-- Scripts for Tabs & Interactivity -->
+<script data-purpose="tab-switcher">
+    function switchView(tab) {
+      const sosSection = document.getElementById('screen-sos');
+      const contactsSection = document.getElementById('screen-contacts');
+      const btnSos = document.getElementById('tab-sos-btn');
+      const btnContacts = document.getElementById('tab-contacts-btn');
+
+      if (window.innerWidth < 1024) {
+        if (tab === 'sos') {
+          sosSection.classList.remove('hidden');
+          contactsSection.classList.add('hidden');
+          
+          btnSos.className = "px-5 py-2 rounded-lg text-sm font-semibold shadow-sm bg-white text-gray-900 transition flex items-center gap-2";
+          btnContacts.className = "px-5 py-2 rounded-lg text-sm font-medium text-gray-600 hover:text-gray-900 transition flex items-center gap-2";
+        } else {
+          sosSection.classList.add('hidden');
+          contactsSection.classList.remove('hidden');
+
+          btnContacts.className = "px-5 py-2 rounded-lg text-sm font-semibold shadow-sm bg-white text-gray-900 transition flex items-center gap-2";
+          btnSos.className = "px-5 py-2 rounded-lg text-sm font-medium text-gray-600 hover:text-gray-900 transition flex items-center gap-2";
+        }
+      } else {
+        // Desktop view: Smooth scroll to specific card if clicked
+        if (tab === 'sos') {
+          sosSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          contactsSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    }
+  </script>
+<script data-purpose="sos-interactions">
+    const sosTrigger = document.getElementById('sos-main-trigger');
+    const modal = document.getElementById('sos-confirm-modal');
+
+    sosTrigger.addEventListener('click', () => {
+      modal.classList.remove('hidden');
+    });
+
+    function dismissModal() {
+      modal.classList.add('hidden');
+    }
+  </script>
+</body></html>

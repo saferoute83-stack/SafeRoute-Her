@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SafeHer Route - Nearby Facilities</title>
+<!-- Tailwind CSS CDN with forms and container-queries -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              100: '#dcfce7',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+              950: '#032c21',
+            },
+            primary: '#0B4734'
+          }
+        }
+      }
+    }
+  </script>
+<!-- BEGIN: Custom CSS Styles -->
+<style data-purpose="scrollbar-styling">
+    /* Subtle custom scrollbar for horizontal filter chips and facility list */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #f8fafc;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+<style data-purpose="map-patterns">
+    /* Subtle street grid pattern for the vector map canvas */
+    .map-grid-bg {
+      background-color: #f6f8f7;
+      background-image: 
+        radial-gradient(#d1d5db 0.75px, transparent 0.75px),
+        linear-gradient(to right, #edf1ed 1px, transparent 1px),
+        linear-gradient(to bottom, #edf1ed 1px, transparent 1px);
+      background-size: 20px 20px, 80px 80px, 80px 80px;
+    }
+  </style>
+<!-- END: Custom CSS Styles -->
+</head>
+<body class="bg-gray-100 font-sans text-gray-800 antialiased min-h-screen flex flex-col">
+<!-- BEGIN: MainHeader -->
+<header class="bg-white border-b border-gray-200 sticky top-0 z-30 px-4 sm:px-6 py-2.5 shadow-xs" data-purpose="top-navigation">
+<div class="max-w-7xl mx-auto flex items-center justify-between">
+<!-- Brand Logo & Name -->
+<a class="flex items-center gap-2.5 group" href="#">
+<div class="w-9 h-9 bg-emerald-800 rounded-lg flex items-center justify-center text-white shadow-sm ring-2 ring-emerald-600/30">
+<svg class="w-5 h-5 text-emerald-300" fill="currentColor" viewbox="0 0 24 24">
+<path clip-rule="evenodd" d="M12.516 2.17a.75.75 0 00-1.032 0 11.209 11.209 0 01-7.877 3.08.75.75 0 00-.722.515A12.74 12.74 0 002.5 9.75c0 5.942 4.064 10.933 9.563 12.348a.749.749 0 00.374 0c5.499-1.415 9.563-6.406 9.563-12.348 0-1.39-.223-2.73-.635-3.985a.75.75 0 00-.722-.516l-.143.001c-2.996 0-5.717-1.17-7.734-3.08zm-1.066 9.47l-2.47-2.47a.75.75 0 00-1.06 1.06l3 3a.75.75 0 001.06 0l5.5-5.5a.75.75 0 10-1.06-1.06l-4.97 4.97z" fill-rule="evenodd"></path>
+</svg>
+</div>
+<div class="flex items-baseline">
+<span class="text-xl font-bold tracking-tight text-[#0B4734]">SafeHer</span>
+<span class="text-xl font-semibold text-emerald-600 ml-1">Route</span>
+</div>
+</a>
+<!-- Navigation Links -->
+<nav aria-label="Main Navigation" class="hidden md:flex items-center space-x-7 text-sm font-medium text-gray-600">
+<a class="hover:text-emerald-700 transition-colors" href="#">Home</a>
+<a class="hover:text-emerald-700 transition-colors" href="#">Routes</a>
+<a class="hover:text-emerald-700 transition-colors" href="#">SOS</a>
+<a class="hover:text-emerald-700 transition-colors" href="#">Alerts</a>
+<a class="hover:text-emerald-700 transition-colors" href="#">Profile</a>
+</nav>
+<!-- User Profile Avatar -->
+<div class="flex items-center gap-3">
+<button aria-label="User profile menu" class="flex items-center focus:outline-none focus:ring-2 focus:ring-emerald-600 rounded-full" type="button">
+<div class="w-9 h-9 rounded-full ring-2 ring-emerald-500 overflow-hidden bg-emerald-100 flex items-center justify-center">
+<img alt="User Avatar" class="w-full h-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAIWG5nuVE1-JxbuzgobxriQfx-Vsbp3lZmyefXaIl2Ld4Tv3B5B5Cs9r-uzdIkcLYLgeD2nKHtjkwF09DU-67M6MUfFgVHeWZ_k_l06Ys_aCfej5WcjE9PiHzdsNjD0xVnr7ig2-dFKLS6kiypDs4poIeIMnLwJWdiKzuB1oSv6VUyPcnw_9oSKNTBBnCH8wwyWRpX9ULJdrRRnIRmrfe3kydum6eCxVW6Cm9oL863XiZ2GdIaRV8Bfw"/>
+</div>
+</button>
+</div>
+</div>
+</header>
+<!-- END: MainHeader -->
+<!-- BEGIN: MainContent -->
+<main class="flex-1 flex overflow-hidden max-w-7xl w-full mx-auto p-3 sm:p-4 md:p-6" data-purpose="screen-container">
+<div class="bg-white w-full rounded-2xl shadow-sm border border-gray-200 overflow-hidden flex flex-col md:flex-row min-h-[640px] h-[calc(100vh-6.5rem)]">
+<!-- BEGIN: LeftPanel -->
+<section class="w-full md:w-[48%] lg:w-[46%] flex flex-col border-b md:border-b-0 md:border-r border-gray-200 bg-white z-10" data-purpose="facility-directory">
+<!-- Search and Header Section -->
+<div class="p-4 sm:p-5 pb-3">
+<h1 class="text-xl font-bold text-gray-900 tracking-tight mb-3">Nearby Facilities</h1>
+<!-- Search Input -->
+<div class="relative rounded-xl shadow-xs">
+<div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
+<svg class="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</div>
+<input class="w-full rounded-xl border border-gray-200 bg-gray-50 py-2.5 pl-10 pr-4 text-sm text-gray-800 placeholder-gray-400 focus:bg-white focus:border-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-700 transition" placeholder="Search nearby places" type="text"/>
+</div>
+<!-- Filter Category Horizontal Pills -->
+<div class="flex items-center gap-2 overflow-x-auto pt-3 pb-1 no-scrollbar text-xs font-medium" data-purpose="category-filters">
+<!-- Active Filter (Police) -->
+<button class="shrink-0 px-3.5 py-1.5 rounded-full bg-[#0B4734] text-white shadow-xs font-semibold" type="button">
+              Police
+            </button>
+<button class="shrink-0 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors" type="button">
+              Hospitals
+            </button>
+<button class="shrink-0 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors" type="button">
+              Metro
+            </button>
+<button class="shrink-0 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors" type="button">
+              Railway
+            </button>
+<button class="shrink-0 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors" type="button">
+              Pharmacies
+            </button>
+<button class="shrink-0 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors" type="button">
+              Clinics
+            </button>
+<button class="shrink-0 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors" type="button">
+              24/7 Stores
+            </button>
+<button class="shrink-0 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors" type="button">
+              Petrol Stations
+            </button>
+<button class="shrink-0 px-3 py-1.5 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors" type="button">
+              Others
+            </button>
+</div>
+</div>
+<!-- Facility List Container -->
+<div class="flex-1 overflow-y-auto px-4 sm:px-5 space-y-3 pb-5 custom-scroll" data-purpose="facilities-list">
+<!-- Item 1: T. Nagar Police Station -->
+<article class="p-3.5 rounded-xl border border-emerald-200/80 bg-emerald-50/20 hover:bg-emerald-50/40 transition-colors flex items-center justify-between shadow-xs">
+<div class="flex items-center gap-3 min-w-0 pr-2">
+<div class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100">
+<svg class="w-5 h-5 text-blue-600" fill="currentColor" viewbox="0 0 24 24">
+<path clip-rule="evenodd" d="M12.516 2.17a.75.75 0 00-1.032 0 11.209 11.209 0 01-7.877 3.08.75.75 0 00-.722.515A12.74 12.74 0 002.5 9.75c0 5.942 4.064 10.933 9.563 12.348a.749.749 0 00.374 0c5.499-1.415 9.563-6.406 9.563-12.348 0-1.39-.223-2.73-.635-3.985a.75.75 0 00-.722-.516l-.143.001c-2.996 0-5.717-1.17-7.734-3.08zm-1.066 9.47l-2.47-2.47a.75.75 0 00-1.06 1.06l3 3a.75.75 0 001.06 0l5.5-5.5a.75.75 0 10-1.06-1.06l-4.97 4.97z" fill-rule="evenodd"></path>
+</svg>
+</div>
+<div class="truncate">
+<h2 class="text-sm font-semibold text-gray-900 truncate">T. Nagar Police Station</h2>
+<p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
+<span>0.5 km</span>
+<span class="inline-block w-1 h-1 rounded-full bg-gray-400"></span>
+<span class="text-emerald-700 font-medium">Open 24 hours</span>
+</p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button aria-label="Call T. Nagar Police Station" class="w-8 h-8 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 flex items-center justify-center text-gray-600 transition" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<button class="px-2.5 py-1.5 rounded-lg border border-emerald-600 text-emerald-800 text-xs font-medium hover:bg-emerald-50 flex items-center gap-1 transition" type="button">
+<svg class="w-3.5 h-3.5 rotate-45" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>Directions</span>
+</button>
+</div>
+</article>
+<!-- Item 2: Anna Nagar Hospital -->
+<article class="p-3.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 transition-colors flex items-center justify-between shadow-xs">
+<div class="flex items-center gap-3 min-w-0 pr-2">
+<div class="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0 border border-red-100">
+<svg class="w-5 h-5 text-red-500" fill="currentColor" viewbox="0 0 24 24">
+<path clip-rule="evenodd" d="M12 3.75a.75.75 0 01.75.75v6.75h6.75a.75.75 0 010 1.5h-6.75v6.75a.75.75 0 01-1.5 0v-6.75H4.5a.75.75 0 010-1.5h6.75V4.5a.75.75 0 01.75-.75z" fill-rule="evenodd"></path>
+</svg>
+</div>
+<div class="truncate">
+<h2 class="text-sm font-semibold text-gray-900 truncate">Anna Nagar Hospital</h2>
+<p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
+<span>1.2 km</span>
+<span class="inline-block w-1 h-1 rounded-full bg-gray-400"></span>
+<span class="text-emerald-700 font-medium">Open 24 hours</span>
+</p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button aria-label="Call Anna Nagar Hospital" class="w-8 h-8 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 flex items-center justify-center text-gray-600 transition" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<button class="px-2.5 py-1.5 rounded-lg border border-emerald-600 text-emerald-800 text-xs font-medium hover:bg-emerald-50 flex items-center gap-1 transition" type="button">
+<svg class="w-3.5 h-3.5 rotate-45" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>Directions</span>
+</button>
+</div>
+</article>
+<!-- Item 3: City Pharmacy -->
+<article class="p-3.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 transition-colors flex items-center justify-between shadow-xs">
+<div class="flex items-center gap-3 min-w-0 pr-2">
+<div class="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-100">
+<svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<rect height="14" rx="2" stroke-linecap="round" stroke-linejoin="round" width="18" x="3" y="7"></rect>
+<path d="M12 11v6" stroke-linecap="round"></path>
+<path d="M9 14h6" stroke-linecap="round"></path>
+<path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" stroke-linecap="round"></path>
+</svg>
+</div>
+<div class="truncate">
+<h2 class="text-sm font-semibold text-gray-900 truncate">City Pharmacy</h2>
+<p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
+<span>1.8 km</span>
+<span class="inline-block w-1 h-1 rounded-full bg-gray-400"></span>
+<span class="text-emerald-700 font-medium">Open 24 hours</span>
+</p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button aria-label="Call City Pharmacy" class="w-8 h-8 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 flex items-center justify-center text-gray-600 transition" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<button class="px-2.5 py-1.5 rounded-lg border border-emerald-600 text-emerald-800 text-xs font-medium hover:bg-emerald-50 flex items-center gap-1 transition" type="button">
+<svg class="w-3.5 h-3.5 rotate-45" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>Directions</span>
+</button>
+</div>
+</article>
+<!-- Item 4: MedPlus - 24/7 Store -->
+<article class="p-3.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 transition-colors flex items-center justify-between shadow-xs">
+<div class="flex items-center gap-3 min-w-0 pr-2">
+<div class="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-100">
+<svg class="w-5 h-5 text-rose-500" fill="currentColor" viewbox="0 0 24 24">
+<path d="M9 3a1 1 0 00-1 1v4H4a1 1 0 00-1 1v6a1 1 0 001 1h4v4a1 1 0 001 1h6a1 1 0 001-1v-4h4a1 1 0 001-1V9a1 1 0 00-1-1h-4V4a1 1 0 00-1-1H9z"></path>
+</svg>
+</div>
+<div class="truncate">
+<h2 class="text-sm font-semibold text-gray-900 truncate">MedPlus - 24/7 Store</h2>
+<p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
+<span>2.1 km</span>
+<span class="inline-block w-1 h-1 rounded-full bg-gray-400"></span>
+<span class="text-emerald-700 font-medium">Open 24 hours</span>
+</p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button aria-label="Call MedPlus 24/7 Store" class="w-8 h-8 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 flex items-center justify-center text-gray-600 transition" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<button class="px-2.5 py-1.5 rounded-lg border border-emerald-600 text-emerald-800 text-xs font-medium hover:bg-emerald-50 flex items-center gap-1 transition" type="button">
+<svg class="w-3.5 h-3.5 rotate-45" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>Directions</span>
+</button>
+</div>
+</article>
+<!-- Item 5: Apollo Hospital -->
+<article class="p-3.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 transition-colors flex items-center justify-between shadow-xs">
+<div class="flex items-center gap-3 min-w-0 pr-2">
+<div class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100">
+<svg class="w-5 h-5 text-blue-500" fill="currentColor" viewbox="0 0 24 24">
+<path clip-rule="evenodd" d="M12 3.75a.75.75 0 01.75.75v6.75h6.75a.75.75 0 010 1.5h-6.75v6.75a.75.75 0 01-1.5 0v-6.75H4.5a.75.75 0 010-1.5h6.75V4.5a.75.75 0 01.75-.75z" fill-rule="evenodd"></path>
+</svg>
+</div>
+<div class="truncate">
+<h2 class="text-sm font-semibold text-gray-900 truncate">Apollo Hospital</h2>
+<p class="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
+<span>2.4 km</span>
+<span class="inline-block w-1 h-1 rounded-full bg-gray-400"></span>
+<span class="text-emerald-700 font-medium">Open 24 hours</span>
+</p>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<button aria-label="Call Apollo Hospital" class="w-8 h-8 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 flex items-center justify-center text-gray-600 transition" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<button class="px-2.5 py-1.5 rounded-lg border border-emerald-600 text-emerald-800 text-xs font-medium hover:bg-emerald-50 flex items-center gap-1 transition" type="button">
+<svg class="w-3.5 h-3.5 rotate-45" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>Directions</span>
+</button>
+</div>
+</article>
+</div>
+</section>
+<!-- END: LeftPanel -->
+<!-- BEGIN: RightPanel (Interactive Vector Map View) -->
+<section class="flex-1 relative h-72 md:h-full overflow-hidden select-none map-grid-bg" data-purpose="map-view">
+<!-- Stylized Map Vector Elements (roads, green spaces, water) -->
+<svg class="absolute inset-0 w-full h-full pointer-events-none" preserveaspectratio="none" xmlns="http://www.w3.org/2000/svg">
+<!-- Parks / Green zones -->
+<path d="M 0,40 Q 90,60 140,20 Q 200,10 260,80 L 180,180 L 0,140 Z" fill="#e8f5e9" opacity="0.8"></path>
+<path d="M 320,180 Q 420,160 520,240 L 480,360 Q 360,340 310,260 Z" fill="#e8f5e9" opacity="0.7"></path>
+<path d="M 120,400 Q 220,380 300,460 L 250,560 L 60,520 Z" fill="#e8f5e9" opacity="0.6"></path>
+<!-- River / Waterway -->
+<path d="M -20,260 C 100,280 200,200 340,300 C 460,390 600,320 750,420" fill="none" opacity="0.85" stroke="#dbeafe" stroke-linecap="round" stroke-width="26"></path>
+<path d="M -20,260 C 100,280 200,200 340,300 C 460,390 600,320 750,420" fill="none" opacity="0.9" stroke="#bfdbfe" stroke-linecap="round" stroke-width="14"></path>
+<!-- Main Roads / Arterials -->
+<path d="M 50,-50 L 520,650" fill="none" stroke="#ffffff" stroke-width="12"></path>
+<path d="M 50,-50 L 520,650" fill="none" stroke="#e2e8f0" stroke-width="8"></path>
+<path d="M -50,180 L 650,220" fill="none" stroke="#ffffff" stroke-width="10"></path>
+<path d="M -50,180 L 650,220" fill="none" stroke="#e2e8f0" stroke-width="6"></path>
+<path d="M 280,-30 L 150,650" fill="none" stroke="#ffffff" stroke-width="10"></path>
+<path d="M 280,-30 L 150,650" fill="none" stroke="#e2e8f0" stroke-width="6"></path>
+<path d="M 40,460 L 620,120" fill="none" stroke="#ffffff" stroke-width="10"></path>
+<path d="M 40,460 L 620,120" fill="none" stroke="#e2e8f0" stroke-width="6"></path>
+<path d="M 150,50 Q 300,160 480,90" fill="none" stroke="#ffffff" stroke-width="8"></path>
+<path d="M 150,50 Q 300,160 480,90" fill="none" stroke="#e2e8f0" stroke-width="5"></path>
+</svg>
+<!-- Map Control Buttons (Top Right) -->
+<div class="absolute top-4 right-4 flex flex-col gap-2 z-20" data-purpose="map-controls">
+<!-- Layer Switch Button -->
+<button aria-label="Map layers" class="w-9 h-9 bg-white rounded-lg shadow-md border border-gray-200 flex items-center justify-center text-gray-700 hover:bg-gray-50 focus:outline-none transition" type="button">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" stroke-linecap="round" stroke-linejoin="round"></path>
+<path d="M7 16V8m10 8V8m-5 8V8" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<!-- Zoom Controls -->
+<div class="flex flex-col bg-white rounded-lg shadow-md border border-gray-200 overflow-hidden">
+<button aria-label="Zoom in" class="w-9 h-9 flex items-center justify-center text-gray-700 hover:bg-gray-50 border-b border-gray-100 font-semibold text-lg transition" type="button">
+              +
+            </button>
+<button aria-label="Zoom out" class="w-9 h-9 flex items-center justify-center text-gray-700 hover:bg-gray-50 font-semibold text-lg transition" type="button">
+              −
+            </button>
+</div>
+</div>
+<!-- Scattered Facility Map Pins -->
+<!-- Pin: Red Hospital (Top Right area) -->
+<div class="absolute top-1/4 right-[25%] transform -translate-x-1/2 -translate-y-1/2 cursor-pointer group" title="Hospital">
+<div class="w-7 h-7 bg-red-500 rounded-full flex items-center justify-center text-white shadow-md ring-2 ring-white hover:scale-110 transition">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" fill-rule="evenodd"></path>
+</svg>
+</div>
+</div>
+<!-- Pin: Police Station (Upper center right) -->
+<div class="absolute top-[22%] right-[40%] transform -translate-x-1/2 -translate-y-1/2 cursor-pointer group" title="Police Station">
+<div class="w-7 h-7 bg-emerald-700 rounded-full flex items-center justify-center text-white shadow-md ring-2 ring-white hover:scale-110 transition">
+<svg class="w-3.5 h-3.5" fill="currentColor" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M10 2a1 1 0 00-.555.168l-6 4A1 1 0 003 7v4.5a8.5 8.5 0 006.772 8.324.75.75 0 00.456 0A8.5 8.5 0 0017 11.5V7a1 1 0 00-.445-.832l-6-4A1 1 0 0010 2zm3.707 6.707a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" fill-rule="evenodd"></path>
+</svg>
+</div>
+</div>
+<!-- Pin: Pharmacy / Blue Pin (Lower right) -->
+<div class="absolute bottom-[30%] right-[32%] transform -translate-x-1/2 -translate-y-1/2 cursor-pointer group" title="City Pharmacy">
+<div class="w-7 h-7 bg-blue-600 rounded-full flex items-center justify-center text-white shadow-md ring-2 ring-white hover:scale-110 transition">
+<svg class="w-3.5 h-3.5" fill="currentColor" viewbox="0 0 24 24">
+<path clip-rule="evenodd" d="M12 3.75a.75.75 0 01.75.75v6.75h6.75a.75.75 0 010 1.5h-6.75v6.75a.75.75 0 01-1.5 0v-6.75H4.5a.75.75 0 010-1.5h6.75V4.5a.75.75 0 01.75-.75z" fill-rule="evenodd"></path>
+</svg>
+</div>
+</div>
+<!-- Pin: Metro Station (Far lower right) -->
+<div class="absolute bottom-[20%] right-[24%] transform -translate-x-1/2 -translate-y-1/2 cursor-pointer group" title="Metro Station">
+<div class="w-7 h-7 bg-emerald-600 rounded-full flex items-center justify-center text-white shadow-md ring-2 ring-white hover:scale-110 transition">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewbox="0 0 24 24">
+<path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</div>
+</div>
+<!-- Pin: Red Hospital (Far lower right) -->
+<div class="absolute bottom-[35%] right-[16%] transform -translate-x-1/2 -translate-y-1/2 cursor-pointer group" title="Hospital">
+<div class="w-6 h-6 bg-red-500 rounded-full flex items-center justify-center text-white shadow-md ring-2 ring-white">
+<svg class="w-3.5 h-3.5" fill="currentColor" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" fill-rule="evenodd"></path>
+</svg>
+</div>
+</div>
+<!-- Pin: Far left lower blue pin -->
+<div class="absolute bottom-[38%] left-[28%] transform -translate-x-1/2 -translate-y-1/2 cursor-pointer group">
+<div class="w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center text-white shadow-md ring-2 ring-white">
+<div class="w-2 h-2 rounded-full bg-white"></div>
+</div>
+</div>
+<!-- Central Focused Marker & Floating Info Popup Card: T. Nagar Police Station -->
+<div class="absolute top-[48%] left-[52%] -translate-x-1/2 -translate-y-full z-20 flex flex-col items-center pointer-events-auto" data-purpose="active-map-popup">
+<!-- Floating Card Callout -->
+<div class="bg-white rounded-xl shadow-xl border border-gray-100 p-3 w-56 sm:w-60 mb-2 transform -translate-y-1 transition duration-200 hover:shadow-2xl">
+<h3 class="text-xs sm:text-sm font-bold text-gray-900 truncate">T. Nagar Police Station</h3>
+<p class="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5 mb-2.5">
+<span>0.5 km</span>
+<span class="inline-block w-1 h-1 rounded-full bg-gray-400"></span>
+<span class="text-emerald-700 font-semibold">Open 24 hours</span>
+</p>
+<div class="flex items-center gap-2 pt-1 border-t border-gray-100">
+<button aria-label="Call Station" class="w-7 h-7 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 flex items-center justify-center text-gray-700 shrink-0 transition" type="button">
+<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+<button class="flex-1 py-1 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold border border-emerald-300 flex items-center justify-center gap-1 transition" type="button">
+<svg class="w-3 h-3 rotate-45" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24">
+<path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>Directions</span>
+</button>
+</div>
+<!-- Triangle Indicator Pin Pointer -->
+<div class="absolute left-1/2 bottom-0 transform -translate-x-1/2 translate-y-full w-0 h-0 border-l-[7px] border-l-transparent border-r-[7px] border-r-transparent border-t-[8px] border-t-white drop-shadow-sm"></div>
+</div>
+<!-- Active Red Location Pin / Marker -->
+<div class="relative flex items-center justify-center pt-1">
+<div class="w-4 h-4 bg-red-400 rounded-full animate-ping absolute opacity-75"></div>
+<div class="w-8 h-8 bg-red-600 rounded-full flex items-center justify-center text-white shadow-lg ring-3 ring-white relative z-10">
+<svg class="w-4 h-4" fill="currentColor" viewbox="0 0 20 20">
+<path clip-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" fill-rule="evenodd"></path>
+</svg>
+</div>
+</div>
+</div>
+</section>
+<!-- END: RightPanel -->
+</div>
+</main>
+<!-- END: MainContent -->
+</body></html>

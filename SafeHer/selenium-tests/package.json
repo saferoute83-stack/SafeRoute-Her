@@ -1,0 +1,16 @@
+{
+  "name": "safeher-selenium-tests",
+  "version": "1.0.0",
+  "description": "Selenium WebDriver E2E tests and Excel reporting for SafeHer Route web frontend",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/login-tests.js",
+    "test:headed": "node tests/login-tests.js --headed",
+    "report": "node tests/login-tests.js --report-only"
+  },
+  "dependencies": {
+    "chromedriver": "^131.0.0",
+    "exceljs": "^4.4.0",
+    "selenium-webdriver": "^4.27.0"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "safeher-route-app",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "install:all": "npm.cmd --prefix server install && npm.cmd --prefix client install",
+    "start:server": "npm.cmd --prefix server start",
+    "start:client": "npm.cmd --prefix client run dev",
+    "build:client": "npm.cmd --prefix client run build"
+  }
+}
