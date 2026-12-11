@@ -1,4 +1,4 @@
-name: All Tests (Selenium · Appium · Load · Security)
+name: All Test Cases & Reports (Selenium · Appium · Load · Security)
 
 # Unified pipeline: Selenium, Appium, Load and Security each run as their own
 # job and publish an Excel report artifact; a final job bundles them all.
