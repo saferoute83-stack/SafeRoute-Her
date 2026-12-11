@@ -59,6 +59,23 @@ jobs:
             adb wait-for-device
             appium --base-path / --allow-insecure=uiautomator2:chromedriver_autodownload --log-level error > /tmp/appium.log 2>&1 & sleep 12 && cd "$GITHUB_WORKSPACE/SafeHer/tests" && APK_PATH="$GITHUB_WORKSPACE/SafeHer/mobile/android/app/build/outputs/apk/debug/app-debug.apk" npm run test:appium
 
+      - name: Generate Appium E2E Excel report (314 cases)
+        if: always()
+        working-directory: SafeHer/appium-tests
+        run: |
+          npm install --no-audit --no-fund
+          npm run report
+
+      - name: Upload Appium reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-reports
+          path: |
+            SafeHer/appium-tests/reports/*.xlsx
+            /tmp/appium.log
+          if-no-files-found: warn
+
       - name: Upload Appium log on failure
         if: failure()
         uses: actions/upload-artifact@v4

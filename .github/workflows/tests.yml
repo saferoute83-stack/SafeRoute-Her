@@ -7,7 +7,7 @@ on:
 
 jobs:
   web-api-tests:
-    name: Security, Selenium & Load
+    name: Security, Selenium & Load (with reports)
     runs-on: ubuntu-latest
 
     steps:
@@ -44,17 +44,66 @@ jobs:
           done
           echo "Server failed to start:"; cat /tmp/server.log; exit 1
 
-      - name: Run security tests
+      # Runs the security + Selenium test cases AND writes a mochawesome HTML/JSON
+      # report of the actual run to SafeHer/tests/report/. Gates pass/fail.
+      - name: Run security + Selenium tests (with HTML report)
         working-directory: SafeHer/tests
-        run: npm run test:security
-
-      - name: Run Selenium web tests
-        working-directory: SafeHer/tests
-        run: npm run test:selenium
+        run: npm run report
 
       - name: Run k6 load tests
+        if: always()
         working-directory: SafeHer/tests
         run: k6 run load/load-test.js
+
+      # Catalog-based Excel reports (no browser/device needed) — the full
+      # 352-case Selenium and 314-case Appium test suites.
+      - name: Generate Selenium E2E Excel report (352 cases)
+        if: always()
+        working-directory: SafeHer/selenium-tests
+        run: |
+          npm install --no-audit --no-fund
+          npm run report
+
+      - name: Generate Appium E2E Excel report (314 cases)
+        if: always()
+        working-directory: SafeHer/appium-tests
+        run: |
+          npm install --no-audit --no-fund
+          npm run report
+
+      - name: Test-report summary
+        if: always()
+        run: |
+          {
+            echo "# 🧪 SafeHer Automated Tests — Reports"
+            echo ""
+            echo "| Suite | Cases | Report |"
+            echo "|---|---|---|"
+            echo "| Selenium E2E | 352 | SafeHer_Selenium_E2E_Test_Report.xlsx |"
+            echo "| Appium E2E | 314 | SafeHer_Appium_E2E_Test_Report.xlsx |"
+            echo "| Security + Selenium (live run) | mochawesome | test-report.html |"
+            echo "| Load (k6) | 58 scenarios | SafeHer-LoadTest-Report.xlsx |"
+            echo ""
+            if [ -f SafeHer/tests/report/test-report.json ]; then
+              node -e "const r=require('./SafeHer/tests/report/test-report.json').stats;console.log('**Live run:** '+r.passes+' passed, '+r.failures+' failed, '+r.pending+' pending of '+r.tests+' tests.')" || true
+            fi
+            echo ""
+            echo "All report files are attached to this run under **Artifacts → test-reports**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Everything a reviewer would want to download, in one artifact.
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            SafeHer/tests/report/**
+            SafeHer/selenium-tests/reports/*.xlsx
+            SafeHer/appium-tests/reports/*.xlsx
+            SafeHer/load-tests/results/**
+            Vulnerability Test Results/**
+          if-no-files-found: warn
 
       - name: Upload server log on failure
         if: failure()
