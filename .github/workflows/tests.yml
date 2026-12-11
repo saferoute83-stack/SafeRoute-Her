@@ -19,10 +19,6 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install Chrome (for Selenium)
-        uses: browser-actions/setup-chrome@v1
-        id: setup-chrome
-
       - name: Install k6 (for load tests)
         uses: grafana/setup-k6-action@v1
 
@@ -54,8 +50,6 @@ jobs:
 
       - name: Run Selenium web tests
         working-directory: SafeHer/tests
-        env:
-          CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: npm run test:selenium
 
       - name: Run k6 load tests
