@@ -26,13 +26,29 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Build the Capacitor Android app (debug APK)
+        working-directory: SafeHer/mobile
+        run: |
+          npm install --no-audit --no-fund
+          npm run add:android
+          npm run build:apk
+
+      - name: Install test dependencies
+        working-directory: SafeHer/tests
+        run: npm install --no-audit --no-fund
+
+      - name: Install Appium and the UiAutomator2 driver
+        run: |
+          npm install -g appium@2
+          appium driver install uiautomator2
+
       - name: Enable KVM (hardware acceleration for the emulator)
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Build the Android app and run Appium tests
+      - name: Run Appium tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
@@ -40,26 +56,8 @@ jobs:
           profile: pixel_5
           disable-animations: true
           script: |
-            set -e
             adb wait-for-device
-
-            # 1. Build the Capacitor Android app (debug APK) from the static UI.
-            cd "$GITHUB_WORKSPACE/SafeHer/mobile"
-            npm install --no-audit --no-fund
-            npm run add:android
-            npm run build:apk
-
-            # 2. Install Appium + the UiAutomator2 driver.
-            npm install -g appium@2
-            appium driver install uiautomator2
-            appium --base-path / --log-level error > /tmp/appium.log 2>&1 &
-            sleep 10
-
-            # 3. Run the Appium test suite against the built APK.
-            cd "$GITHUB_WORKSPACE/SafeHer/tests"
-            npm install --no-audit --no-fund
-            export APK_PATH="$GITHUB_WORKSPACE/SafeHer/mobile/android/app/build/outputs/apk/debug/app-debug.apk"
-            npm run test:appium
+            appium --base-path / --log-level error > /tmp/appium.log 2>&1 & sleep 12 && cd "$GITHUB_WORKSPACE/SafeHer/tests" && APK_PATH="$GITHUB_WORKSPACE/SafeHer/mobile/android/app/build/outputs/apk/debug/app-debug.apk" npm run test:appium
 
       - name: Upload Appium log on failure
         if: failure()
