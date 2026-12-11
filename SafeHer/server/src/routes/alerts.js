@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { db } from '../supabase.js';
+import { authenticate } from '../auth-middleware.js';
 
 export function createAlertsRouter(io) {
   const router = Router();
@@ -15,8 +16,8 @@ export function createAlertsRouter(io) {
     }
   });
 
-  // POST new incident report
-  router.post('/', async (req, res) => {
+  // POST new incident report (authenticated)
+  router.post('/', authenticate, async (req, res) => {
     try {
       const { title, category, risk_level, location_name, lat, lng, details } = req.body;
       if (!title || !category || !location_name) {
@@ -31,7 +32,7 @@ export function createAlertsRouter(io) {
         lat: lat || 13.0830,
         lng: lng || 80.2150,
         details: details || '',
-        reported_by: 'You (Verified)'
+        reported_by: (req.user && req.user.name) ? req.user.name : 'Community member'
       });
 
       // Real-time broadcast to all connected users

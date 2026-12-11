@@ -3,9 +3,11 @@ import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { authenticate, requireAdmin } from './auth-middleware.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,9 +29,21 @@ dotenv.config();
 const app = express();
 const server = http.createServer(app);
 
+// CORS allow-list. Set CORS_ORIGINS (comma-separated) in production; defaults to
+// local development origins. Avoids the previous wildcard that allowed any site.
+const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS ||
+  'http://localhost:5000,http://127.0.0.1:5000')
+  .split(',').map(o => o.trim()).filter(Boolean);
+
+function corsOrigin(origin, cb) {
+  // Allow same-origin / server-to-server (no Origin header) and listed origins.
+  if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+  return cb(new Error('Origin not allowed by CORS'));
+}
+
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin: ALLOWED_ORIGINS,
     methods: ['GET', 'POST', 'PUT', 'DELETE']
   }
 });
@@ -43,22 +57,28 @@ app.use(helmet({
 app.disable('x-powered-by');
 
 // Middleware
-app.use(cors());
+app.use(cors({ origin: corsOrigin }));
 app.use(express.json({ limit: '1mb' }));
 
-// Socket.IO event setup
+// Rate limiting: a general API limiter plus a stricter limiter for auth routes
+// (brute-force / OTP-guessing / email-bombing protection).
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false });
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 50, standardHeaders: true, legacyHeaders: false, message: { success: false, error: 'Too many attempts. Please try again later.' } });
+app.use('/api', apiLimiter);
+
+// Socket.IO event setup (authenticated room joins)
 setupSocketIO(io);
 
-// API Routes
-app.use('/api/auth', authRouter);
-app.use('/api/admin', adminRouter);
-app.use('/api/profile', profileRouter);
-app.use('/api/contacts', contactsRouter);
-app.use('/api/alerts', createAlertsRouter(io));
-app.use('/api/facilities', facilitiesRouter);
-app.use('/api/routes', routesRouter);
-app.use('/api/live', createLiveRouter(io));
-app.use('/api/sos', createSosRouter(io));
+// API Routes — public auth endpoints are rate-limited; privileged routers require a JWT.
+app.use('/api/auth', authLimiter, authRouter);
+app.use('/api/admin', requireAdmin, adminRouter);        // admin only
+app.use('/api/profile', authenticate, profileRouter);    // authenticated owner
+app.use('/api/contacts', authenticate, contactsRouter);  // authenticated owner
+app.use('/api/alerts', createAlertsRouter(io));          // GET public, POST authenticated (in-router)
+app.use('/api/facilities', facilitiesRouter);            // public read
+app.use('/api/routes', routesRouter);                    // public read
+app.use('/api/live', createLiveRouter(io));              // GET public (share link), writes authenticated (in-router)
+app.use('/api/sos', authenticate, createSosRouter(io));  // authenticated
 
 // Serve static files from root directory (HTML, CSS, JS)
 app.use(express.static(rootDir));

@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -109,16 +110,17 @@ export const sendResendEmail = sendEmail;
  */
 export async function createAndSendVerificationToken({ email, type = 'login', userData = {} }) {
   const normalizedEmail = email.trim().toLowerCase();
-  // Generate high-entropy 6-digit numeric token
-  const token = Math.floor(100000 + Math.random() * 900000).toString();
+  // Cryptographically secure 6-digit numeric token
+  const token = crypto.randomInt(100000, 1000000).toString();
   const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes expiry
 
-  // Store in memory
+  // Store in memory (attempts counter supports brute-force lockout)
   tokenStore.set(normalizedEmail, {
     token,
     type,
     userData,
     expiresAt,
+    attempts: 0,
     createdAt: Date.now()
   });
 
@@ -184,10 +186,15 @@ export async function createAndSendVerificationToken({ email, type = 'login', us
     text
   });
 
+  // SECURITY: never return the OTP to the client in production. It is exposed
+  // only in non-production (dev/demo convenience for auto-fill) and must be
+  // delivered solely via email when NODE_ENV=production.
+  const exposeToken = process.env.NODE_ENV !== 'production';
+
   return {
     success: true,
     email: normalizedEmail,
-    token, // Provided for quick auto-fill & testing
+    ...(exposeToken ? { token } : {}), // dev/demo only — suppressed in production
     emailSent: emailResult.success,
     provider: emailResult.provider || (emailResult.simulated ? 'simulated' : 'none'),
     id: emailResult.id || null,
@@ -214,7 +221,18 @@ export function verifyToken(email, inputToken) {
     return { success: false, error: 'Verification token has expired. Please request a fresh token.' };
   }
 
-  if (record.token.trim() !== inputToken.trim()) {
+  // Brute-force lockout: invalidate the token after too many wrong attempts.
+  if ((record.attempts || 0) >= 5) {
+    tokenStore.delete(normalizedEmail);
+    return { success: false, error: 'Too many incorrect attempts. Please request a fresh token.' };
+  }
+
+  // Constant-time comparison to avoid timing side-channels.
+  const a = Buffer.from(String(record.token));
+  const b = Buffer.from(String(inputToken || '').trim());
+  const matches = a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (!matches) {
+    record.attempts = (record.attempts || 0) + 1;
     return { success: false, error: 'Incorrect verification token. Please check your email and try again.' };
   }
 

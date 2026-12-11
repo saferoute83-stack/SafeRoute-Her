@@ -47,9 +47,12 @@ describe('Security :: Information exposure', () => {
     expect(body.includes('service_role')).to.equal(false);
   });
 
-  it('CORS is configured (Access-Control-Allow-Origin present)', async () => {
-    const res = await api.get('/health');
-    expect(res.headers['access-control-allow-origin']).to.not.equal(undefined);
+  it('CORS does not reflect an arbitrary origin (no wildcard)', async () => {
+    const res = await api.get('/health', { headers: { Origin: 'https://evil.example.com' } });
+    const acao = res.headers['access-control-allow-origin'];
+    // A disallowed origin must NOT be echoed back, and no wildcard may be served.
+    expect(acao).to.not.equal('*');
+    expect(acao).to.not.equal('https://evil.example.com');
   });
 
   it('server does not advertise its framework via X-Powered-By', async () => {

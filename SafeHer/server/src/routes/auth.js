@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { db } from '../supabase.js';
 import { createAndSendVerificationToken, verifyToken } from '../resend.js';
+import { signToken, authenticate, requireAdmin } from '../auth-middleware.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -11,6 +12,14 @@ const rootEnvPath = path.resolve(__dirname, '../../../.env');
 const serverEnvPath = path.resolve(__dirname, '../../.env');
 
 const router = express.Router();
+
+// Mask an email for logs: p***@domain.com (avoid logging raw PII).
+function maskEmail(email) {
+  const e = String(email || '');
+  const [user, domain] = e.split('@');
+  if (!domain) return '***';
+  return `${(user || '').slice(0, 1)}***@${domain}`;
+}
 
 // Check Email Configuration Status (SMTP & Resend)
 router.get(['/email-status', '/resend-status'], (req, res) => {
@@ -38,8 +47,8 @@ router.get(['/email-status', '/resend-status'], (req, res) => {
   });
 });
 
-// Configure SMTP Credentials dynamically
-router.post('/set-smtp-credentials', (req, res) => {
+// Configure SMTP Credentials dynamically (admin only)
+router.post('/set-smtp-credentials', requireAdmin, (req, res) => {
   try {
     const { user, pass } = req.body;
     if (!user || !pass) {
@@ -74,8 +83,8 @@ router.post('/set-smtp-credentials', (req, res) => {
   }
 });
 
-// Configure Resend API Key dynamically
-router.post('/set-resend-key', (req, res) => {
+// Configure Resend API Key dynamically (admin only)
+router.post('/set-resend-key', requireAdmin, (req, res) => {
   try {
     const { apiKey } = req.body;
     if (!apiKey || typeof apiKey !== 'string' || apiKey.trim().length < 5) {
@@ -132,7 +141,7 @@ router.post('/send-token', async (req, res) => {
     await db.addActivityLog({
       level: 'INFO',
       category: 'AUTH',
-      message: `Security token generated for ${normalizedEmail} (${type.toUpperCase()}) via Resend`
+      message: `Security token generated for ${maskEmail(normalizedEmail)} (${type.toUpperCase()})`
     });
 
     res.json(result);
@@ -166,22 +175,23 @@ router.post('/verify-token', async (req, res) => {
           phone: userData.phone || '+91 98765 00000'
         });
       } catch (err) {
-        // If already exists, log in
-        const authRes = await db.loginUser(email, '');
+        // If already exists, log in (trusted: the OTP was already verified above)
+        const authRes = await db.loginUser(email, '', { trusted: true });
         authUser = authRes.user;
       }
     } else {
-      // Login
-      const authRes = await db.loginUser(email, '');
+      // Login — trusted because the one-time token has been verified
+      const authRes = await db.loginUser(email, '', { trusted: true });
       authUser = authRes.user;
     }
 
-    const authToken = 'jwt-token-' + Date.now() + '-' + Math.random().toString(36).substring(2, 8);
+    // Issue a real signed JWT (sub, email, role, exp)
+    const authToken = signToken(authUser);
 
     await db.addActivityLog({
       level: 'INFO',
       category: 'AUTH',
-      message: `User authenticated via email token: ${email} (${type})`
+      message: `User authenticated via email token: ${maskEmail(email)} (${type})`
     });
 
     res.json({
@@ -207,12 +217,12 @@ router.post('/register', async (req, res) => {
     await db.addActivityLog({
       level: 'INFO',
       category: 'AUTH',
-      message: `New user registration: ${full_name} (${email})`
+      message: `New user registration: ${maskEmail(email)}`
     });
     res.json({
       success: true,
       user,
-      token: 'jwt-auth-' + Date.now(),
+      token: signToken(user),
       message: 'Registration successful! Welcome to SafeHer Route.'
     });
   } catch (err) {
@@ -224,22 +234,24 @@ router.post('/register', async (req, res) => {
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
-    if (!email) {
-      return res.status(400).json({ success: false, error: 'Email is required.' });
+    if (!email || !password) {
+      return res.status(400).json({ success: false, error: 'Email and password are required.' });
     }
     const authResult = await db.loginUser(email, password);
     await db.addActivityLog({
       level: 'INFO',
       category: 'AUTH',
-      message: `User login: ${email}`
+      message: `User login: ${maskEmail(email)}`
     });
     res.json({
       success: true,
-      ...authResult,
+      user: authResult.user,
+      token: signToken(authResult.user),
       message: 'Login successful'
     });
   } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
+    // Uniform 401 so valid vs invalid accounts are indistinguishable.
+    res.status(401).json({ success: false, error: 'Invalid email or password.' });
   }
 });
 
@@ -262,15 +274,15 @@ router.post('/forgot-password', async (req, res) => {
   }
 });
 
-// Delete Account
-router.post('/delete-account', async (req, res) => {
+// Delete Account — authenticated; a user can only delete their OWN account.
+router.post('/delete-account', authenticate, async (req, res) => {
   try {
-    const { userId } = req.body;
-    await db.deleteAccount(userId || 'user-priya-01');
+    const userId = req.user.sub; // derived from the token, never from the body
+    await db.deleteAccount(userId);
     await db.addActivityLog({
       level: 'WARN',
       category: 'AUTH',
-      message: `Account deleted: ${userId || 'user-priya-01'}`
+      message: `Account deleted: ${userId}`
     });
     res.json({ success: true, message: 'Your account and personal data have been completely deleted.' });
   } catch (err) {

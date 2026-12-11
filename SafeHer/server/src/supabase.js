@@ -1,4 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
+import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -60,6 +62,28 @@ export const memoryStore = {
   },
   sosEvents: []
 };
+
+// ---------------------------------------------------------------------------
+// Demo credentials. Passwords are hashed with bcrypt and never stored in clear.
+// These seed accounts let the demo log in; real deployments create users via
+// the registration / email-token flows.
+// ---------------------------------------------------------------------------
+export const DEMO_CREDENTIALS = {
+  'priya@email.com': process.env.DEMO_USER_PASSWORD || 'Priya@123',
+  'admin@safeher.org': process.env.DEMO_ADMIN_PASSWORD || 'Admin@123'
+};
+
+for (const user of memoryStore.users) {
+  const pw = DEMO_CREDENTIALS[(user.email || '').toLowerCase()];
+  if (pw) user.password_hash = bcrypt.hashSync(pw, 10);
+}
+
+// Strip secret fields before a user object ever leaves the server.
+export function sanitizeUser(user) {
+  if (!user) return user;
+  const { password, password_hash, ...safe } = user;
+  return safe;
+}
 
 // Database Service Layer with unified interface
 export const db = {
@@ -195,7 +219,8 @@ export const db = {
   },
 
   async createLiveSession(sessionData) {
-    const id = sessionData.id || Math.random().toString(36).substring(2, 10);
+    // Unguessable share id (replaces the previous weak Math.random id).
+    const id = sessionData.id || crypto.randomBytes(16).toString('hex');
     const newSession = {
       id,
       started_at: new Date().toISOString(),
@@ -262,7 +287,7 @@ export const db = {
 
   // Auth & User Management
   async getUsers() {
-    return memoryStore.users;
+    return memoryStore.users.map(sanitizeUser);
   },
 
   async updateUserStatus(userId, status) {
@@ -280,37 +305,40 @@ export const db = {
   },
 
   async registerUser({ full_name, email, phone, password }) {
-    const existing = memoryStore.users.find(u => u.email.toLowerCase() === email.toLowerCase());
+    const normEmail = (email || '').toLowerCase().trim();
+    const existing = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
     if (existing) {
       throw new Error('An account with this email already exists.');
     }
     const newUser = {
       id: `user-${Date.now()}`,
       full_name,
-      email,
+      email: normEmail,
       phone: phone || '+91 98765 00000',
       role: 'user',
       status: 'Active',
+      // Hash a supplied password, or a random one for passwordless (email-token) signups.
+      password_hash: bcrypt.hashSync(password || crypto.randomBytes(24).toString('hex'), 10),
       created_at: new Date().toISOString(),
       last_active: new Date().toISOString()
     };
     memoryStore.users.unshift(newUser);
-    return newUser;
+    return sanitizeUser(newUser);
   },
 
-  async loginUser(email, password) {
+  // password-based login. opts.trusted=true is used ONLY by the server after a
+  // one-time email token has already been verified (passwordless flow); it skips
+  // the password check and may auto-provision a first-time email-token user.
+  async loginUser(email, password, opts = {}) {
+    const trusted = opts.trusted === true;
     const normEmail = (email || '').toLowerCase().trim();
-    // Admin credential check
-    if (normEmail === 'admin@safeher.org') {
-      return {
-        user: memoryStore.users.find(u => u.role === 'admin') || memoryStore.users[1],
-        token: 'admin-auth-token-' + Date.now()
-      };
-    }
-
     let user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+
     if (!user) {
-      // Auto-provision new user profile for any email entered by the user
+      if (!trusted) {
+        throw new Error('Invalid email or password.');
+      }
+      // OTP-verified first login: provision the account.
       const rawName = normEmail.split('@')[0] || 'User';
       const displayName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
       user = {
@@ -320,23 +348,22 @@ export const db = {
         phone: '+91 98765 00000',
         role: 'user',
         status: 'Active',
+        password_hash: bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10),
         created_at: new Date().toISOString(),
         last_active: new Date().toISOString()
       };
       memoryStore.users.unshift(user);
       if (supabase) {
-        try {
-          await supabase.from('users').upsert(user);
-        } catch (err) {
-          console.warn('[DB User Upsert]', err.message);
-        }
+        try { await supabase.from('users').upsert(sanitizeUser(user)); }
+        catch (err) { console.warn('[DB User Upsert]', err.message); }
       }
+    } else if (!trusted) {
+      const ok = user.password_hash && bcrypt.compareSync(password || '', user.password_hash);
+      if (!ok) throw new Error('Invalid email or password.');
     }
 
-    return {
-      user,
-      token: 'user-auth-token-' + Date.now()
-    };
+    user.last_active = new Date().toISOString();
+    return { user: sanitizeUser(user) };
   },
 
   async forgotPassword(email) {

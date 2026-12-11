@@ -612,6 +612,10 @@ const SafeHerData = {
         };
         this.profile.name = this.currentUser.name;
         this.profile.email = this.currentUser.email;
+        try {
+          localStorage.setItem('safeher_user_session', JSON.stringify(this.currentUser));
+          if (window.SafeHerAuth && data.token) window.SafeHerAuth.setToken(data.token);
+        } catch (e) {}
         return { success: true, user: this.currentUser };
       }
       throw new Error(data.error || 'Login failed');
@@ -647,6 +651,10 @@ const SafeHerData = {
         };
         this.profile.name = data.user.full_name;
         this.profile.email = data.user.email;
+        try {
+          localStorage.setItem('safeher_user_session', JSON.stringify(this.currentUser));
+          if (window.SafeHerAuth && data.token) window.SafeHerAuth.setToken(data.token);
+        } catch (e) {}
         return { success: true, user: this.currentUser };
       }
       throw new Error(data.error || 'Registration failed');
@@ -715,9 +723,10 @@ const SafeHerData = {
       this.profile.email = this.currentUser.email;
       if (user.phone) this.profile.phone = user.phone;
 
-      // Persist in localStorage
+      // Persist in localStorage (and store the JWT for the auth shim)
       try {
         localStorage.setItem('safeher_user_session', JSON.stringify(this.currentUser));
+        if (window.SafeHerAuth && data.token) window.SafeHerAuth.setToken(data.token);
       } catch (err) {}
 
       return { success: true, user: this.currentUser, message: data.message };

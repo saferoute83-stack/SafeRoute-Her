@@ -18,11 +18,11 @@ export const options = {
   }
 };
 
+// Public, unauthenticated GET endpoints (protected routes now require a JWT and
+// are load-tested separately below with a valid token).
 const GET_ENDPOINTS = [
-  '/health', '/profile', '/contacts', '/alerts', '/facilities',
-  '/facilities/nearby', '/routes', '/routes/calculate', '/admin/metrics',
-  '/admin/users', '/admin/facilities', '/admin/zones', '/admin/health',
-  '/admin/logs', '/admin/audit', '/auth/email-status'
+  '/health', '/alerts', '/facilities', '/facilities/nearby',
+  '/routes', '/routes/calculate', '/live/7f3a9d24', '/auth/email-status'
 ];
 
 export default function () {
@@ -37,12 +37,13 @@ export default function () {
   });
 
   group('Write endpoints under load', () => {
-    const login = http.post(`${API}/auth/login`, JSON.stringify({ email: 'load@test.com', password: 'x' }), {
+    // Log in with valid seeded demo credentials; the backend now requires a real password.
+    const login = http.post(`${API}/auth/login`, JSON.stringify({ email: 'priya@email.com', password: 'Priya@123' }), {
       headers: { 'Content-Type': 'application/json' }
     });
     check(login, {
       'POST /auth/login -> 200': (r) => r.status === 200,
-      'POST /auth/login returns a token': (r) => (r.json() || {}).token !== undefined
+      'POST /auth/login returns a JWT': (r) => typeof (r.json() || {}).token === 'string'
     });
 
     const facilities = http.get(`${API}/facilities`);
