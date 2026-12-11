@@ -1,0 +1,1718 @@
+[
+  {
+    "id": "btn-header-gps",
+    "tag": "button",
+    "type": "button",
+    "screen": "global"
+  },
+  {
+    "id": "maps-status-pill",
+    "tag": "div",
+    "type": "",
+    "screen": "global"
+  },
+  {
+    "id": "maps-status-text",
+    "tag": "span",
+    "type": "",
+    "screen": "global"
+  },
+  {
+    "id": "supabase-status-pill",
+    "tag": "div",
+    "type": "",
+    "screen": "global"
+  },
+  {
+    "id": "btn-header-auth",
+    "tag": "button",
+    "type": "button",
+    "screen": "global"
+  },
+  {
+    "id": "header-user-avatar",
+    "tag": "img",
+    "type": "",
+    "screen": "global"
+  },
+  {
+    "id": "header-user-icon",
+    "tag": "svg",
+    "type": "",
+    "screen": "global"
+  },
+  {
+    "id": "header-user-label",
+    "tag": "span",
+    "type": "",
+    "screen": "global"
+  },
+  {
+    "id": "btn-header-logout",
+    "tag": "button",
+    "type": "button",
+    "screen": "global"
+  },
+  {
+    "id": "btn-header-sos",
+    "tag": "button",
+    "type": "button",
+    "screen": "global"
+  },
+  {
+    "id": "screen-auth",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-tab-btn-login",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-tab-btn-register",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-section-login",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "form-auth-login-request",
+    "tag": "form",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-login-email",
+    "tag": "input",
+    "type": "email",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-login-send-token",
+    "tag": "button",
+    "type": "submit",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-quick-fill-priya",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-quick-fill-admin",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-login-verify-container",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-login-display-email",
+    "tag": "strong",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-login-dev-hint",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "form-auth-login-verify",
+    "tag": "form",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-login-token",
+    "tag": "input",
+    "type": "text",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-login-verify-submit",
+    "tag": "button",
+    "type": "submit",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-login-change-email",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-login-resend-token",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-section-register",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "form-auth-reg-request",
+    "tag": "form",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-reg-name",
+    "tag": "input",
+    "type": "text",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-reg-email",
+    "tag": "input",
+    "type": "email",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-reg-phone",
+    "tag": "input",
+    "type": "tel",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-reg-notes",
+    "tag": "input",
+    "type": "text",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-reg-send-token",
+    "tag": "button",
+    "type": "submit",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-reg-verify-container",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-reg-display-email",
+    "tag": "strong",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-reg-dev-hint",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "form-auth-reg-verify",
+    "tag": "form",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "auth-reg-token",
+    "tag": "input",
+    "type": "text",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-reg-verify-submit",
+    "tag": "button",
+    "type": "submit",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-reg-change-details",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-reg-resend-token",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "resend-status-pill",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "input-resend-api-key",
+    "tag": "input",
+    "type": "text",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "btn-save-resend-key",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-auth"
+  },
+  {
+    "id": "screen-landing",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-landing"
+  },
+  {
+    "id": "features-section",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-landing"
+  },
+  {
+    "id": "screen-home",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "home-leaflet-map",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "home-gps-coords-pill",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "gps-coords-display",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "select-home-map-layer",
+    "tag": "select",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "btn-toggle-traffic",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "btn-recenter-home",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "location-permission-banner",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "btn-allow-location",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "btn-not-now-location",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "input-origin",
+    "tag": "input",
+    "type": "text",
+    "screen": "screen-home"
+  },
+  {
+    "id": "input-destination",
+    "tag": "input",
+    "type": "text",
+    "screen": "screen-home"
+  },
+  {
+    "id": "btn-swap-locations",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "search-suggestions-dropdown",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "btn-find-routes",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "btn-home-randomize-routes",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-home"
+  },
+  {
+    "id": "screen-routes",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "route-dest-badge",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "btn-routes-randomize",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "input-routes-search-dest",
+    "tag": "input",
+    "type": "text",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "btn-routes-search-go",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "routes-search-suggestions-dropdown",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "routes-dest-pills",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "routes-preview-container",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "routes-preview-map",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "preview-route-title",
+    "tag": "strong",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "btn-preview-randomize",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "btn-preview-recenter",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "route-card-r1",
+    "tag": "article",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r1-dist",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r1-time",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r1-police",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r1-hospital",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r1-pharmacy",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r1-metro",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "route-card-r2",
+    "tag": "article",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r2-score",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r2-dist",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r2-time",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r2-police",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r2-hospital",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r2-pharmacy",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r2-metro",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "route-card-r3",
+    "tag": "article",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r3-score",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r3-dist",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r3-time",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r3-police",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r3-hospital",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r3-pharmacy",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "card-r3-metro",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "route-checkpoints-panel",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "checkpoints-panel-title",
+    "tag": "h3",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "checkpoints-panel-desc",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "checkpoints-panel-score",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "checkpoints-items-grid",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-routes"
+  },
+  {
+    "id": "screen-navigation",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-leaflet-map",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "select-nav-map-layer",
+    "tag": "select",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "btn-nav-recenter",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-destination-name",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-turn-instruction",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-turn-distance",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "btn-audio-toggle",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-route-icon",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-route-name",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-destination-badge",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-route-tagline",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-route-score-badge",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-route-score",
+    "tag": "strong",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-route-metrics",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-route-submetrics",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-route-lighting",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "nav-route-cctv",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "btn-end-navigation",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-navigation"
+  },
+  {
+    "id": "screen-share",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-share"
+  },
+  {
+    "id": "input-share-link",
+    "tag": "input",
+    "type": "text",
+    "screen": "screen-share"
+  },
+  {
+    "id": "btn-copy-share-link",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-share"
+  },
+  {
+    "id": "btn-share-whatsapp",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-share"
+  },
+  {
+    "id": "btn-stop-sharing",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-share"
+  },
+  {
+    "id": "screen-recipient1",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-recipient1"
+  },
+  {
+    "id": "recipient-leaflet-map",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-recipient1"
+  },
+  {
+    "id": "select-rec-map-layer",
+    "tag": "select",
+    "type": "",
+    "screen": "screen-recipient1"
+  },
+  {
+    "id": "btn-rec-recenter",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-recipient1"
+  },
+  {
+    "id": "btn-rec-variant-1",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-recipient1"
+  },
+  {
+    "id": "btn-rec-variant-2",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-recipient1"
+  },
+  {
+    "id": "recipient-details-panel",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-recipient1"
+  },
+  {
+    "id": "screen-alerts",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-alerts"
+  },
+  {
+    "id": "btn-open-report-modal",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-alerts"
+  },
+  {
+    "id": "alerts-feed-list",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-alerts"
+  },
+  {
+    "id": "screen-facilities",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "input-facility-search",
+    "tag": "input",
+    "type": "text",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "facilities-gps-anchor-label",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "btn-facilities-refresh-gps",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "facilities-feed-list",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "facilities-leaflet-map",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "facilities-route-banner",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "facilities-route-name",
+    "tag": "h3",
+    "type": "",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "facilities-route-stats",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "btn-facilities-clear-route",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "btn-facilities-start-nav",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "btn-facilities-view-routes",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "btn-facilities-recenter",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-facilities"
+  },
+  {
+    "id": "screen-sos",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-sos"
+  },
+  {
+    "id": "sos-main-trigger",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-sos"
+  },
+  {
+    "id": "btn-quick-sos-whatsapp",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-sos"
+  },
+  {
+    "id": "contacts-section",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-sos"
+  },
+  {
+    "id": "contacts-count-badge",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-sos"
+  },
+  {
+    "id": "btn-open-add-contact",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-sos"
+  },
+  {
+    "id": "contacts-list-container",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-sos"
+  },
+  {
+    "id": "screen-profile",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "container-profile-avatar",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-display-avatar",
+    "tag": "img",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-avatar-file-input",
+    "tag": "input",
+    "type": "file",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-display-name",
+    "tag": "h2",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "btn-trigger-change-photo",
+    "tag": "button",
+    "type": "button",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-display-email",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-display-phone",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-display-notes",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-display-home",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "btn-open-edit-profile",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "btn-open-trusted-contacts",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-contacts-badge",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-contacts-summary",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "btn-open-my-routes",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-routes-badge",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "profile-routes-summary",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "pref-auto-share",
+    "tag": "input",
+    "type": "checkbox",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "pref-voice-nav",
+    "tag": "input",
+    "type": "checkbox",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "pref-night-mode",
+    "tag": "input",
+    "type": "checkbox",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "pref-vibration",
+    "tag": "input",
+    "type": "checkbox",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "btn-open-delete-account",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-profile"
+  },
+  {
+    "id": "screen-admin",
+    "tag": "section",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "btn-admin-refresh",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "btn-open-add-facility",
+    "tag": "button",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-kpi-users",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-kpi-trips",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-kpi-sos",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-kpi-facilities",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-kpi-score",
+    "tag": "span",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-panel-users",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-users-table-body",
+    "tag": "tbody",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-panel-facilities",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-fac-filter",
+    "tag": "select",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-facilities-table-body",
+    "tag": "tbody",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-panel-health",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-health-uptime",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-health-db",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-health-ws",
+    "tag": "p",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-panel-logs",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-logs-container",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-panel-audit",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "admin-audit-container",
+    "tag": "div",
+    "type": "",
+    "screen": "screen-admin"
+  },
+  {
+    "id": "modal-report-incident",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-report-incident"
+  },
+  {
+    "id": "btn-close-report-modal",
+    "tag": "button",
+    "type": "",
+    "screen": "modal-report-incident"
+  },
+  {
+    "id": "form-report-incident",
+    "tag": "form",
+    "type": "",
+    "screen": "modal-report-incident"
+  },
+  {
+    "id": "report-category",
+    "tag": "select",
+    "type": "",
+    "screen": "modal-report-incident"
+  },
+  {
+    "id": "report-title",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-report-incident"
+  },
+  {
+    "id": "report-risk",
+    "tag": "select",
+    "type": "",
+    "screen": "modal-report-incident"
+  },
+  {
+    "id": "report-location",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-report-incident"
+  },
+  {
+    "id": "btn-cancel-report-modal",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-report-incident"
+  },
+  {
+    "id": "modal-add-contact",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-add-contact"
+  },
+  {
+    "id": "btn-close-add-contact",
+    "tag": "button",
+    "type": "",
+    "screen": "modal-add-contact"
+  },
+  {
+    "id": "form-add-contact",
+    "tag": "form",
+    "type": "",
+    "screen": "modal-add-contact"
+  },
+  {
+    "id": "contact-name",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-add-contact"
+  },
+  {
+    "id": "contact-phone",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-add-contact"
+  },
+  {
+    "id": "contact-relationship",
+    "tag": "select",
+    "type": "",
+    "screen": "modal-add-contact"
+  },
+  {
+    "id": "btn-cancel-add-contact",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-add-contact"
+  },
+  {
+    "id": "modal-edit-profile",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "btn-close-edit-profile",
+    "tag": "button",
+    "type": "",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "form-edit-profile",
+    "tag": "form",
+    "type": "",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "edit-profile-avatar-preview",
+    "tag": "img",
+    "type": "",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "btn-modal-upload-avatar",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "modal-avatar-file-input",
+    "tag": "input",
+    "type": "file",
+    "screen": "modal-avatar-file-input"
+  },
+  {
+    "id": "avatar-presets-container",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "profile-avatar-url-input",
+    "tag": "input",
+    "type": "url",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "btn-apply-avatar-url",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "profile-name",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "profile-email",
+    "tag": "input",
+    "type": "email",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "profile-phone",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "profile-home",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "profile-work",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "profile-emergency-notes",
+    "tag": "textarea",
+    "type": "",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "btn-cancel-edit-profile",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "btn-submit-edit-profile",
+    "tag": "button",
+    "type": "submit",
+    "screen": "modal-edit-profile"
+  },
+  {
+    "id": "modal-manage-contacts",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-manage-contacts"
+  },
+  {
+    "id": "modal-contacts-counter",
+    "tag": "p",
+    "type": "",
+    "screen": "modal-contacts-counter"
+  },
+  {
+    "id": "btn-close-manage-contacts",
+    "tag": "button",
+    "type": "",
+    "screen": "modal-manage-contacts"
+  },
+  {
+    "id": "modal-contacts-list-container",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-contacts-list-container"
+  },
+  {
+    "id": "btn-modal-add-contact-trigger",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-manage-contacts"
+  },
+  {
+    "id": "btn-modal-goto-sos",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-manage-contacts"
+  },
+  {
+    "id": "btn-close-manage-contacts-footer",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-manage-contacts"
+  },
+  {
+    "id": "modal-sos-distress",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "sos-modal-pre-dispatch",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "sos-countdown-number",
+    "tag": "span",
+    "type": "",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "btn-cancel-sos",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "btn-dispatch-sos-now",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "sos-modal-dispatched",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "sos-dispatched-coords",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "sos-dispatched-address",
+    "tag": "p",
+    "type": "",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "sos-google-maps-link",
+    "tag": "a",
+    "type": "",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "btn-copy-sos-msg",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "sos-whatsapp-primary-btn",
+    "tag": "a",
+    "type": "",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "sos-whatsapp-btn-text",
+    "tag": "span",
+    "type": "",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "sos-contacts-whatsapp-list",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-sos-distress"
+  },
+  {
+    "id": "modal-auth",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "auth-modal-title",
+    "tag": "h2",
+    "type": "",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "btn-close-auth-modal",
+    "tag": "button",
+    "type": "",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "tab-auth-login",
+    "tag": "button",
+    "type": "",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "tab-auth-register",
+    "tag": "button",
+    "type": "",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "tab-auth-forgot",
+    "tag": "button",
+    "type": "",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "form-auth-login",
+    "tag": "form",
+    "type": "",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "login-email",
+    "tag": "input",
+    "type": "email",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "login-password",
+    "tag": "input",
+    "type": "password",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "form-auth-register",
+    "tag": "form",
+    "type": "",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "reg-name",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "reg-email",
+    "tag": "input",
+    "type": "email",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "reg-phone",
+    "tag": "input",
+    "type": "tel",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "reg-password",
+    "tag": "input",
+    "type": "password",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "form-auth-forgot",
+    "tag": "form",
+    "type": "",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "forgot-email",
+    "tag": "input",
+    "type": "email",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "btn-quick-login-priya",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "btn-quick-login-admin",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-auth"
+  },
+  {
+    "id": "modal-add-facility",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "btn-close-facility-modal",
+    "tag": "button",
+    "type": "",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "form-add-facility",
+    "tag": "form",
+    "type": "",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "new-fac-name",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "new-fac-category",
+    "tag": "select",
+    "type": "",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "new-fac-phone",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "new-fac-address",
+    "tag": "input",
+    "type": "",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "new-fac-lat",
+    "tag": "input",
+    "type": "number",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "new-fac-lng",
+    "tag": "input",
+    "type": "number",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "new-fac-247",
+    "tag": "input",
+    "type": "checkbox",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "btn-cancel-facility-modal",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-add-facility"
+  },
+  {
+    "id": "modal-delete-account",
+    "tag": "div",
+    "type": "",
+    "screen": "modal-delete-account"
+  },
+  {
+    "id": "btn-cancel-delete-account",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-delete-account"
+  },
+  {
+    "id": "btn-confirm-delete-account",
+    "tag": "button",
+    "type": "button",
+    "screen": "modal-delete-account"
+  },
+  {
+    "id": "btn-sim-gps",
+    "tag": "button",
+    "type": "",
+    "screen": "global"
+  },
+  {
+    "id": "btn-sim-sos",
+    "tag": "button",
+    "type": "",
+    "screen": "global"
+  }
+]

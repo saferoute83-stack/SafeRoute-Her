@@ -1,16 +1,18 @@
 {
-  "name": "safeher-selenium-tests",
+  "name": "safeher-selenium-e2e",
   "version": "1.0.0",
-  "description": "Selenium WebDriver E2E tests and Excel reporting for SafeHer Route web frontend",
+  "private": true,
   "type": "module",
+  "description": "Selenium end-to-end tests for the SafeHer Route web frontend, with Excel reporting (300+ test cases).",
   "scripts": {
-    "test": "node tests/login-tests.js",
-    "test:headed": "node tests/login-tests.js --headed",
-    "report": "node tests/login-tests.js --report-only"
+    "test": "mocha 'tests/*.js' --timeout 180000",
+    "test:login": "mocha 'tests/login-tests.js' --timeout 180000",
+    "report": "node reports/generate-report.mjs"
   },
   "dependencies": {
-    "chromedriver": "^131.0.0",
+    "chai": "^5.1.2",
     "exceljs": "^4.4.0",
+    "mocha": "^10.8.2",
     "selenium-webdriver": "^4.27.0"
   }
 }
