@@ -57,7 +57,7 @@ jobs:
           disable-animations: true
           script: |
             adb wait-for-device
-            appium --base-path / --log-level error > /tmp/appium.log 2>&1 & sleep 12 && cd "$GITHUB_WORKSPACE/SafeHer/tests" && APK_PATH="$GITHUB_WORKSPACE/SafeHer/mobile/android/app/build/outputs/apk/debug/app-debug.apk" npm run test:appium
+            appium --base-path / --allow-insecure=uiautomator2:chromedriver_autodownload --log-level error > /tmp/appium.log 2>&1 & sleep 12 && cd "$GITHUB_WORKSPACE/SafeHer/tests" && APK_PATH="$GITHUB_WORKSPACE/SafeHer/mobile/android/app/build/outputs/apk/debug/app-debug.apk" npm run test:appium
 
       - name: Upload Appium log on failure
         if: failure()
