@@ -11,10 +11,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '20'
 
@@ -49,7 +49,7 @@ jobs:
           BASE_URL: http://localhost:5000
         # Latency thresholds are informational on shared runners; do not fail
         # the job on a crossed P95. Correctness is gated in the next step.
-        run: k6 run --no-usage-report baseline.js || echo "::warning::k6 thresholds crossed (latency on shared runner) — see report"
+        run: k6 run --no-usage-report baseline.js || echo "k6 p95 latency threshold informational on shared runner (correctness gated below) - see report"
 
       - name: Generate Excel report, summary and charts
         working-directory: SafeHer/load-tests
@@ -72,14 +72,14 @@ jobs:
 
       - name: Upload load-test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: load-test-results
           path: SafeHer/load-tests/results/
 
       - name: Upload server log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: load-server-log
           path: /tmp/server.log
