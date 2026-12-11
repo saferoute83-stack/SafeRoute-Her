@@ -61,9 +61,14 @@ app.use(cors({ origin: corsOrigin }));
 app.use(express.json({ limit: '1mb' }));
 
 // Rate limiting: a general API limiter plus a stricter limiter for auth routes
-// (brute-force / OTP-guessing / email-bombing protection).
-const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false });
-const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 50, standardHeaders: true, legacyHeaders: false, message: { success: false, error: 'Too many attempts. Please try again later.' } });
+// (brute-force / OTP-guessing / email-bombing protection). Limits are enforced
+// in production; in dev/CI they default to effectively off so load tests and
+// local development are not throttled. Override with the env vars below.
+const isProd = process.env.NODE_ENV === 'production';
+const GENERAL_MAX = Number(process.env.RATE_LIMIT_MAX || (isProd ? 300 : 1000000));
+const AUTH_MAX = Number(process.env.AUTH_RATE_LIMIT_MAX || (isProd ? 50 : 1000000));
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: GENERAL_MAX, standardHeaders: true, legacyHeaders: false });
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: AUTH_MAX, standardHeaders: true, legacyHeaders: false, message: { success: false, error: 'Too many attempts. Please try again later.' } });
 app.use('/api', apiLimiter);
 
 // Socket.IO event setup (authenticated room joins)
