@@ -11,6 +11,7 @@ export async function buildAppiumDriver() {
     'appium:appPackage': 'org.safeher.route',
     'appium:appActivity': '.MainActivity',
     'appium:autoGrantPermissions': true,
+    'appium:chromedriverAutodownload': true,
     'appium:newCommandTimeout': 300,
     'appium:autoWebviewTimeout': 20000,
     'appium:ensureWebviewsHavePages': true,
