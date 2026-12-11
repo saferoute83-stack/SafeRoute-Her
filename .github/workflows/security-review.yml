@@ -1,0 +1,121 @@
+name: Security Review
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # 1. Detect backend technology automatically
+      - name: Detect backend stack
+        run: |
+          chmod +x security-tools/scripts/*.sh
+          bash security-tools/scripts/detect-stack.sh . | tee stack.txt
+
+      # 2. Dependency scan (SCA)
+      - name: npm audit (dependency scan)
+        working-directory: SafeHer/server
+        run: |
+          npm install --no-audit --no-fund
+          npm audit --json > "$GITHUB_WORKSPACE/npm-audit.json" || true
+          CRIT=$(node -e "const a=require('$GITHUB_WORKSPACE/npm-audit.json');console.log((a.metadata&&a.metadata.vulnerabilities&&a.metadata.vulnerabilities.critical)||0)")
+          echo "AUDIT_CRITICAL=$CRIT" >> "$GITHUB_ENV"
+          echo "Dependency critical advisories: $CRIT"
+
+      # 3. SAST (best-effort; never blocks the build on its own)
+      - name: SAST (Semgrep)
+        continue-on-error: true
+        run: |
+          python3 -m pip install --quiet semgrep || true
+          semgrep --config auto --severity ERROR --json --output semgrep.json SafeHer/server/src || true
+
+      # 4. Generate reports
+      - name: Generate security reports
+        run: |
+          cd security-tools
+          npm install --no-audit --no-fund
+          npm run report
+
+      # 5. Dynamic checks (only when a running backend is available)
+      - name: Start backend & run non-destructive DAST probes
+        run: |
+          cd SafeHer/server
+          PORT=5000 npm start > "$GITHUB_WORKSPACE/server.log" 2>&1 &
+          for i in $(seq 1 20); do
+            curl -sf http://localhost:5000/api/health >/dev/null && break
+            sleep 1
+          done
+          cd "$GITHUB_WORKSPACE"
+          if curl -sf http://localhost:5000/api/health >/dev/null; then
+            BASE_URL=http://localhost:5000 bash security-tools/scripts/dast-probes.sh | tee dast.txt
+            # Critical live gate: anonymous admin access or admin backdoor present
+            CRIT_LIVE=0
+            grep -q '\[VULNERABLE\].*admin@safeher.org' dast.txt && CRIT_LIVE=1
+            grep -q '\[VULNERABLE\].*GET /api/admin/users returns 200' dast.txt && CRIT_LIVE=1
+            echo "LIVE_CRITICAL=$CRIT_LIVE" >> "$GITHUB_ENV"
+          else
+            echo "No running backend; skipping DAST." | tee dast.txt
+            echo "LIVE_CRITICAL=0" >> "$GITHUB_ENV"
+          fi
+
+      # 6. Upload all reports as artifacts
+      - name: Upload security artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports
+          path: |
+            Vulnerability Test Results/**
+            npm-audit.json
+            semgrep.json
+            dast.txt
+            stack.txt
+          if-no-files-found: warn
+
+      # 7. Publish a GitHub Action Summary
+      - name: Publish summary
+        if: always()
+        run: |
+          {
+            echo "# 🔐 SafeHer Security Review"
+            echo ""
+            echo "## Detected stack"
+            echo '```'
+            cat stack.txt 2>/dev/null || echo "n/a"
+            echo '```'
+            echo "## Findings (static review)"
+            if [ -f "Vulnerability Test Results/executive-summary.md" ]; then
+              sed -n '1,30p' "Vulnerability Test Results/executive-summary.md"
+            fi
+            echo ""
+            echo "## Dynamic probe output"
+            echo '```'
+            cat dast.txt 2>/dev/null || echo "n/a"
+            echo '```'
+            echo "- Dependency critical advisories: ${AUDIT_CRITICAL:-0}"
+            echo "- Live critical signal: ${LIVE_CRITICAL:-0}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 8. Fail ONLY on critical vulnerabilities
+      - name: Critical gate
+        run: |
+          echo "Dependency critical: ${AUDIT_CRITICAL:-0} | Live critical: ${LIVE_CRITICAL:-0}"
+          if [ "${AUDIT_CRITICAL:-0}" -gt 0 ] || [ "${LIVE_CRITICAL:-0}" -gt 0 ]; then
+            echo "::error::Critical security issue(s) detected — see the Security Review summary and artifacts."
+            exit 1
+          fi
+          echo "No critical vulnerabilities detected by the automated gate."

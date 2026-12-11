@@ -1,0 +1,15 @@
+{
+  "name": "safeher-security-tools",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Security assessment report generators and helper scripts for the SafeHer Route backend.",
+  "scripts": {
+    "report": "node generate-reports.mjs",
+    "detect": "bash scripts/detect-stack.sh",
+    "dast": "bash scripts/dast-probes.sh"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}
