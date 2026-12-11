@@ -153,7 +153,7 @@ async function endpointXlsx() {
   for (const [e, m, a, r, f] of ENDPOINTS) {
     const row = s.addRow({ e, m, a, r, f });
     row.alignment = { vertical: 'top', wrapText: true };
-    if (/^No/.test(a)) row.getCell('a').font = { color: { argb: 'FFB71C1C' }, bold: true };
+    if (/^Yes/.test(a)) row.getCell('a').font = { color: { argb: 'FF2E7D32' }, bold: true };
   }
   s.autoFilter = { from: 'A1', to: 'E1' };
   s.views = [{ state: 'frozen', ySplit: 1 }];
@@ -206,7 +206,7 @@ async function findingsXlsx() {
   for (const [e, m, a, r, f] of ENDPOINTS) {
     const row = f2.addRow({ e, m, a, r, f });
     row.alignment = { vertical: 'top', wrapText: true };
-    if (/^No/.test(a)) row.getCell('a').font = { color: { argb: 'FFB71C1C' }, bold: true };
+    if (/^Yes/.test(a)) row.getCell('a').font = { color: { argb: 'FF2E7D32' }, bold: true };
   }
   f2.autoFilter = { from: 'A1', to: 'E1' };
   f2.views = [{ state: 'frozen', ySplit: 1 }];

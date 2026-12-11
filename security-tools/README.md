@@ -67,10 +67,12 @@ dispatch. It:
 7. **Fails only on critical vulnerabilities** (critical dependency advisory, or a live
    anonymous-admin/backdoor signal).
 
-> Note: because this backend currently has critical issues (no authentication,
-> admin backdoor), the workflow's critical gate is expected to **fail** until those
-> are remediated. That is the intended behaviour of a security gate — it turns green
-> once the criticals are fixed.
+> Note: the critical issues found in the original assessment (no authentication,
+> admin backdoor) have since been **remediated**, so the workflow's critical gate
+> now passes. See `Vulnerability Test Results/REMEDIATION.md` for the full
+> before/after (score 7/100 at discovery → 96/100 after remediation). The gate
+> will fail again only if a new critical anonymous-admin/backdoor signal or a
+> critical dependency advisory is introduced.
 
 ## Remediation priority
 
