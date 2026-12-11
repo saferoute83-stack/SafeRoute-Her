@@ -1,0 +1,70 @@
+name: SafeHer Automated Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  web-api-tests:
+    name: Security, Selenium & Load
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Chrome (for Selenium)
+        uses: browser-actions/setup-chrome@v1
+        id: setup-chrome
+
+      - name: Install k6 (for load tests)
+        uses: grafana/setup-k6-action@v1
+
+      - name: Install server dependencies
+        working-directory: SafeHer/server
+        run: npm install --no-audit --no-fund
+
+      - name: Install test dependencies
+        working-directory: SafeHer/tests
+        run: npm install --no-audit --no-fund
+
+      - name: Start the SafeHer server (mock mode, no secrets)
+        working-directory: SafeHer/server
+        run: |
+          PORT=5000 node src/index.js > /tmp/server.log 2>&1 &
+          echo "Waiting for server to be ready..."
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:5000/api/health > /dev/null; then
+              echo "Server is up."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Server failed to start:"; cat /tmp/server.log; exit 1
+
+      - name: Run security tests
+        working-directory: SafeHer/tests
+        run: npm run test:security
+
+      - name: Run Selenium web tests
+        working-directory: SafeHer/tests
+        env:
+          CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: npm run test:selenium
+
+      - name: Run k6 load tests
+        working-directory: SafeHer/tests
+        run: k6 run load/load-test.js
+
+      - name: Upload server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-log
+          path: /tmp/server.log

@@ -1,0 +1,8 @@
+{
+  "appId": "org.safeher.route",
+  "appName": "SafeHer Route",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

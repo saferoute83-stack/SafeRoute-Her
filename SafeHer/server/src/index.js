@@ -2,6 +2,7 @@ import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
+import helmet from 'helmet';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -33,9 +34,17 @@ const io = new Server(server, {
   }
 });
 
+// Security headers (configured to not break the CDN-based static UI)
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginEmbedderPolicy: false,
+  crossOriginResourcePolicy: false
+}));
+app.disable('x-powered-by');
+
 // Middleware
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 // Socket.IO event setup
 setupSocketIO(io);
@@ -102,6 +111,19 @@ app.get('/api/location/current', async (req, res) => {
     country: 'India',
     address: 'Sowcarpet, Central Chennai'
   });
+});
+
+// Centralized error handler — never leak stack traces or internal paths to clients.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ success: false, error: 'Payload too large' });
+  }
+  if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
+    return res.status(400).json({ success: false, error: 'Invalid JSON body' });
+  }
+  console.error('[SafeHer Error]', err && err.message);
+  res.status(500).json({ success: false, error: 'Internal server error' });
 });
 
 const PORT = process.env.PORT || 5000;

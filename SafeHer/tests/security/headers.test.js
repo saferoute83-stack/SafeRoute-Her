@@ -1,0 +1,54 @@
+import { expect } from 'chai';
+import { api, http } from '../helpers/http.js';
+import { API_ENDPOINTS } from '../helpers/config.js';
+
+// Security headers that helmet sets on every response.
+const EXPECTED_HEADERS = [
+  { name: 'x-content-type-options', assert: (v) => v === 'nosniff' },
+  { name: 'x-frame-options', assert: (v) => v === 'SAMEORIGIN' },
+  { name: 'strict-transport-security', assert: (v) => /max-age=\d+/.test(v) },
+  { name: 'x-dns-prefetch-control', assert: (v) => v === 'off' },
+  { name: 'x-download-options', assert: (v) => v === 'noopen' },
+  { name: 'x-permitted-cross-domain-policies', assert: (v) => v === 'none' },
+  { name: 'referrer-policy', assert: (v) => v === 'no-referrer' },
+  { name: 'cross-origin-opener-policy', assert: (v) => v === 'same-origin' },
+  { name: 'origin-agent-cluster', assert: (v) => v === '?1' }
+];
+
+describe('Security :: HTTP response headers', () => {
+  // A representative sample of API endpoints get the full header matrix.
+  const sampled = API_ENDPOINTS.slice(0, 3);
+
+  for (const ep of sampled) {
+    for (const h of EXPECTED_HEADERS) {
+      it(`GET ${ep.path} sets a secure "${h.name}" header`, async () => {
+        const res = await api.get(ep.path);
+        const value = res.headers[h.name];
+        expect(value, `missing ${h.name}`).to.not.equal(undefined);
+        expect(h.assert(value), `bad ${h.name}: ${value}`).to.equal(true);
+      });
+    }
+  }
+
+  it('removes the X-Powered-By header (no framework fingerprinting)', async () => {
+    const res = await api.get('/health');
+    expect(res.headers['x-powered-by']).to.equal(undefined);
+  });
+
+  it('applies security headers to the static site root as well', async () => {
+    const res = await http.get('/');
+    expect(res.headers['x-content-type-options']).to.equal('nosniff');
+    expect(res.headers['x-frame-options']).to.equal('SAMEORIGIN');
+  });
+
+  it('serves the API as JSON content type', async () => {
+    const res = await api.get('/health');
+    expect(res.headers['content-type']).to.match(/application\/json/);
+  });
+
+  it('does not leak a Server version header', async () => {
+    const res = await api.get('/health');
+    const server = res.headers['server'] || '';
+    expect(/express/i.test(server)).to.equal(false);
+  });
+});
