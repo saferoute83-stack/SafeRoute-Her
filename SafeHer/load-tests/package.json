@@ -1,0 +1,15 @@
+{
+  "name": "safeher-load-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Grafana k6 baseline load tests for the SafeHer Route backend (100 VUs / 60s) with Excel + chart reporting.",
+  "scripts": {
+    "load": "k6 run --no-usage-report baseline.js",
+    "report": "node generate-report.mjs",
+    "all": "k6 run --no-usage-report baseline.js ; node generate-report.mjs"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}

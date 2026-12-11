@@ -1,0 +1,1368 @@
+{
+  "meta": {
+    "target": "http://localhost:5000",
+    "vus": 100,
+    "duration": "1m0s",
+    "testRunDurationMs": 71001.980804,
+    "generatedAt": "2026-12-11T06:07:44.541Z",
+    "userTokenOk": true,
+    "adminTokenOk": true
+  },
+  "global": {
+    "totalRequests": 11428,
+    "successfulRequests": 11428,
+    "failedRequests": 0,
+    "errorRatePct": 0,
+    "requestsPerSecond": 160.95325610065498,
+    "iterations": 197,
+    "checksPassRatePct": 100,
+    "responseTimeMs": {
+      "avg": 575.4402791819233,
+      "min": 0.303818,
+      "med": 308.18697299999997,
+      "max": 26027.12328,
+      "p90": 1388.7305175000004,
+      "p95": 2142.0005545999998,
+      "p99": 3276.7813666999996
+    },
+    "dataReceivedBytes": 263868570,
+    "dataSentBytes": 2952819
+  },
+  "scenarios": [
+    {
+      "id": "LT-001",
+      "scenario": "Health check under load",
+      "endpoint": "/api/health",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Liveness probe",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 3520.079388370558,
+        "min": 10.552988,
+        "med": 492.769795,
+        "max": 26027.12328,
+        "p90": 16084.541577800013,
+        "p95": 21158.927315399993,
+        "p99": 25165.111895799997
+      }
+    },
+    {
+      "id": "LT-002",
+      "scenario": "IP geolocation lookup",
+      "endpoint": "/api/location/current",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "External IP geo w/ fallback",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 1505.7554431522851,
+        "min": 53.13713,
+        "med": 1109.017246,
+        "max": 5574.341735,
+        "p90": 3452.4980558,
+        "p95": 5067.6484872,
+        "p99": 5543.778335
+      }
+    },
+    {
+      "id": "LT-003",
+      "scenario": "List all facilities",
+      "endpoint": "/api/facilities",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Default facility list",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 537.5474710609136,
+        "min": 33.035927,
+        "med": 384.302282,
+        "max": 4853.427139,
+        "p90": 1148.6890600000004,
+        "p95": 1642.3395832,
+        "p99": 3268.393404959991
+      }
+    },
+    {
+      "id": "LT-004",
+      "scenario": "Filter facilities by category",
+      "endpoint": "/api/facilities?category=Hospital",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Category filter",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 352.7613534416243,
+        "min": 11.435408,
+        "med": 193.765273,
+        "max": 4726.593699,
+        "p90": 729.1695644000001,
+        "p95": 1664.5202755999999,
+        "p99": 2529.6847391599995
+      }
+    },
+    {
+      "id": "LT-005",
+      "scenario": "Search facilities by text",
+      "endpoint": "/api/facilities?search=police",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Text search",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 302.7814593451779,
+        "min": 8.791654,
+        "med": 132.964459,
+        "max": 2569.114146,
+        "p90": 658.5000122000004,
+        "p95": 1360.9723863999961,
+        "p99": 2343.2958657599984
+      }
+    },
+    {
+      "id": "LT-006",
+      "scenario": "Facilities near GPS coordinates",
+      "endpoint": "/api/facilities?lat&lng",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Dynamic GPS generation",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 428.4899160253807,
+        "min": 8.723617,
+        "med": 199.735329,
+        "max": 4726.768594,
+        "p90": 807.4110254000002,
+        "p95": 2157.9036342,
+        "p99": 4726.26442292
+      }
+    },
+    {
+      "id": "LT-007",
+      "scenario": "Nearby facilities endpoint",
+      "endpoint": "/api/facilities/nearby",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Dedicated nearby route",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 444.907855324873,
+        "min": 7.032426,
+        "med": 134.562895,
+        "max": 2775.838591,
+        "p90": 1517.1344418000049,
+        "p95": 2382.637850399997,
+        "p99": 2651.340154159999
+      }
+    },
+    {
+      "id": "LT-008",
+      "scenario": "Nearby facilities with GPS",
+      "endpoint": "/api/facilities/nearby?lat&lng",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "GPS nearby",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 425.18317752284287,
+        "min": 6.037255,
+        "med": 206.364144,
+        "max": 2772.999844,
+        "p90": 1307.397287600004,
+        "p95": 2140.2741781999994,
+        "p99": 2574.8216031999996
+      }
+    },
+    {
+      "id": "LT-009",
+      "scenario": "List route options",
+      "endpoint": "/api/routes",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Static route options",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 447.26696319289334,
+        "min": 5.681841,
+        "med": 135.841208,
+        "max": 2646.045811,
+        "p90": 2040.9365472,
+        "p95": 2136.085149,
+        "p99": 2645.95780156
+      }
+    },
+    {
+      "id": "LT-010",
+      "scenario": "Route options with origin/destination",
+      "endpoint": "/api/routes?origin&destination",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Query params echoed",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 509.01047064466997,
+        "min": 5.639873,
+        "med": 301.934739,
+        "max": 2773.375399,
+        "p90": 2063.3144248,
+        "p95": 2135.8051954,
+        "p99": 2645.62682992
+      }
+    },
+    {
+      "id": "LT-011",
+      "scenario": "Live route calculation (OSRM)",
+      "endpoint": "/api/routes/calculate",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "External routing w/ fallback",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 1343.939001238579,
+        "min": 40.769633,
+        "med": 941.874669,
+        "max": 5050.770185,
+        "p90": 3323.8653536000006,
+        "p95": 3368.2550532,
+        "p99": 5037.53203892
+      }
+    },
+    {
+      "id": "LT-012",
+      "scenario": "Get route by id",
+      "endpoint": "/api/routes/route-fastest",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Existing route id",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 758.3564995837565,
+        "min": 26.761185,
+        "med": 566.103458,
+        "max": 4853.699824,
+        "p90": 1534.2445616000002,
+        "p95": 3008.8597376,
+        "p99": 4853.55935832
+      }
+    },
+    {
+      "id": "LT-013",
+      "scenario": "Get route by invalid id",
+      "endpoint": "/api/routes/:bad",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        404
+      ],
+      "remark": "Negative: unknown id",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 658.2815858426395,
+        "min": 10.474221,
+        "med": 443.862709,
+        "max": 2527.608958,
+        "p90": 1662.9914468,
+        "p95": 1664.7827618000001,
+        "p99": 2527.4454509999996
+      }
+    },
+    {
+      "id": "LT-014",
+      "scenario": "List community alerts",
+      "endpoint": "/api/alerts",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Public alerts feed",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 674.0447064213201,
+        "min": 9.545318,
+        "med": 347.477681,
+        "max": 2338.327188,
+        "p90": 1615.1945704,
+        "p95": 1623.5764742000001,
+        "p99": 2336.94820972
+      }
+    },
+    {
+      "id": "LT-015",
+      "scenario": "Filter alerts by category",
+      "endpoint": "/api/alerts?category=Harassment",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Category filter",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 405.83428258375665,
+        "min": 8.237571,
+        "med": 195.661953,
+        "max": 2767.84134,
+        "p90": 1322.6180994000008,
+        "p95": 1395.7999268,
+        "p99": 1424.1848243999957
+      }
+    },
+    {
+      "id": "LT-016",
+      "scenario": "Read live session (share link)",
+      "endpoint": "/api/live/:id",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Seeded share session",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 237.50479574619283,
+        "min": 5.542526,
+        "med": 182.301106,
+        "max": 2156.197057,
+        "p90": 472.8800440000001,
+        "p95": 781.1136061999994,
+        "p99": 1383.8728565200001
+      }
+    },
+    {
+      "id": "LT-017",
+      "scenario": "Read nonexistent live session",
+      "endpoint": "/api/live/:bad",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        404
+      ],
+      "remark": "Negative: expired/unknown",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 213.24359393908634,
+        "min": 6.194986,
+        "med": 108.096022,
+        "max": 2571.213036,
+        "p90": 497.71550840000015,
+        "p95": 721.8615539999995,
+        "p99": 1423.2577994799994
+      }
+    },
+    {
+      "id": "LT-018",
+      "scenario": "Email provider status",
+      "endpoint": "/api/auth/email-status",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Config status",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 301.9021470101524,
+        "min": 5.61256,
+        "med": 215.812846,
+        "max": 2156.223763,
+        "p90": 750.6394978000003,
+        "p95": 1198.1680719999986,
+        "p99": 2042.15094216
+      }
+    },
+    {
+      "id": "LT-019",
+      "scenario": "Resend provider status",
+      "endpoint": "/api/auth/resend-status",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Config status alias",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 369.2104570355328,
+        "min": 9.16253,
+        "med": 274.034969,
+        "max": 2572.112106,
+        "p90": 775.3249066000001,
+        "p95": 1688.8428443999949,
+        "p99": 2067.4961149599994
+      }
+    },
+    {
+      "id": "LT-020",
+      "scenario": "Valid user login",
+      "endpoint": "/api/auth/login",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Seeded demo user",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 801.5843512436546,
+        "min": 88.357948,
+        "med": 591.879159,
+        "max": 2630.997647,
+        "p90": 1729.1263012,
+        "p95": 2146.6364461999997,
+        "p99": 2539.9753750399996
+      }
+    },
+    {
+      "id": "LT-021",
+      "scenario": "Login with wrong password",
+      "endpoint": "/api/auth/login",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        401
+      ],
+      "remark": "Negative: bad creds",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 1226.099993329949,
+        "min": 92.779065,
+        "med": 1179.882165,
+        "max": 2806.410319,
+        "p90": 2579.08262,
+        "p95": 2602.269496,
+        "p99": 2795.09867272
+      }
+    },
+    {
+      "id": "LT-022",
+      "scenario": "Login with missing fields",
+      "endpoint": "/api/auth/login",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        400
+      ],
+      "remark": "Negative: validation",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 908.2087021370556,
+        "min": 13.152972,
+        "med": 760.969254,
+        "max": 2693.235733,
+        "p90": 1964.5873784000003,
+        "p95": 2237.5492466,
+        "p99": 2554.8296237599993
+      }
+    },
+    {
+      "id": "LT-023",
+      "scenario": "Valid admin login",
+      "endpoint": "/api/auth/login",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Seeded demo admin",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 1004.6357177918786,
+        "min": 120.410348,
+        "med": 845.790759,
+        "max": 2809.540744,
+        "p90": 2057.0530280000003,
+        "p95": 2349.7730823999996,
+        "p99": 2677.4409703199995
+      }
+    },
+    {
+      "id": "LT-024",
+      "scenario": "Register new account",
+      "endpoint": "/api/auth/register",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Unique email per request",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 1232.6728214467005,
+        "min": 106.60311,
+        "med": 1039.075511,
+        "max": 2668.712434,
+        "p90": 2511.4493974,
+        "p95": 2627.1948944,
+        "p99": 2658.6420198799997
+      }
+    },
+    {
+      "id": "LT-025",
+      "scenario": "Register with missing name",
+      "endpoint": "/api/auth/register",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        400
+      ],
+      "remark": "Negative: validation",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 735.3698209593911,
+        "min": 20.776035,
+        "med": 512.922864,
+        "max": 2574.777546,
+        "p90": 1688.4956074000004,
+        "p95": 2042.5849189999997,
+        "p99": 2411.5314373599995
+      }
+    },
+    {
+      "id": "LT-026",
+      "scenario": "Request email login token",
+      "endpoint": "/api/auth/send-token",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "OTP generation",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 370.01219535025376,
+        "min": 21.326553,
+        "med": 261.200843,
+        "max": 1384.377363,
+        "p90": 702.5326382000001,
+        "p95": 770.8149536000001,
+        "p99": 1384.23242216
+      }
+    },
+    {
+      "id": "LT-027",
+      "scenario": "Request token with bad email",
+      "endpoint": "/api/auth/send-token",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        400
+      ],
+      "remark": "Negative: validation",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 297.3882846700508,
+        "min": 11.560508,
+        "med": 223.37588,
+        "max": 2675.557871,
+        "p90": 506.20631640000005,
+        "p95": 523.2511993999999,
+        "p99": 922.1958665999861
+      }
+    },
+    {
+      "id": "LT-028",
+      "scenario": "Verify an incorrect token",
+      "endpoint": "/api/auth/verify-token",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        400
+      ],
+      "remark": "Negative: wrong OTP",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 204.85271921827416,
+        "min": 11.848982,
+        "med": 128.609269,
+        "max": 1984.679712,
+        "p90": 433.3830502,
+        "p95": 493.2259935999997,
+        "p99": 1459.4823203999958
+      }
+    },
+    {
+      "id": "LT-029",
+      "scenario": "Forgot password (valid email)",
+      "endpoint": "/api/auth/forgot-password",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        200
+      ],
+      "remark": "Generic success",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 247.08595390355333,
+        "min": 8.471589,
+        "med": 136.263138,
+        "max": 2537.285935,
+        "p90": 471.0790442000003,
+        "p95": 548.9897289999991,
+        "p99": 2068.2937235599993
+      }
+    },
+    {
+      "id": "LT-030",
+      "scenario": "Forgot password (missing email)",
+      "endpoint": "/api/auth/forgot-password",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        400
+      ],
+      "remark": "Negative: validation",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 400.73765879695424,
+        "min": 15.604302,
+        "med": 125.128452,
+        "max": 2675.604778,
+        "p90": 1592.837946800004,
+        "p95": 2174.5230732,
+        "p99": 2186.2322826799987
+      }
+    },
+    {
+      "id": "LT-031",
+      "scenario": "Get own profile",
+      "endpoint": "/api/profile",
+      "method": "GET",
+      "auth": "user",
+      "expect": [
+        200
+      ],
+      "remark": "Authenticated read",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 652.1941844873096,
+        "min": 13.238359,
+        "med": 359.152421,
+        "max": 2407.944817,
+        "p90": 2043.429099,
+        "p95": 2157.3968038,
+        "p99": 2317.963220839999
+      }
+    },
+    {
+      "id": "LT-032",
+      "scenario": "Update profile (benign field)",
+      "endpoint": "/api/profile",
+      "method": "PUT",
+      "auth": "user",
+      "expect": [
+        200
+      ],
+      "remark": "Non-destructive update",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 616.9284640000004,
+        "min": 15.894898,
+        "med": 357.222252,
+        "max": 2772.890035,
+        "p90": 2312.064049,
+        "p95": 2313.7940602,
+        "p99": 2576.36212356
+      }
+    },
+    {
+      "id": "LT-033",
+      "scenario": "List trusted contacts",
+      "endpoint": "/api/contacts",
+      "method": "GET",
+      "auth": "user",
+      "expect": [
+        200
+      ],
+      "remark": "Authenticated read",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 566.6862704162437,
+        "min": 9.742006,
+        "med": 438.726797,
+        "max": 2522.970092,
+        "p90": 1407.1623520000003,
+        "p95": 2165.0911877999997,
+        "p99": 2189.2995666799984
+      }
+    },
+    {
+      "id": "LT-034",
+      "scenario": "Add a trusted contact",
+      "endpoint": "/api/contacts",
+      "method": "POST",
+      "auth": "user",
+      "expect": [
+        201
+      ],
+      "remark": "Creates test contact",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 894.9994680050758,
+        "min": 9.181323,
+        "med": 712.732064,
+        "max": 2527.935692,
+        "p90": 2401.856202600001,
+        "p95": 2524.5899538,
+        "p99": 2527.45363556
+      }
+    },
+    {
+      "id": "LT-035",
+      "scenario": "Delete nonexistent contact",
+      "endpoint": "/api/contacts/:id",
+      "method": "DELETE",
+      "auth": "user",
+      "expect": [
+        200
+      ],
+      "remark": "Non-destructive (no match)",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 734.8056809187821,
+        "min": 12.412571,
+        "med": 443.189556,
+        "max": 2654.944377,
+        "p90": 2341.2279072,
+        "p95": 2342.5808186,
+        "p99": 2654.77246972
+      }
+    },
+    {
+      "id": "LT-036",
+      "scenario": "Report a community alert",
+      "endpoint": "/api/alerts",
+      "method": "POST",
+      "auth": "user",
+      "expect": [
+        201
+      ],
+      "remark": "Creates test alert",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 475.7671806548223,
+        "min": 9.010038,
+        "med": 369.755403,
+        "max": 1513.969614,
+        "p90": 762.812602,
+        "p95": 1085.7175748,
+        "p99": 1345.2447661199992
+      }
+    },
+    {
+      "id": "LT-037",
+      "scenario": "Start a live sharing session",
+      "endpoint": "/api/live",
+      "method": "POST",
+      "auth": "user",
+      "expect": [
+        201
+      ],
+      "remark": "Creates test session",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 511.57273103553274,
+        "min": 6.833836,
+        "med": 413.907246,
+        "max": 2159.584748,
+        "p90": 1085.9018706,
+        "p95": 1338.0352,
+        "p99": 1443.4716178799995
+      }
+    },
+    {
+      "id": "LT-038",
+      "scenario": "Update live session location",
+      "endpoint": "/api/live/:id",
+      "method": "PUT",
+      "auth": "user",
+      "expect": [
+        200
+      ],
+      "remark": "Updates seeded session",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 433.6656798071066,
+        "min": 6.314665,
+        "med": 212.958889,
+        "max": 2575.835616,
+        "p90": 1338.7485624,
+        "p95": 1339.7115438,
+        "p99": 1539.5037688799948
+      }
+    },
+    {
+      "id": "LT-039",
+      "scenario": "Stop nonexistent live session",
+      "endpoint": "/api/live/:id",
+      "method": "DELETE",
+      "auth": "user",
+      "expect": [
+        200
+      ],
+      "remark": "Non-destructive (no match)",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 352.2020540862944,
+        "min": 3.482514,
+        "med": 287.267668,
+        "max": 2576.157192,
+        "p90": 774.058004,
+        "p95": 782.7424558,
+        "p99": 1443.4616803599993
+      }
+    },
+    {
+      "id": "LT-040",
+      "scenario": "Trigger emergency SOS",
+      "endpoint": "/api/sos",
+      "method": "POST",
+      "auth": "user",
+      "expect": [
+        201
+      ],
+      "remark": "Test SOS event",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 338.44121019796955,
+        "min": 2.088928,
+        "med": 292.032923,
+        "max": 2159.544125,
+        "p90": 516.3120200000001,
+        "p95": 594.1273477999995,
+        "p99": 1538.2442708799952
+      }
+    },
+    {
+      "id": "LT-041",
+      "scenario": "Cancel SOS",
+      "endpoint": "/api/sos/cancel",
+      "method": "POST",
+      "auth": "user",
+      "expect": [
+        200
+      ],
+      "remark": "Cancel broadcast",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 337.40923566497474,
+        "min": 4.528489,
+        "med": 286.568998,
+        "max": 2654.895633,
+        "p90": 529.1144696,
+        "p95": 921.0027621999966,
+        "p99": 2154.195688239997
+      }
+    },
+    {
+      "id": "LT-042",
+      "scenario": "Admin KPI metrics",
+      "endpoint": "/api/admin/metrics",
+      "method": "GET",
+      "auth": "admin",
+      "expect": [
+        200
+      ],
+      "remark": "Dashboard metrics",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 316.5607665482233,
+        "min": 2.428444,
+        "med": 283.41906,
+        "max": 2654.267415,
+        "p90": 562.0090926000003,
+        "p95": 761.3812801999999,
+        "p99": 1538.9693387599948
+      }
+    },
+    {
+      "id": "LT-043",
+      "scenario": "Admin list users",
+      "endpoint": "/api/admin/users",
+      "method": "GET",
+      "auth": "admin",
+      "expect": [
+        200
+      ],
+      "remark": "Sanitized user list",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 426.85053820304535,
+        "min": 3.596364,
+        "med": 423.750538,
+        "max": 2576.399231,
+        "p90": 714.0572076,
+        "p95": 1023.7326747999999,
+        "p99": 2136.58095984
+      }
+    },
+    {
+      "id": "LT-044",
+      "scenario": "Admin list facilities",
+      "endpoint": "/api/admin/facilities",
+      "method": "GET",
+      "auth": "admin",
+      "expect": [
+        200
+      ],
+      "remark": "Facility monitoring",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 543.9404199340102,
+        "min": 4.145002,
+        "med": 439.826049,
+        "max": 2655.002708,
+        "p90": 1159.7838914000001,
+        "p95": 1165.4234686,
+        "p99": 2175.0658510799967
+      }
+    },
+    {
+      "id": "LT-045",
+      "scenario": "Admin support zones",
+      "endpoint": "/api/admin/zones",
+      "method": "GET",
+      "auth": "admin",
+      "expect": [
+        200
+      ],
+      "remark": "Support zones",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 460.0099485431473,
+        "min": 3.143527,
+        "med": 416.071662,
+        "max": 2572.019333,
+        "p90": 782.5742222,
+        "p95": 1102.760637399999,
+        "p99": 2137.77723676
+      }
+    },
+    {
+      "id": "LT-046",
+      "scenario": "Admin system health",
+      "endpoint": "/api/admin/health",
+      "method": "GET",
+      "auth": "admin",
+      "expect": [
+        200
+      ],
+      "remark": "Runtime health",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 465.92983631979723,
+        "min": 0.40192,
+        "med": 304.5853,
+        "max": 2653.496285,
+        "p90": 1083.830998,
+        "p95": 1134.1859499999973,
+        "p99": 2175.498257479997
+      }
+    },
+    {
+      "id": "LT-047",
+      "scenario": "Admin activity logs",
+      "endpoint": "/api/admin/logs",
+      "method": "GET",
+      "auth": "admin",
+      "expect": [
+        200
+      ],
+      "remark": "Activity logs",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 538.2699901522841,
+        "min": 3.411939,
+        "med": 424.122458,
+        "max": 2652.798162,
+        "p90": 1311.969384,
+        "p95": 1333.6670514,
+        "p99": 2571.04860968
+      }
+    },
+    {
+      "id": "LT-048",
+      "scenario": "Admin audit logs",
+      "endpoint": "/api/admin/audit",
+      "method": "GET",
+      "auth": "admin",
+      "expect": [
+        200
+      ],
+      "remark": "Audit trail",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 444.4749577411168,
+        "min": 1.951373,
+        "med": 381.609289,
+        "max": 2652.30395,
+        "p90": 840.0269086,
+        "p95": 1310.2618177999998,
+        "p99": 2172.833624159997
+      }
+    },
+    {
+      "id": "LT-049",
+      "scenario": "Admin add facility",
+      "endpoint": "/api/admin/facilities",
+      "method": "POST",
+      "auth": "admin",
+      "expect": [
+        200
+      ],
+      "remark": "Creates test facility",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 381.3940314923861,
+        "min": 0.609921,
+        "med": 280.359936,
+        "max": 2652.736217,
+        "p90": 553.9241048,
+        "p95": 785.9634874,
+        "p99": 2173.8756132799967
+      }
+    },
+    {
+      "id": "LT-050",
+      "scenario": "Admin update nonexistent user status",
+      "endpoint": "/api/admin/users/:id/status",
+      "method": "PUT",
+      "auth": "admin",
+      "expect": [
+        404
+      ],
+      "remark": "Negative: no match (non-destructive)",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 361.40084261928934,
+        "min": 0.667847,
+        "med": 295.647595,
+        "max": 2655.450178,
+        "p90": 485.3241382,
+        "p95": 612.7398873999988,
+        "p99": 2574.918997919999
+      }
+    },
+    {
+      "id": "LT-051",
+      "scenario": "Admin delete nonexistent facility",
+      "endpoint": "/api/admin/facilities/:id",
+      "method": "DELETE",
+      "auth": "admin",
+      "expect": [
+        200
+      ],
+      "remark": "Non-destructive (no match)",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 282.90068508629446,
+        "min": 0.801281,
+        "med": 194.806899,
+        "max": 2655.301768,
+        "p90": 516.352876,
+        "p95": 703.3566387999998,
+        "p99": 2151.8038374799967
+      }
+    },
+    {
+      "id": "LT-052",
+      "scenario": "Profile without a token",
+      "endpoint": "/api/profile",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        401
+      ],
+      "remark": "AuthZ: 401 expected",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 300.9441973045684,
+        "min": 0.393716,
+        "med": 203.649128,
+        "max": 2654.532887,
+        "p90": 539.3617534,
+        "p95": 553.8932185999995,
+        "p99": 2135.1902660399996
+      }
+    },
+    {
+      "id": "LT-053",
+      "scenario": "Contacts without a token",
+      "endpoint": "/api/contacts",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        401
+      ],
+      "remark": "AuthZ: 401 expected",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 366.4775059086298,
+        "min": 0.34678,
+        "med": 283.319404,
+        "max": 2654.90749,
+        "p90": 522.3493548,
+        "p95": 723.4971495999994,
+        "p99": 2175.7059233199966
+      }
+    },
+    {
+      "id": "LT-054",
+      "scenario": "Admin users without a token",
+      "endpoint": "/api/admin/users",
+      "method": "GET",
+      "auth": "none",
+      "expect": [
+        401
+      ],
+      "remark": "AuthZ: 401 expected",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 333.0317524213198,
+        "min": 0.303818,
+        "med": 291.364326,
+        "max": 2654.808749,
+        "p90": 456.29949,
+        "p95": 1094.696207799999,
+        "p99": 2175.563748039997
+      }
+    },
+    {
+      "id": "LT-055",
+      "scenario": "Admin users with a user token",
+      "endpoint": "/api/admin/users",
+      "method": "GET",
+      "auth": "user",
+      "expect": [
+        403
+      ],
+      "remark": "AuthZ: 403 expected",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 262.36067972588825,
+        "min": 0.597522,
+        "med": 202.646651,
+        "max": 2571.655118,
+        "p90": 397.95881420000023,
+        "p95": 703.6159851999998,
+        "p99": 2151.8572428799966
+      }
+    },
+    {
+      "id": "LT-056",
+      "scenario": "SOS without a token",
+      "endpoint": "/api/sos",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        401
+      ],
+      "remark": "AuthZ: 401 expected",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 298.4964327715736,
+        "min": 0.508021,
+        "med": 283.269078,
+        "max": 2654.780038,
+        "p90": 590.6110002,
+        "p95": 786.4526991999999,
+        "p99": 2135.08512812
+      }
+    },
+    {
+      "id": "LT-057",
+      "scenario": "Start live session without a token",
+      "endpoint": "/api/live",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        401
+      ],
+      "remark": "AuthZ: 401 expected",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 413.10431450253844,
+        "min": 0.526831,
+        "med": 346.443876,
+        "max": 2655.618863,
+        "p90": 775.1440510000001,
+        "p95": 1313.5607261999996,
+        "p99": 2174.8165892799966
+      }
+    },
+    {
+      "id": "LT-058",
+      "scenario": "Admin backdoor attempt (no password)",
+      "endpoint": "/api/auth/login",
+      "method": "POST",
+      "auth": "none",
+      "expect": [
+        400,
+        401
+      ],
+      "remark": "Backdoor removed; must fail",
+      "requests": 197,
+      "checkRate": 1,
+      "status": "PASS",
+      "duration": {
+        "avg": 404.95872056345206,
+        "min": 0.315679,
+        "med": 295.873186,
+        "max": 2655.594369,
+        "p90": 785.6928992,
+        "p95": 1201.9678371999983,
+        "p99": 2574.2275279999994
+      }
+    }
+  ]
+}

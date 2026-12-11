@@ -1,0 +1,85 @@
+name: SafeHer Load Tests
+
+# Manual trigger so the 100-VU / 60s baseline never slows the regular pipeline.
+on:
+  workflow_dispatch:
+
+jobs:
+  baseline:
+    name: k6 Baseline (100 VUs / 60s)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: Install server dependencies
+        working-directory: SafeHer/server
+        run: npm install --no-audit --no-fund
+
+      - name: Install load-test dependencies (exceljs)
+        working-directory: SafeHer/load-tests
+        run: npm install --no-audit --no-fund
+
+      - name: Start the SafeHer server (mock mode, no secrets)
+        working-directory: SafeHer/server
+        run: |
+          PORT=5000 node src/index.js > /tmp/server.log 2>&1 &
+          echo "Waiting for server to be ready..."
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:5000/api/health > /dev/null; then
+              echo "Server is up."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Server failed to start:"; cat /tmp/server.log; exit 1
+
+      - name: Run k6 baseline load test
+        working-directory: SafeHer/load-tests
+        env:
+          BASE_URL: http://localhost:5000
+        # Latency thresholds are informational on shared runners; do not fail
+        # the job on a crossed P95. Correctness is gated in the next step.
+        run: k6 run --no-usage-report baseline.js || echo "::warning::k6 thresholds crossed (latency on shared runner) — see report"
+
+      - name: Generate Excel report, summary and charts
+        working-directory: SafeHer/load-tests
+        run: node generate-report.mjs
+
+      - name: Gate on correctness (error rate & scenario coverage)
+        working-directory: SafeHer/load-tests
+        run: |
+          node -e '
+            const s = require("./results/summary.json");
+            const err = s.global.errorRatePct;
+            const ne = s.scenarios.filter(x => x.status === "NOT EXECUTED").length;
+            const fail = s.scenarios.filter(x => x.status === "FAIL").length;
+            console.log(`error%=${err.toFixed(3)} FAIL=${fail} NOT_EXECUTED=${ne} RPS=${s.global.requestsPerSecond.toFixed(1)} p95=${s.global.responseTimeMs.p95?.toFixed(0)}ms`);
+            if (err > 5)   { console.error("Error rate above 5%"); process.exit(1); }
+            if (ne > 0)    { console.error("Some scenarios did not execute"); process.exit(1); }
+            if (fail > 0)  { console.error("Some scenarios failed their expected-status check"); process.exit(1); }
+            console.log("Load-test correctness gate passed.");
+          '
+
+      - name: Upload load-test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-test-results
+          path: SafeHer/load-tests/results/
+
+      - name: Upload server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-server-log
+          path: /tmp/server.log
