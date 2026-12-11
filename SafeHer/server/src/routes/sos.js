@@ -13,7 +13,7 @@ export function createSosRouter(io) {
         lng: lng || 80.2140,
         location_name: location_name || 'Near Central Street, Anna Nagar, Chennai',
         note: note || 'Emergency SOS triggered by user!'
-      });
+      }, req.user && req.user.sub);
 
       // Real-time broadcast to all connected apps/recipients
       if (io) {

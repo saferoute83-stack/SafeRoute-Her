@@ -38,7 +38,10 @@ export function getSmtpTransporter() {
 export async function sendEmail({ to, subject, html, text }) {
   const smtpUser = (process.env.SMTP_USER || '').trim();
   const smtpPass = (process.env.SMTP_PASS || '').trim();
-  const smtpFrom = process.env.SMTP_FROM || `"SafeHer Route" <${smtpUser || 'bashaips91619@gmail.com'}>`;
+  // SAF-021: the sender identity is taken from configuration only. No personal
+  // or hardcoded address is baked into the source; fall back to a neutral,
+  // project-domain no-reply address when nothing is configured.
+  const smtpFrom = process.env.SMTP_FROM || `"SafeHer Route" <${smtpUser || 'no-reply@safeherroute.com'}>`;
 
   // 1. Primary: SMTP Delivery (delivers to ANY email entered by user without restriction)
   if (smtpUser && smtpPass) {

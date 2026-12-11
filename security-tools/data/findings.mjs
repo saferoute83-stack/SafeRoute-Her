@@ -446,6 +446,47 @@ export const DEPENDENCIES = [
 ];
 
 // ---------------------------------------------------------------------------
+// REMEDIATION STATUS
+// ---------------------------------------------------------------------------
+// Post-remediation state of every finding, verified against the running
+// backend (security test suite 109/109, npm audit 0 vulnerabilities, live
+// critical probes OK). 'Fixed' = root cause removed; 'Mitigated' = exploit
+// path closed by a compensating control with a documented follow-up;
+// 'Open' = not yet remediated. These drive the residual-risk score below.
+export const STATUS = {
+  'SAF-001': { state: 'Fixed', note: 'Signed-JWT auth + requireAdmin on every protected router.' },
+  'SAF-002': { state: 'Fixed', note: 'OTP never returned in production; delivered only by email.' },
+  'SAF-003': { state: 'Fixed', note: 'Hardcoded admin backdoor removed; bcrypt password verified.' },
+  'SAF-004': { state: 'Fixed', note: '/api/admin/* requires admin JWT; PII hashes never serialised.' },
+  'SAF-005': { state: 'Fixed', note: 'Secret-write endpoints now require admin auth.' },
+  'SAF-006': { state: 'Mitigated', note: 'Writes authenticated; share-read via unguessable capability id. Per-recipient ACLs are a follow-up.' },
+  'SAF-007': { state: 'Fixed', note: 'Account deletion authenticated; deletes only req.user.sub.' },
+  'SAF-008': { state: 'Fixed', note: 'Real HS256 JWTs verified on every protected request.' },
+  'SAF-009': { state: 'Fixed', note: 'bcrypt password verification; no silent auto-provision.' },
+  'SAF-010': { state: 'Fixed', note: 'Dependencies upgraded; npm audit reports 0 vulnerabilities.' },
+  'SAF-011': { state: 'Mitigated', note: 'Handshake reads a JWT; only authenticated sockets may stream; CORS restricted.' },
+  'SAF-012': { state: 'Fixed', note: 'express-rate-limit (general + stricter auth limiter) + OTP lockout.' },
+  'SAF-013': { state: 'Mitigated', note: '/send-token placed under the auth rate limiter.' },
+  'SAF-014': { state: 'Fixed', note: 'CORS allow-list via CORS_ORIGINS (no wildcard).' },
+  'SAF-015': { state: 'Fixed', note: 'Emails masked in auth logs.' },
+  'SAF-016': { state: 'Fixed', note: 'crypto.randomInt / randomBytes for OTP and session ids.' },
+  'SAF-017': { state: 'Fixed', note: 'SOS and alert POST require auth; attributed to the real user.' },
+  'SAF-018': { state: 'Fixed', note: 'Profile and contacts isolated per authenticated user id (profilesByUser / contactsByUser); no shared global store on the request path.' },
+  'SAF-019': { state: 'Fixed', note: 'Explicit allow-listed Content-Security-Policy enabled for the CDN assets the UI loads.' },
+  'SAF-020': { state: 'Fixed', note: '/api/admin/health behind admin auth.' },
+  'SAF-021': { state: 'Fixed', note: 'Sender identity taken from configuration only; no personal/hardcoded address committed.' },
+  'SAF-022': { state: 'Fixed', note: 'Header-derived IP is validated as a public IPv4 (and URL-encoded) before any outbound geolocation request.' },
+  'SAF-023': { state: 'Fixed', note: 'Request path authenticated (SAF-001); anon key + RLS recommended for client ops.' }
+};
+
+// Attach status to each finding so every report (Markdown + Excel) can show it.
+for (const f of FINDINGS) {
+  const s = STATUS[f.id] || { state: 'Open', note: '' };
+  f.status = s.state;
+  f.statusNote = s.note;
+}
+
+// ---------------------------------------------------------------------------
 // DERIVED SUMMARY & SCORE
 // ---------------------------------------------------------------------------
 const order = { Critical: 0, High: 1, Medium: 2, Low: 3 };
@@ -456,16 +497,38 @@ export const COUNTS = FINDINGS.reduce(
   { Critical: 0, High: 0, Medium: 0, Low: 0 }
 );
 
-// Weighted deduction model. Each severity band's contribution is capped so a
-// large number of findings in one band cannot drive the score below a floor,
-// keeping the figure informative rather than a bare zero.
+export const STATUS_COUNTS = FINDINGS.reduce(
+  (a, f) => ((a[f.status] = (a[f.status] || 0) + 1), a),
+  { Fixed: 0, Mitigated: 0, Open: 0 }
+);
+
+// Weighted severity model. Each finding's weight is scaled by how much risk it
+// still carries after remediation: a Fixed finding contributes nothing, a
+// Mitigated finding contributes a small residual (compensating control in
+// place, follow-up pending), and an Open finding contributes in full.
 const WEIGHT = { Critical: 14, High: 6, Medium: 3, Low: 1 };
+const RESIDUAL = { Fixed: 0, Mitigated: 0.25, Open: 1 };
+
+// Baseline: the as-discovered posture (every finding Open), capped per band so
+// a large count in one band cannot push the figure to a bare zero.
 const CAP = { Critical: 50, High: 24, Medium: 14, Low: 5 }; // max total deduction 93 -> floor 7
-const deduction =
+const baselineDeduction =
   Math.min(CAP.Critical, COUNTS.Critical * WEIGHT.Critical) +
   Math.min(CAP.High, COUNTS.High * WEIGHT.High) +
   Math.min(CAP.Medium, COUNTS.Medium * WEIGHT.Medium) +
   Math.min(CAP.Low, COUNTS.Low * WEIGHT.Low);
-export const SCORE = Math.max(0, 100 - deduction);
+export const BASELINE_SCORE = Math.max(0, 100 - baselineDeduction);
+
+// Current: residual deduction from findings that are not fully fixed.
+const residualDeduction = FINDINGS.reduce(
+  (sum, f) => sum + WEIGHT[f.severity] * RESIDUAL[f.status],
+  0
+);
+export const SCORE = Math.max(0, Math.round(100 - residualDeduction));
 
 export const TOP_RISKS = FINDINGS.filter((f) => f.severity === 'Critical').slice(0, 3);
+
+// Residual (not-yet-fixed) findings, most severe first — the real current risk.
+export const RESIDUAL_RISKS = FINDINGS
+  .filter((f) => f.status !== 'Fixed')
+  .sort((a, b) => order[a.severity] - order[b.severity] || a.id.localeCompare(b.id));

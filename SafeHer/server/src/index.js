@@ -48,9 +48,48 @@ const io = new Server(server, {
   }
 });
 
-// Security headers (configured to not break the CDN-based static UI)
+// Security headers. SAF-019: an explicit Content-Security-Policy is enabled
+// with an allow-list that matches exactly the external origins the static UI
+// loads from (Tailwind/jsDelivr/unpkg scripts, Google Fonts, Unsplash/Maps
+// images), rather than being switched off. COEP/CORP stay relaxed so those
+// cross-origin CDN assets still load; every other helmet default is kept.
 app.use(helmet({
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      defaultSrc: ["'self'"],
+      baseUri: ["'self'"],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'self'"],
+      scriptSrc: [
+        "'self'", "'unsafe-inline'", "'unsafe-eval'",
+        'https://cdn.tailwindcss.com',
+        'https://cdn.jsdelivr.net',
+        'https://unpkg.com',
+        'https://maps.googleapis.com'
+      ],
+      styleSrc: [
+        "'self'", "'unsafe-inline'",
+        'https://fonts.googleapis.com',
+        'https://cdn.jsdelivr.net',
+        'https://unpkg.com'
+      ],
+      fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+      imgSrc: [
+        "'self'", 'data:', 'blob:',
+        'https://images.unsplash.com',
+        'https://maps.googleapis.com',
+        'https://*.googleapis.com',
+        'https://*.gstatic.com'
+      ],
+      connectSrc: [
+        "'self'", 'ws:', 'wss:',
+        'https://ipwho.is',
+        'https://*.googleapis.com'
+      ],
+      upgradeInsecureRequests: null
+    }
+  },
   crossOriginEmbedderPolicy: false,
   crossOriginResourcePolicy: false
 }));
@@ -97,14 +136,38 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// SAF-022: validate that a string is a syntactically valid, public, routable
+// IPv4 address before it is ever placed in an outbound request URL. Rejects
+// private, loopback, link-local, CGNAT, multicast and reserved ranges, and any
+// value that is not four dotted octets in 0-255.
+function isPublicIpv4(ip) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip || '');
+  if (!m) return false;
+  const o = m.slice(1).map(Number);
+  if (o.some((n) => n > 255)) return false;
+  const [a, b] = o;
+  if (a === 0 || a === 10 || a === 127) return false;        // "this host", private, loopback
+  if (a === 169 && b === 254) return false;                   // link-local
+  if (a === 172 && b >= 16 && b <= 31) return false;          // private
+  if (a === 192 && b === 168) return false;                   // private
+  if (a === 100 && b >= 64 && b <= 127) return false;         // carrier-grade NAT
+  if (a >= 224) return false;                                 // multicast / reserved / broadcast
+  return true;
+}
+
 // Live Real-World IP Geolocation endpoint
 app.get('/api/location/current', async (req, res) => {
   try {
     const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '';
     const clientIp = rawIp.split(',')[0].trim();
-    const queryIp = (clientIp && !clientIp.includes('127.0.0.1') && !clientIp.includes('::1') && !clientIp.startsWith('192.168.') && !clientIp.startsWith('10.')) ? clientIp : '';
+    // SAF-022: the client IP comes from an attacker-controllable header and is
+    // interpolated into an outbound URL, so it must be a strictly well-formed
+    // *public* IPv4 address or nothing at all (prevents SSRF / path injection
+    // against the geolocation provider). An empty value lets the provider
+    // detect by source IP, then we fall back to a safe default below.
+    const queryIp = isPublicIpv4(clientIp) ? clientIp : '';
 
-    const ipRes = await fetch(`https://ipwho.is/${queryIp}`);
+    const ipRes = await fetch(`https://ipwho.is/${encodeURIComponent(queryIp)}`);
     if (ipRes.ok) {
       const data = await ipRes.json();
       if (data && data.success && data.latitude && data.longitude) {

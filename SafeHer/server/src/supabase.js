@@ -50,6 +50,13 @@ if (supabaseUrl && supabaseKey && !supabaseUrl.includes('placeholder')) {
 export const memoryStore = {
   profile: { ...initialProfile },
   contacts: [...initialContacts],
+  // SAF-018: per-user isolation. Each authenticated user's profile and
+  // contacts live under their own id so no user can read or mutate another
+  // user's records. Seeded lazily from the demo data on first access to keep
+  // the demo/E2E experience intact. The top-level `profile`/`contacts` above
+  // remain as the legacy/no-identity fallback only.
+  profilesByUser: {},
+  contactsByUser: {},
   alerts: [...initialAlerts],
   facilities: [...initialFacilities],
   supportZones: [...initialSupportZones],
@@ -85,60 +92,90 @@ export function sanitizeUser(user) {
   return safe;
 }
 
+// SAF-018: per-user data accessors. A falsy userId falls back to the shared
+// legacy store (kept only for backward compatibility); an authenticated userId
+// always resolves to that user's own isolated records, seeded once from the
+// demo data.
+function userProfileStore(userId) {
+  if (!userId) return memoryStore.profile;
+  if (!memoryStore.profilesByUser[userId]) {
+    memoryStore.profilesByUser[userId] = { ...initialProfile, user_id: userId };
+  }
+  return memoryStore.profilesByUser[userId];
+}
+
+function userContactsStore(userId) {
+  if (!userId) return memoryStore.contacts;
+  if (!memoryStore.contactsByUser[userId]) {
+    memoryStore.contactsByUser[userId] = initialContacts.map((c) => ({ ...c, user_id: userId }));
+  }
+  return memoryStore.contactsByUser[userId];
+}
+
 // Database Service Layer with unified interface
 export const db = {
   // Profiles
-  async getProfile() {
+  // SAF-018: profile reads/writes are scoped to the authenticated userId.
+  async getProfile(userId) {
     if (supabase) {
       try {
-        const { data, error } = await supabase.from('profiles').select('*').limit(1).single();
+        let q = supabase.from('profiles').select('*');
+        q = userId ? q.eq('user_id', userId) : q.limit(1);
+        const { data, error } = await q.single();
         if (!error && data) return data;
       } catch (e) {
         console.warn('[DB Fallback] getProfile failed on Supabase:', e.message);
       }
     }
-    return memoryStore.profile;
+    return userProfileStore(userId);
   },
 
-  async updateProfile(updates) {
+  async updateProfile(userId, updates) {
+    const current = userProfileStore(userId);
     const avatar = updates.avatar || updates.avatar_url;
-    memoryStore.profile = {
-      ...memoryStore.profile,
+    const next = {
+      ...current,
       ...updates,
       ...(avatar ? { avatar, avatar_url: avatar } : {}),
+      ...(userId ? { user_id: userId } : {}),
       updated_at: new Date().toISOString()
     };
+    if (userId) memoryStore.profilesByUser[userId] = next;
+    else memoryStore.profile = next;
     if (supabase) {
       try {
-        await supabase.from('profiles').upsert(memoryStore.profile);
+        await supabase.from('profiles').upsert(next);
       } catch (e) {
         console.warn('[DB Fallback] updateProfile failed on Supabase:', e.message);
       }
     }
-    return memoryStore.profile;
+    return next;
   },
 
-  // Trusted Contacts
-  async getContacts() {
+  // Trusted Contacts — SAF-018: scoped to the authenticated userId.
+  async getContacts(userId) {
     if (supabase) {
       try {
-        const { data, error } = await supabase.from('trusted_contacts').select('*').order('created_at', { ascending: false });
+        let q = supabase.from('trusted_contacts').select('*');
+        if (userId) q = q.eq('user_id', userId);
+        const { data, error } = await q.order('created_at', { ascending: false });
         if (!error && data && data.length > 0) return data;
       } catch (e) {
         console.warn('[DB Fallback] getContacts failed on Supabase:', e.message);
       }
     }
-    return memoryStore.contacts;
+    return userContactsStore(userId);
   },
 
-  async addContact(contact) {
+  async addContact(userId, contact) {
     const newContact = {
       id: `contact-${Date.now()}`,
       created_at: new Date().toISOString(),
       is_active: true,
+      ...(userId ? { user_id: userId } : {}),
       ...contact
     };
-    memoryStore.contacts.unshift(newContact);
+    userContactsStore(userId).unshift(newContact);
     if (supabase) {
       try {
         await supabase.from('trusted_contacts').insert(newContact);
@@ -149,11 +186,16 @@ export const db = {
     return newContact;
   },
 
-  async deleteContact(id) {
-    memoryStore.contacts = memoryStore.contacts.filter(c => c.id !== id);
+  async deleteContact(userId, id) {
+    const next = userContactsStore(userId).filter(c => c.id !== id);
+    if (userId) memoryStore.contactsByUser[userId] = next;
+    else memoryStore.contacts = next;
     if (supabase) {
       try {
-        await supabase.from('trusted_contacts').delete().eq('id', id);
+        // Only delete a row that belongs to this user (ownership check).
+        let q = supabase.from('trusted_contacts').delete().eq('id', id);
+        if (userId) q = q.eq('user_id', userId);
+        await q;
       } catch (e) {
         console.warn('[DB Fallback] deleteContact failed on Supabase:', e.message);
       }
@@ -260,13 +302,15 @@ export const db = {
   },
 
   // SOS Events
-  async triggerSOS(sosData) {
+  async triggerSOS(sosData, userId) {
+    const prof = userProfileStore(userId);
+    const conts = userContactsStore(userId);
     const event = {
       id: `sos-${Date.now()}`,
-      user_name: memoryStore.profile.full_name,
+      user_name: prof.full_name,
       timestamp: new Date().toISOString(),
       status: 'ACTIVE',
-      notified_contacts_count: memoryStore.contacts.filter(c => c.is_active).length,
+      notified_contacts_count: conts.filter(c => c.is_active).length,
       ...sosData
     };
     memoryStore.sosEvents.unshift(event);
@@ -376,7 +420,11 @@ export const db = {
 
   async deleteAccount(userId) {
     memoryStore.users = memoryStore.users.filter(u => u.id !== userId);
-    memoryStore.contacts = [];
+    // SAF-018: remove only this user's own isolated records, never everyone's.
+    if (userId) {
+      delete memoryStore.contactsByUser[userId];
+      delete memoryStore.profilesByUser[userId];
+    }
     return { success: true };
   },
 
