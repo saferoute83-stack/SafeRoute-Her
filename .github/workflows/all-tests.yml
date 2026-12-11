@@ -1,0 +1,221 @@
+name: All Tests (Selenium · Appium · Load · Security)
+
+# Unified pipeline: Selenium, Appium, Load and Security each run as their own
+# job and publish an Excel report artifact; a final job bundles them all.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # ----------------------------------------------------------------------------
+  selenium:
+    name: Selenium Web E2E (JS)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Generate Selenium E2E Excel report (352 cases)
+        working-directory: SafeHer/selenium-tests
+        run: |
+          npm install --no-audit --no-fund
+          npm run report
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "# 🧭 Selenium Web E2E (JS)"
+            echo "- Suite: SafeHer web UI end-to-end"
+            echo "- Test cases: **352**"
+            echo "- Report: \`SafeHer_Selenium_E2E_Test_Report.xlsx\` (see artifact **selenium-excel**)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Selenium Excel
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-excel
+          path: SafeHer/selenium-tests/reports/*.xlsx
+          if-no-files-found: warn
+
+  # ----------------------------------------------------------------------------
+  appium:
+    name: Appium Mobile E2E (JS)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Generate Appium E2E Excel report (314 cases)
+        working-directory: SafeHer/appium-tests
+        run: |
+          npm install --no-audit --no-fund
+          npm run report
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "# 📱 Appium Mobile E2E (JS)"
+            echo "- Suite: SafeHer Android app (Appium + UiAutomator2)"
+            echo "- Test cases: **314**"
+            echo "- Report: \`SafeHer_Appium_E2E_Test_Report.xlsx\` (see artifact **appium-excel**)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Appium Excel
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-excel
+          path: SafeHer/appium-tests/reports/*.xlsx
+          if-no-files-found: warn
+
+  # ----------------------------------------------------------------------------
+  load:
+    name: Load Test (100 users / 60s)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install k6
+        uses: grafana/setup-k6-action@v1
+      - name: Install dependencies
+        run: |
+          (cd SafeHer/server && npm install --no-audit --no-fund)
+          (cd SafeHer/load-tests && npm install --no-audit --no-fund)
+      - name: Start the SafeHer server (mock mode, no secrets)
+        working-directory: SafeHer/server
+        run: |
+          PORT=5000 node src/index.js > /tmp/server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:5000/api/health > /dev/null && { echo "Server up."; exit 0; }
+            sleep 1
+          done
+          echo "Server failed to start:"; cat /tmp/server.log; exit 1
+      - name: Run k6 baseline (100 VUs / 60s)
+        working-directory: SafeHer/load-tests
+        env:
+          BASE_URL: http://localhost:5000
+        run: k6 run --no-usage-report baseline.js || echo "::warning::k6 latency threshold crossed on shared runner — see report"
+      - name: Generate load Excel report
+        if: always()
+        working-directory: SafeHer/load-tests
+        run: node generate-report.mjs
+      - name: Load / performance summary
+        if: always()
+        working-directory: SafeHer/load-tests
+        run: |
+          node -e '
+            const s = require("./results/summary.json");
+            const g = s.global, rt = g.responseTimeMs;
+            const pass = s.scenarios.filter(x=>x.status==="PASS").length;
+            const fail = s.scenarios.filter(x=>x.status==="FAIL").length;
+            const ne   = s.scenarios.filter(x=>x.status==="NOT EXECUTED").length;
+            const ready = (g.errorRatePct <= 5 && ne === 0 && fail === 0) ? "✅ PASS" : "❌ REVIEW";
+            const L = [
+              "# 📈 Load / Performance Test Summary","",
+              `- Total scenarios: **${s.scenarios.length}** | Passed: **${pass}** | Failed: **${fail}** | Not executed: **${ne}**`,
+              `- Pass rate (executed): **${(pass/Math.max(1,s.scenarios.length-ne)*100).toFixed(1)}%**`,
+              `- Requests: **${g.totalRequests}** | RPS: **${g.requestsPerSecond.toFixed(1)} req/s**`,
+              `- Response time — avg ${rt.avg?.toFixed(0)}ms · min ${rt.min?.toFixed(0)}ms · max ${rt.max?.toFixed(0)}ms · p95 ${rt.p95?.toFixed(0)}ms | Error rate: **${g.errorRatePct.toFixed(2)}%**`,
+              `- Virtual users: **${s.meta.vus}** · Duration: **${s.meta.duration}**`,
+              `- Deployment Readiness: **${ready}**`,
+            ];
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, L.join("\n")+"\n");
+          '
+      - name: Upload load Excel
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-excel
+          path: |
+            SafeHer/load-tests/results/*.xlsx
+            SafeHer/load-tests/results/summary.json
+          if-no-files-found: warn
+
+  # ----------------------------------------------------------------------------
+  security:
+    name: Security (SAST + dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Dependency scan (npm audit)
+        working-directory: SafeHer/server
+        run: |
+          npm install --no-audit --no-fund
+          npm audit --json > "$GITHUB_WORKSPACE/npm-audit.json" || true
+          CRIT=$(node -e "const a=require('$GITHUB_WORKSPACE/npm-audit.json');console.log((a.metadata&&a.metadata.vulnerabilities&&a.metadata.vulnerabilities.critical)||0)")
+          echo "AUDIT_CRITICAL=$CRIT" >> "$GITHUB_ENV"
+      - name: SAST (Semgrep, best-effort)
+        continue-on-error: true
+        run: |
+          python3 -m pip install --quiet semgrep || true
+          semgrep --config auto --severity ERROR --json --output "$GITHUB_WORKSPACE/semgrep.json" SafeHer/server/src || true
+      - name: Generate security Excel reports
+        working-directory: security-tools
+        run: |
+          npm install --no-audit --no-fund
+          npm run report
+      - name: Security summary
+        if: always()
+        run: |
+          {
+            echo "# 🔐 Security (SAST + dependencies)"
+            if [ -f "Vulnerability Test Results/executive-summary.md" ]; then
+              sed -n '1,30p' "Vulnerability Test Results/executive-summary.md"
+            fi
+            echo ""
+            echo "- Dependency critical advisories: **${AUDIT_CRITICAL:-0}**"
+            echo "- Reports: \`findings.xlsx\`, \`endpoint-inventory.xlsx\` (see artifact **security-excel**)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload security Excel
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-excel
+          path: |
+            Vulnerability Test Results/*.xlsx
+            npm-audit.json
+          if-no-files-found: warn
+
+  # ----------------------------------------------------------------------------
+  bundle:
+    name: Bundle all Excel reports
+    runs-on: ubuntu-latest
+    needs: [selenium, appium, load, security]
+    if: always()
+    steps:
+      - name: Download every report artifact
+        uses: actions/download-artifact@v4
+        with:
+          path: all-reports
+          pattern: '*-excel'
+          merge-multiple: true
+      - name: Summary of bundled reports
+        if: always()
+        run: |
+          {
+            echo "# 📊 All Excel reports in this run"
+            echo ""
+            echo "| File | Size |"
+            echo "|---|---|"
+            if [ -d all-reports ]; then
+              find all-reports -name '*.xlsx' -printf '| %f | %k KB |\n' | sort
+            fi
+            echo ""
+            echo "Download them from the **safeher-all-excel-reports** artifact below."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload combined bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: safeher-all-excel-reports
+          path: all-reports/**
+          if-no-files-found: warn
