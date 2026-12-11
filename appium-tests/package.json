@@ -1,0 +1,20 @@
+{
+  "name": "safeher-appium-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Appium end-to-end tests for the SafeHer Route mobile app frontend, with Excel reporting (300+ test cases).",
+  "scripts": {
+    "test": "mocha 'tests/**/*.e2e.mjs' --timeout 180000",
+    "test:native": "mocha 'tests/01-native.e2e.mjs' --timeout 180000",
+    "test:ui": "mocha 'tests/02-ui-elements.e2e.mjs' --timeout 180000",
+    "test:interactions": "mocha 'tests/03-interactions.e2e.mjs' --timeout 180000",
+    "report": "node reports/generate-report.mjs"
+  },
+  "dependencies": {
+    "chai": "^5.1.2",
+    "exceljs": "^4.4.0",
+    "mocha": "^10.8.2",
+    "webdriverio": "^9.4.1"
+  }
+}
