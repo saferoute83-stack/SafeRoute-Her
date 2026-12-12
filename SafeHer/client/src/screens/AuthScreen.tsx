@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
 
+// Email shown in the UI as SafeHer Route's token-delivery sender identity.
+// The display is pinned to this project address so no personal account leaks.
+const SENDER_EMAIL = 'saferoute83@gmail.com';
+
 interface AuthScreenProps {
   onSuccess: (user: any) => void;
   showToast: (msg: string) => void;
@@ -29,9 +33,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
     message?: string;
   }>({
     configured: true,
-    provider: 'email',
-    smtpUser: null,
-    fromEmail: 'SafeHer Route',
+    provider: 'smtp',
+    smtpUser: SENDER_EMAIL,
+    fromEmail: `SafeHer Route <${SENDER_EMAIL}>`,
     supportsAnyEmail: true
   });
   const [customApiKey, setCustomApiKey] = useState('');
@@ -116,7 +120,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
           <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/15 text-emerald-100 border border-white/20">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
             <span>
-              {resendStatus.configured ? 'Secure Email Token Auth Active' : 'Token Authentication'}
+              {resendStatus.configured ? `Live Email Token Auth (${SENDER_EMAIL})` : 'Token Authentication'}
             </span>
           </div>
         </div>
@@ -330,7 +334,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
                         : 'bg-amber-100 text-amber-800'
                     }`}
                   >
-                    {resendStatus.configured ? '🟢 Email Token Delivery Connected' : '⚠️ Email Not Set'}
+                    {resendStatus.configured ? `🟢 Email Connected (${SENDER_EMAIL})` : '⚠️ Email Not Set'}
                   </span>
                 </span>
                 <span className="transition group-open:rotate-180">▾</span>
@@ -342,6 +346,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
                     <span>Universal Email Token Delivery Active</span>
                   </div>
                   <p className="text-[11px] leading-relaxed">
+                    Sender account: <strong className="font-mono">{SENDER_EMAIL}</strong>.
                     Verification tokens can be sent to and authenticated from <strong>any email address</strong> entered by the user.
                   </p>
                 </div>
