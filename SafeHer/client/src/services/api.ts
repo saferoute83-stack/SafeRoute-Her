@@ -282,5 +282,29 @@ export const api = {
       body: JSON.stringify({ apiKey })
     });
     return await res.json();
+  },
+
+  // Password-based sign in
+  async login(email: string, password: string) {
+    const res = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || 'Invalid email or password');
+    return data;
+  },
+
+  // Account creation with a password (enables password sign in)
+  async register(payload: { full_name: string; email: string; phone?: string; password: string }) {
+    const res = await fetch(`${API_BASE}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || 'Registration failed');
+    return data;
   }
 };
