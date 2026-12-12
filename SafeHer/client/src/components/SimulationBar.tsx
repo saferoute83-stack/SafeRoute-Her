@@ -18,6 +18,9 @@ export const SimulationBar: React.FC<SimulationBarProps> = ({
   batteryLevel,
   onTriggerSosModal
 }) => {
+  // Developer/demo tool only — hidden from the real (production) site.
+  if (!import.meta.env.DEV) return null;
+
   const screens: { id: ScreenType; label: string; num: number }[] = [
     { id: 'auth', label: 'Token Auth', num: 0 },
     { id: 'landing', label: 'Landing Page', num: 1 },
@@ -25,13 +28,11 @@ export const SimulationBar: React.FC<SimulationBarProps> = ({
     { id: 'routes', label: 'Route Options', num: 3 },
     { id: 'navigation', label: 'Live Navigation', num: 4 },
     { id: 'share', label: 'Share Link', num: 5 },
-    { id: 'recipient1', label: 'Recipient View 1', num: 6 },
-    { id: 'recipient2', label: 'Recipient View 2', num: 7 },
-    { id: 'alerts', label: 'Community Alerts', num: 8 },
-    { id: 'facilities', label: 'Nearby Facilities', num: 9 },
-    { id: 'sos', label: 'SOS & Contacts', num: 10 },
-    { id: 'profile', label: 'Profile Settings', num: 11 },
-    { id: 'admin', label: 'Admin Portal', num: 12 },
+    { id: 'alerts', label: 'Community Alerts', num: 6 },
+    { id: 'facilities', label: 'Nearby Facilities', num: 7 },
+    { id: 'sos', label: 'SOS & Contacts', num: 8 },
+    { id: 'profile', label: 'Profile Settings', num: 9 },
+    { id: 'admin', label: 'Admin Portal', num: 10 },
   ];
 
   return (

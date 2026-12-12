@@ -24,7 +24,6 @@ import { HomeMap } from './screens/HomeMap';
 import { RouteOptions } from './screens/RouteOptions';
 import { LiveNavigation } from './screens/LiveNavigation';
 import { ShareLiveLocation } from './screens/ShareLiveLocation';
-import { LiveLocationRecipient } from './screens/LiveLocationRecipient';
 import { CommunityAlerts } from './screens/CommunityAlerts';
 import { NearbyFacilities } from './screens/NearbyFacilities';
 import { SOSCenter } from './screens/SOSCenter';
@@ -690,30 +689,13 @@ export const App: React.FC = () => {
               <ShareLiveLocation
                 onNavigate={setCurrentScreen}
                 session={liveSession}
+                contacts={contacts}
+                userPosition={userPosition}
+                currentAddress={currentAddress}
                 onStopSharing={() => {
                   setLiveSession((prev) => prev ? { ...prev, is_active: false } : null);
                   showToast('Live location sharing has stopped.');
                 }}
-              />
-            )}
-
-            {currentScreen === 'recipient1' && (
-              <LiveLocationRecipient
-                session={liveSession}
-                onNavigate={setCurrentScreen}
-                userPosition={userPosition}
-                batteryLevel={batteryLevel}
-                variant={1}
-              />
-            )}
-
-            {currentScreen === 'recipient2' && (
-              <LiveLocationRecipient
-                session={liveSession}
-                onNavigate={setCurrentScreen}
-                userPosition={userPosition}
-                batteryLevel={batteryLevel}
-                variant={2}
               />
             )}
 
