@@ -19,6 +19,7 @@ import { EditProfileModal } from './components/EditProfileModal';
 import { SOSDistressModal } from './components/SOSDistressModal';
 
 import { LandingPage } from './screens/LandingPage';
+import { IntroScreen } from './screens/IntroScreen';
 import { HomeMap } from './screens/HomeMap';
 import { RouteOptions } from './screens/RouteOptions';
 import { LiveNavigation } from './screens/LiveNavigation';
@@ -40,6 +41,11 @@ export const App: React.FC = () => {
   // Navigation State
   const [currentScreen, setCurrentScreen] = useState<ScreenType>(() => {
     return localStorage.getItem('safeher_user_session') ? 'home' : 'auth';
+  });
+
+  // Pre-auth welcome splash — shown once to visitors who are not signed in.
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    return !localStorage.getItem('safeher_user_session');
   });
 
   // Application Data States
@@ -584,7 +590,7 @@ export const App: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col bg-[#fcfdfd] text-slate-800 font-sans antialiased relative selection:bg-brand-500 selection:text-white">
       {/* Toast Notification Banner */}
-      {notificationToast && (
+      {!showIntro && notificationToast && (
         <div className="fixed top-20 right-4 z-50 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-3 rounded-xl shadow-2xl border border-slate-700 animate-in fade-in slide-in-from-top-3 duration-200 flex items-center gap-2 max-w-md">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
           <span>{notificationToast}</span>
@@ -597,21 +603,25 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Top Navbar */}
-      <Navbar
-        currentScreen={currentScreen}
-        onNavigate={setCurrentScreen}
-        profile={profile}
-        isSosActive={isSosDistressActive}
-        onOpenSos={() => setIsSosModalOpen(true)}
-        userPosition={userPosition}
-        currentAddress={currentAddress}
-        onDetectGps={() => detectLiveGps(true)}
-      />
+      {/* Top Navbar (hidden on the pre-auth welcome splash) */}
+      {!showIntro && (
+        <Navbar
+          currentScreen={currentScreen}
+          onNavigate={setCurrentScreen}
+          profile={profile}
+          isSosActive={isSosDistressActive}
+          onOpenSos={() => setIsSosModalOpen(true)}
+          userPosition={userPosition}
+          currentAddress={currentAddress}
+          onDetectGps={() => detectLiveGps(true)}
+        />
+      )}
 
       {/* Main Dynamic Screen View based on currentScreen */}
       <main className="flex-1 flex flex-col">
-        {!isAuthenticated || currentScreen === 'auth' ? (
+        {!isAuthenticated && showIntro ? (
+          <IntroScreen onGetStarted={() => setShowIntro(false)} />
+        ) : !isAuthenticated || currentScreen === 'auth' ? (
           <AuthScreen
             onSuccess={(u) => {
               localStorage.setItem('safeher_user_session', JSON.stringify(u));
@@ -756,15 +766,17 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      {/* Floating Simulation & Screen Switching Bar */}
-      <SimulationBar
-        currentScreen={currentScreen}
-        onSelectScreen={setCurrentScreen}
-        isSimulatingGps={isSimulatingGps}
-        onToggleGpsSimulation={handleToggleGps}
-        batteryLevel={batteryLevel}
-        onTriggerSosModal={() => setIsSosModalOpen(true)}
-      />
+      {/* Floating Simulation & Screen Switching Bar (hidden on the pre-auth welcome splash) */}
+      {!showIntro && (
+        <SimulationBar
+          currentScreen={currentScreen}
+          onSelectScreen={setCurrentScreen}
+          isSimulatingGps={isSimulatingGps}
+          onToggleGpsSimulation={handleToggleGps}
+          batteryLevel={batteryLevel}
+          onTriggerSosModal={() => setIsSosModalOpen(true)}
+        />
+      )}
 
       {/* Modals */}
       <ReportIncidentModal
