@@ -29,9 +29,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
     message?: string;
   }>({
     configured: true,
-    provider: 'smtp',
-    smtpUser: 'bashaips91619@gmail.com',
-    fromEmail: 'SafeHer Route <bashaips91619@gmail.com>',
+    provider: 'email',
+    smtpUser: null,
+    fromEmail: 'SafeHer Route',
     supportsAnyEmail: true
   });
   const [customApiKey, setCustomApiKey] = useState('');
@@ -116,11 +116,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
           <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/15 text-emerald-100 border border-white/20">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
             <span>
-              {resendStatus.configured
-                ? resendStatus.provider === 'smtp'
-                  ? `Live SMTP Token Auth (${resendStatus.smtpUser})`
-                  : 'Live Email Token Auth Active'
-                : 'Token Authentication'}
+              {resendStatus.configured ? 'Secure Email Token Auth Active' : 'Token Authentication'}
             </span>
           </div>
         </div>
@@ -243,31 +239,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
                 )}
               </button>
 
-              {activeTab === 'login' && (
-                <div className="pt-2">
-                  <span className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider text-center mb-2">
-                    Or Quick Select User:
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEmail('priya@email.com')}
-                      className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>👩</span>
-                      <span>Priya (User)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEmail('admin@safeher.org')}
-                      className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>🛡️</span>
-                      <span>Ananya (Admin)</span>
-                    </button>
-                  </div>
-                </div>
-              )}
             </form>
           ) : (
             <div className="space-y-4">
@@ -359,11 +330,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
                         : 'bg-amber-100 text-amber-800'
                     }`}
                   >
-                    {resendStatus.configured
-                      ? resendStatus.provider === 'smtp'
-                        ? `🟢 Gmail SMTP Connected (${resendStatus.smtpUser})`
-                        : '🟢 Live Email Connected'
-                      : '⚠️ Email Not Set'}
+                    {resendStatus.configured ? '🟢 Email Token Delivery Connected' : '⚠️ Email Not Set'}
                   </span>
                 </span>
                 <span className="transition group-open:rotate-180">▾</span>
@@ -375,7 +342,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
                     <span>Universal Email Token Delivery Active</span>
                   </div>
                   <p className="text-[11px] leading-relaxed">
-                    Connected to Gmail SMTP: <strong className="font-mono">{resendStatus.smtpUser || 'bashaips91619@gmail.com'}</strong>.
                     Verification tokens can be sent to and authenticated from <strong>any email address</strong> entered by the user.
                   </p>
                 </div>
