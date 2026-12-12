@@ -1,0 +1,96 @@
+import { Router } from 'express';
+import { db } from '../supabase.js';
+import { authenticate } from '../auth-middleware.js';
+
+// Live-location sharing routes. Mounted at /api/share.
+//
+//   POST   /api/share                 (auth)  create a session, return token + tracking URL
+//   GET    /api/share/:token          (public) recipient reads latest location
+//   POST   /api/share/:token/location (auth, owner) push a GPS fix
+//   POST   /api/share/:token/stop     (auth, owner) stop sharing
+//
+// Writes require a valid JWT AND ownership of the session. Reads are by token
+// only (capability) so a trusted contact can open the link without an account;
+// the global per-minute rate limiter in index.js throttles abusive polling.
+export function createShareRouter(io) {
+  const router = Router();
+
+  // CREATE a sharing session (authenticated owner).
+  router.post('/', authenticate, (req, res) => {
+    try {
+      const { destination, contactIds } = req.body || {};
+      const session = db.createShareSession(req.user.sub, {
+        ownerName: req.user.name || req.user.email || 'A SafeHer user',
+        destination,
+        contactIds
+      });
+      // Build an absolute tracking URL from the request so it works on LAN/phones.
+      const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
+      const host = req.headers['x-forwarded-host'] || req.get('host');
+      const trackingUrl = `${proto}://${host}/t/${session.token}`;
+      res.status(201).json({
+        success: true,
+        token: session.token,
+        trackingUrl,
+        expiresAt: session.expiresAt
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // READ latest location for recipients (token only, no account needed).
+  router.get('/:token', (req, res) => {
+    const view = db.getPublicShareView(req.params.token);
+    if (view.status === 'not_found') {
+      return res.status(404).json({ success: false, status: 'not_found', error: 'This tracking link is invalid or has expired.' });
+    }
+    // Ended/expired links return 410 Gone so the tracker page shows a clear
+    // "sharing ended" message and stops polling.
+    if (view.status === 'ended') {
+      return res.status(410).json({ success: false, status: 'ended', stoppedReason: view.stoppedReason, ownerName: view.ownerName });
+    }
+    res.json({ success: true, ...view });
+  });
+
+  // UPDATE location (authenticated owner only).
+  router.post('/:token/location', authenticate, (req, res) => {
+    const { lat, lng, accuracy, address, battery } = req.body || {};
+    const result = db.updateShareLocation(req.params.token, req.user.sub, { lat, lng, accuracy, address, battery });
+
+    if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Session not found.' });
+    if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You do not own this sharing session.' });
+    if (result.status === 'ended') return res.status(410).json({ success: false, status: 'ended', error: 'This session has ended.' });
+    if (result.status === 'bad_fix') return res.status(400).json({ success: false, error: 'Invalid GPS coordinates.' });
+
+    // Push the new fix to any recipient watching this token's room.
+    if (io) {
+      const payload = {
+        token: req.params.token,
+        current: result.session.current,
+        active: result.session.active,
+        stoppedReason: result.session.stoppedReason
+      };
+      io.to(`track_${req.params.token}`).emit('track_update', payload);
+      if (!result.session.active) {
+        io.to(`track_${req.params.token}`).emit('track_ended', { token: req.params.token, stoppedReason: result.session.stoppedReason });
+      }
+    }
+
+    res.json({ success: true, arrived: result.arrived, active: result.session.active, stoppedReason: result.session.stoppedReason });
+  });
+
+  // STOP sharing (authenticated owner only).
+  router.post('/:token/stop', authenticate, (req, res) => {
+    const result = db.stopShareSession(req.params.token, req.user.sub, 'manual');
+    if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Session not found.' });
+    if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You do not own this sharing session.' });
+
+    if (io) {
+      io.to(`track_${req.params.token}`).emit('track_ended', { token: req.params.token, stoppedReason: 'manual' });
+    }
+    res.json({ success: true, message: 'Sharing stopped.' });
+  });
+
+  return router;
+}

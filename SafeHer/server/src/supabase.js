@@ -31,6 +31,9 @@ let rawUrl = (process.env.SUPABASE_URL || '').trim();
 const supabaseUrl = rawUrl.replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
 const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
 
+// Maximum trusted contacts a single user may save.
+export const MAX_TRUSTED_CONTACTS = 5;
+
 export let supabase = null;
 
 if (supabaseUrl && supabaseKey && !supabaseUrl.includes('placeholder')) {
@@ -67,8 +70,18 @@ export const memoryStore = {
   liveSessions: {
     '7f3a9d24': { ...initialLiveSession }
   },
-  sosEvents: []
+  sosEvents: [],
+  // Secure live-location sharing sessions, keyed by an unguessable token.
+  // Each entry belongs to exactly one owner (userId) and holds the latest GPS
+  // fix plus a short history. History and ended sessions are purged after 24h.
+  shareSessions: {}
 };
+
+// Sharing tuning constants.
+export const SHARE_EXPIRY_HOURS = 2;        // a live link is valid for 2 hours
+export const SHARE_ARRIVAL_KM = 0.12;       // ~120 m counts as "arrived"
+export const SHARE_HISTORY_MAX = 500;       // cap stored points per session
+export const SHARE_PURGE_HOURS = 24;        // delete ended/old sessions after 24h
 
 // ---------------------------------------------------------------------------
 // Demo credentials. Passwords are hashed with bcrypt and never stored in clear.
@@ -168,14 +181,22 @@ export const db = {
   },
 
   async addContact(userId, contact) {
+    // Each user may keep at most MAX_TRUSTED_CONTACTS contacts. Enforced here so
+    // every code path (route, tests) shares the same rule.
+    const existing = userContactsStore(userId);
+    if (existing.length >= MAX_TRUSTED_CONTACTS) {
+      const err = new Error(`You can save a maximum of ${MAX_TRUSTED_CONTACTS} trusted contacts.`);
+      err.code = 'CONTACT_LIMIT';
+      throw err;
+    }
     const newContact = {
-      id: `contact-${Date.now()}`,
+      id: `contact-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
       created_at: new Date().toISOString(),
       is_active: true,
       ...(userId ? { user_id: userId } : {}),
       ...contact
     };
-    userContactsStore(userId).unshift(newContact);
+    existing.unshift(newContact);
     if (supabase) {
       try {
         await supabase.from('trusted_contacts').insert(newContact);
@@ -184,6 +205,39 @@ export const db = {
       }
     }
     return newContact;
+  },
+
+  // Edit an existing contact. Scoped to the owner: a userId may only change a
+  // contact that is in their own store (ownership enforced by lookup).
+  async updateContact(userId, id, updates) {
+    const list = userContactsStore(userId);
+    const idx = list.findIndex((c) => c.id === id);
+    if (idx === -1) {
+      const err = new Error('Contact not found.');
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+    // Only a known, safe subset of fields may be changed.
+    const { name, phone, relationship, is_active } = updates || {};
+    const next = {
+      ...list[idx],
+      ...(name !== undefined ? { name } : {}),
+      ...(phone !== undefined ? { phone } : {}),
+      ...(relationship !== undefined ? { relationship } : {}),
+      ...(is_active !== undefined ? { is_active } : {}),
+      updated_at: new Date().toISOString()
+    };
+    list[idx] = next;
+    if (supabase) {
+      try {
+        let q = supabase.from('trusted_contacts').update(next).eq('id', id);
+        if (userId) q = q.eq('user_id', userId);
+        await q;
+      } catch (e) {
+        console.warn('[DB Fallback] updateContact failed on Supabase:', e.message);
+      }
+    }
+    return next;
   },
 
   async deleteContact(userId, id) {
@@ -299,6 +353,143 @@ export const db = {
       memoryStore.liveSessions[sessionId].updated_at = new Date().toISOString();
     }
     return { success: true };
+  },
+
+  // -------------------------------------------------------------------------
+  // Secure live-location sharing (SOS → Trusted Contacts).
+  //
+  // A session is created by an authenticated owner and is addressed only by its
+  // unguessable token. Only the owner may push location updates or stop it;
+  // anyone holding the token may READ the latest location (capability model),
+  // which is what lets a trusted contact open the tracking link. Tokens expire,
+  // and ended/old sessions (with their history) are purged after 24h.
+  // -------------------------------------------------------------------------
+
+  createShareSession(ownerId, { ownerName, destination, contactIds } = {}) {
+    const token = crypto.randomBytes(24).toString('hex'); // 48 hex chars, unguessable
+    const now = Date.now();
+    const session = {
+      token,
+      ownerId: ownerId || null,
+      ownerName: ownerName || 'A SafeHer user',
+      destination: destination && typeof destination.lat === 'number' && typeof destination.lng === 'number'
+        ? { name: destination.name || 'Destination', lat: destination.lat, lng: destination.lng }
+        : null,
+      contactIds: Array.isArray(contactIds) ? contactIds : [],
+      current: null,                 // latest { lat, lng, accuracy, address, battery, at }
+      history: [],                   // [{ lat, lng, at }]
+      active: true,
+      arrived: false,
+      stoppedReason: null,           // 'manual' | 'arrival' | 'expired'
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: now + SHARE_EXPIRY_HOURS * 3600 * 1000,
+      endedAt: null
+    };
+    memoryStore.shareSessions[token] = session;
+    return session;
+  },
+
+  getShareSession(token) {
+    return memoryStore.shareSessions[token] || null;
+  },
+
+  // Expire a session in-place if its time window has passed. Returns the
+  // (possibly updated) session, or null if it does not exist.
+  _expireIfDue(session) {
+    if (!session) return null;
+    if (session.active && Date.now() > session.expiresAt) {
+      session.active = false;
+      session.stoppedReason = 'expired';
+      session.endedAt = Date.now();
+    }
+    return session;
+  },
+
+  // Owner-only location update. Returns { ok, status, session, arrived }.
+  // status: 'ok' | 'not_found' | 'forbidden' | 'ended'
+  updateShareLocation(token, ownerId, { lat, lng, accuracy, address, battery } = {}) {
+    let session = this._expireIfDue(memoryStore.shareSessions[token]);
+    if (!session) return { ok: false, status: 'not_found' };
+    if (session.ownerId && session.ownerId !== ownerId) return { ok: false, status: 'forbidden' };
+    if (!session.active) return { ok: false, status: 'ended', session };
+
+    const fix = {
+      lat: Number(lat),
+      lng: Number(lng),
+      accuracy: accuracy != null ? Number(accuracy) : null,
+      address: address || '',
+      battery: battery != null ? Number(battery) : null,
+      at: Date.now()
+    };
+    if (!Number.isFinite(fix.lat) || !Number.isFinite(fix.lng)) {
+      return { ok: false, status: 'bad_fix', session };
+    }
+    session.current = fix;
+    session.history.push({ lat: fix.lat, lng: fix.lng, at: fix.at });
+    if (session.history.length > SHARE_HISTORY_MAX) {
+      session.history = session.history.slice(-SHARE_HISTORY_MAX);
+    }
+    session.updatedAt = fix.at;
+
+    // Reliable arrival detection: within SHARE_ARRIVAL_KM of the destination.
+    let arrived = false;
+    if (session.destination) {
+      const d = calculateDistanceKm(fix.lat, fix.lng, session.destination.lat, session.destination.lng);
+      if (d <= SHARE_ARRIVAL_KM) {
+        arrived = true;
+        session.arrived = true;
+        session.active = false;
+        session.stoppedReason = 'arrival';
+        session.endedAt = Date.now();
+      }
+    }
+    return { ok: true, status: 'ok', session, arrived };
+  },
+
+  // Owner-only stop. Returns { ok, status, session }.
+  stopShareSession(token, ownerId, reason = 'manual') {
+    const session = memoryStore.shareSessions[token];
+    if (!session) return { ok: false, status: 'not_found' };
+    if (session.ownerId && session.ownerId !== ownerId) return { ok: false, status: 'forbidden' };
+    session.active = false;
+    session.stoppedReason = session.stoppedReason || reason;
+    session.endedAt = Date.now();
+    session.updatedAt = Date.now();
+    return { ok: true, status: 'ok', session };
+  },
+
+  // Recipient-facing view: only what a trusted contact needs to see. Never
+  // exposes ownerId, contact ids or full history. Returns a status so the
+  // tracker page can show "live" vs "sharing ended".
+  getPublicShareView(token) {
+    const session = this._expireIfDue(memoryStore.shareSessions[token]);
+    if (!session) return { status: 'not_found' };
+    return {
+      status: session.active ? 'active' : 'ended',
+      stoppedReason: session.stoppedReason,
+      ownerName: session.ownerName,
+      destination: session.destination,
+      current: session.current,
+      updatedAt: session.updatedAt,
+      expiresAt: session.expiresAt
+    };
+  },
+
+  // Purge sessions that ended (or last updated) more than SHARE_PURGE_HOURS ago,
+  // deleting their location history. Call periodically. Returns count purged.
+  purgeOldShareSessions(now = Date.now()) {
+    const cutoff = now - SHARE_PURGE_HOURS * 3600 * 1000;
+    let purged = 0;
+    for (const [token, s] of Object.entries(memoryStore.shareSessions)) {
+      this._expireIfDue(s);
+      const reference = s.endedAt || s.updatedAt || s.createdAt;
+      if (!s.active && reference < cutoff) {
+        delete memoryStore.shareSessions[token];
+        purged++;
+      }
+    }
+    return purged;
   },
 
   // SOS Events

@@ -20,9 +20,11 @@ import facilitiesRouter from './routes/facilities.js';
 import routesRouter from './routes/routes.js';
 import { createLiveRouter } from './routes/live.js';
 import { createSosRouter } from './routes/sos.js';
+import { createShareRouter } from './routes/share.js';
 import authRouter from './routes/auth.js';
 import adminRouter from './routes/admin.js';
 import { setupSocketIO } from './socket.js';
+import { db } from './supabase.js';
 
 dotenv.config();
 
@@ -31,8 +33,10 @@ const server = http.createServer(app);
 
 // CORS allow-list. Set CORS_ORIGINS (comma-separated) in production; defaults to
 // local development origins. Avoids the previous wildcard that allowed any site.
+// The Vite dev server runs on :5173, so it is included by default — otherwise a
+// same-origin POST from the dev client is rejected (GETs send no Origin header).
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS ||
-  'http://localhost:5000,http://127.0.0.1:5000')
+  'http://localhost:5000,http://127.0.0.1:5000,http://localhost:5173,http://127.0.0.1:5173')
   .split(',').map(o => o.trim()).filter(Boolean);
 
 function corsOrigin(origin, cb) {
@@ -80,7 +84,9 @@ app.use(helmet({
         'https://images.unsplash.com',
         'https://maps.googleapis.com',
         'https://*.googleapis.com',
-        'https://*.gstatic.com'
+        'https://*.gstatic.com',
+        // OpenStreetMap raster tiles for the standalone live-tracker page.
+        'https://*.tile.openstreetmap.org'
       ],
       connectSrc: [
         "'self'", 'ws:', 'wss:',
@@ -123,6 +129,20 @@ app.use('/api/facilities', facilitiesRouter);            // public read
 app.use('/api/routes', routesRouter);                    // public read
 app.use('/api/live', createLiveRouter(io));              // GET public (share link), writes authenticated (in-router)
 app.use('/api/sos', authenticate, createSosRouter(io));  // authenticated
+app.use('/api/share', createShareRouter(io));            // GET public (token), writes authenticated+owner (in-router)
+
+// Public browser-safe Maps config. Returns ONLY the restricted browser key
+// (safe to expose); server-only keys must never be sent to the client.
+app.get('/api/maps-config', (req, res) => {
+  res.json({ googleMapsKey: (process.env.GOOGLE_MAPS_BROWSER_KEY || '').trim() });
+});
+
+// Standalone live-tracker page for recipients of a share link. Served from its
+// own route (NOT the SafeHer dashboard / main site) so a trusted contact who
+// opens /t/<token> sees only the minimal live map.
+app.get('/t/:token', (req, res) => {
+  res.sendFile(path.resolve(__dirname, '../public/tracker.html'));
+});
 
 // Serve static files from root directory (HTML, CSS, JS)
 app.use(express.static(rootDir));
@@ -213,6 +233,18 @@ app.use((err, req, res, next) => {
   console.error('[SafeHer Error]', err && err.message);
   res.status(500).json({ success: false, error: 'Internal server error' });
 });
+
+// Privacy: delete ended/expired share sessions and their location history
+// after 24h. Runs hourly; unref() so it never keeps the process alive on its own.
+const purgeTimer = setInterval(() => {
+  try {
+    const n = db.purgeOldShareSessions();
+    if (n > 0) console.log(`[SafeHer Privacy] Purged ${n} old location-sharing session(s).`);
+  } catch (e) {
+    console.warn('[SafeHer Privacy] purge failed:', e.message);
+  }
+}, 60 * 60 * 1000);
+if (purgeTimer.unref) purgeTimer.unref();
 
 const PORT = process.env.PORT || 5000;
 

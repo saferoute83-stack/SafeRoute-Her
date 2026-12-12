@@ -725,10 +725,18 @@ export const App: React.FC = () => {
             {currentScreen === 'sos' && (
               <SOSCenter
                 contacts={contacts}
+                facilities={facilities}
+                userPosition={userPosition}
+                currentAddress={currentAddress}
+                destination={{
+                  name: searchedDestination.name,
+                  lat: searchedDestination.coords[0],
+                  lng: searchedDestination.coords[1]
+                }}
                 onOpenSosModal={() => setIsSosModalOpen(true)}
                 onOpenAddContactModal={() => setIsAddContactModalOpen(true)}
                 onRefreshContacts={handleRefreshContacts}
-                onNavigate={setCurrentScreen}
+                showToast={showToast}
               />
             )}
 

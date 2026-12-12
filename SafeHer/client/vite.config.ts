@@ -13,6 +13,11 @@ export default defineConfig({
       '/socket.io': {
         target: 'http://localhost:5000',
         ws: true
+      },
+      // Standalone live-tracker page is served by the backend.
+      '/t': {
+        target: 'http://localhost:5000',
+        changeOrigin: true
       }
     }
   }

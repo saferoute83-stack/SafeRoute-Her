@@ -209,16 +209,9 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
           </div>
 
           {/* Right: Actions */}
+          {/* Privacy: live-location sharing lives ONLY in SOS → Trusted Contacts,
+              so no share button is shown on the navigation screen. */}
           <div className="w-full md:w-auto flex items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={() => onNavigate('share')}
-              className="px-4 py-3 rounded-xl sm:rounded-2xl border border-brand-600 bg-brand-50 text-brand-800 hover:bg-brand-100 font-semibold text-xs sm:text-sm transition flex items-center gap-1.5"
-              title="Share live tracking link"
-            >
-              <span>🔗 Share Live Link</span>
-            </button>
-
             <button
               type="button"
               onClick={handleEndNavigation}

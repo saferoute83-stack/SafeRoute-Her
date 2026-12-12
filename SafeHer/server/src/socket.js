@@ -27,6 +27,18 @@ export function setupSocketIO(io) {
       socket.leave(`session_${sessionId}`);
     });
 
+    // Live-location tracker rooms (SOS → Trusted Contacts). A recipient page
+    // joins by the unguessable share token to receive push updates. Joining is
+    // read-only: recipients never publish, so no auth is required to listen.
+    socket.on('join_track', (token) => {
+      if (typeof token === 'string' && token.length >= 16) {
+        socket.join(`track_${token}`);
+      }
+    });
+    socket.on('leave_track', (token) => {
+      socket.leave(`track_${token}`);
+    });
+
     // Real-time location stream — only an AUTHENTICATED socket may publish,
     // preventing anonymous location spoofing into a session room.
     socket.on('stream_location', ({ sessionId, lat, lng, address, battery }) => {

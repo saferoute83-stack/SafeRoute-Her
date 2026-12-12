@@ -1,256 +1,441 @@
-import React, { useState } from 'react';
-import { TrustedContact, ScreenType } from '../types';
+import React, { useEffect, useRef, useState } from 'react';
+import { TrustedContact, Facility } from '../types';
 import { api } from '../services/api';
+import { EditContactModal } from '../components/EditContactModal';
 
 interface SOSCenterProps {
   contacts: TrustedContact[];
+  facilities: Facility[];
+  userPosition: [number, number];
+  currentAddress: string;
+  destination?: { name: string; lat: number; lng: number } | null;
   onOpenSosModal: () => void;
   onOpenAddContactModal: () => void;
   onRefreshContacts: () => void;
-  onNavigate: (screen: ScreenType) => void;
+  showToast: (msg: string) => void;
 }
+
+const MAX_CONTACTS = 5;
+
+// ---- small helpers -------------------------------------------------------
+
+// Normalise a phone number for WhatsApp's wa.me deep link (digits only; a bare
+// 10-digit Indian mobile gets the +91 country code).
+function waPhone(raw: string): string {
+  let d = (raw || '').replace(/\D/g, '');
+  if (d.length === 10) d = '91' + d;
+  if (d.length === 11 && d.startsWith('0')) d = '91' + d.slice(1);
+  return d;
+}
+
+function buildWhatsAppUrl(phone: string, trackingUrl: string): string {
+  const msg =
+    `Hi, I'm sharing my live location with you through SafeHer Route for safety.\n\n` +
+    `Track me live here:\n${trackingUrl}\n\n` +
+    `The map updates automatically while I'm travelling. Please keep an eye on me until I reach safely. 💚`;
+  return `https://wa.me/${waPhone(phone)}?text=${encodeURIComponent(msg)}`;
+}
+
+// Get a single GPS fix, with friendly errors for the two common failures
+// (permission denied, GPS unavailable). Resolves { lat, lng, accuracy }.
+function getGpsOnce(): Promise<{ lat: number; lng: number; accuracy: number }> {
+  return new Promise((resolve, reject) => {
+    if (!('geolocation' in navigator)) {
+      return reject(new Error('Location is not supported on this device/browser.'));
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy || 20) }),
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          reject(new Error('Location permission denied. Please allow location access and try again.'));
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          reject(new Error('Could not get your location. Please turn on GPS / location services.'));
+        } else {
+          reject(new Error('Timed out getting your location. Please try again.'));
+        }
+      },
+      // Accept a fix up to 30s old so sharing starts instantly when the app
+      // already has the user's location; watchPosition then keeps it fresh.
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
+    );
+  });
+}
+
+function isPolice(f: Facility) { return /police/i.test(f.category || ''); }
+function isHospital(f: Facility) { return /hospital/i.test(f.category || ''); }
 
 export const SOSCenter: React.FC<SOSCenterProps> = ({
   contacts,
+  facilities,
+  userPosition,
+  currentAddress,
+  destination,
   onOpenSosModal,
   onOpenAddContactModal,
   onRefreshContacts,
-  onNavigate
+  showToast
 }) => {
-  const [activeTab, setActiveTab] = useState<'both' | 'sos' | 'contacts'>('both');
+  // Active sharing session (null when not sharing).
+  const [share, setShare] = useState<{ token: string; trackingUrl: string } | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [editing, setEditing] = useState<TrustedContact | null>(null);
+  // Sequential "share with all" queue state.
+  const [queue, setQueue] = useState<{ list: TrustedContact[]; index: number; trackingUrl: string } | null>(null);
 
-  const handleDeleteContact = async (id: string, name: string) => {
-    if (window.confirm(`Are you sure you want to remove ${name} from your trusted contacts?`)) {
-      await api.deleteContact(id);
-      onRefreshContacts();
+  const watchIdRef = useRef<number | null>(null);
+  const lastPostRef = useRef<number>(0);
+
+  // Clean up the geolocation watcher if the screen unmounts.
+  useEffect(() => () => stopWatching(), []);
+
+  function stopWatching() {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
     }
-  };
+    watchIdRef.current = null;
+  }
+
+  // Begin streaming the device's GPS to the active session every ~4s.
+  function startWatching(token: string) {
+    if (!navigator.geolocation) return;
+    stopWatching();
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      async (pos) => {
+        const now = Date.now();
+        if (now - lastPostRef.current < 4000) return; // throttle network writes
+        lastPostRef.current = now;
+        const r = await api.updateShareLocation(token, {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: Math.round(pos.coords.accuracy || 20)
+        });
+        // Session ended server-side (arrival / expiry / stopped) → stop here too.
+        if (r && r.active === false) {
+          stopWatching();
+          setShare(null);
+          setQueue(null);
+          showToast(r.arrived ? '✅ You reached your destination — live sharing stopped automatically.' : 'Live location sharing ended.');
+        }
+      },
+      (err) => {
+        showToast(err.code === err.PERMISSION_DENIED
+          ? 'Location permission was turned off — sharing paused.'
+          : 'Lost GPS signal — trying to reconnect.');
+      },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+    );
+  }
+
+  // Create a session if one isn't active yet, push the first fix, start watching.
+  async function ensureSession(): Promise<{ token: string; trackingUrl: string }> {
+    if (share) return share;
+    const fix = await getGpsOnce();
+    const res = await api.startShare({
+      destination: destination && destination.lat ? destination : null,
+      contactIds: contacts.map((c) => c.id)
+    });
+    const s = { token: res.token, trackingUrl: res.trackingUrl };
+    setShare(s);
+    await api.updateShareLocation(s.token, fix);
+    startWatching(s.token);
+    return s;
+  }
+
+  // Individual share: reserve a popup within the click gesture, then fill it
+  // with the WhatsApp URL once the session + GPS are ready (avoids popup blockers).
+  async function shareWithContact(contact: TrustedContact) {
+    const win = window.open('', '_blank');
+    setStarting(true);
+    try {
+      const s = await ensureSession();
+      const url = buildWhatsAppUrl(contact.phone, s.trackingUrl);
+      if (win) win.location.href = url;
+      else window.location.href = url;
+      showToast(`WhatsApp opened for ${contact.name}. Tap Send to share your live link.`);
+    } catch (e: any) {
+      if (win) win.close();
+      showToast(e.message || 'Could not start sharing.');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  // Share with all: one session, then open WhatsApp for the first contact and
+  // queue the rest so the user sends each one manually (WhatsApp can't preselect
+  // multiple recipients from a link).
+  async function shareWithAll() {
+    if (contacts.length === 0) return;
+    const win = window.open('', '_blank');
+    setStarting(true);
+    try {
+      const s = await ensureSession();
+      const url = buildWhatsAppUrl(contacts[0].phone, s.trackingUrl);
+      if (win) win.location.href = url;
+      else window.location.href = url;
+      setQueue({ list: contacts, index: 1, trackingUrl: s.trackingUrl });
+      showToast(`Sending to ${contacts.length} contacts. Tap Send for ${contacts[0].name}, then continue.`);
+    } catch (e: any) {
+      if (win) win.close();
+      showToast(e.message || 'Could not start sharing.');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  // Open WhatsApp for the next queued contact (direct user gesture → no popup block).
+  function sendToNext() {
+    if (!queue) return;
+    const c = queue.list[queue.index];
+    if (!c) { setQueue(null); return; }
+    window.open(buildWhatsAppUrl(c.phone, queue.trackingUrl), '_blank');
+    const nextIndex = queue.index + 1;
+    if (nextIndex >= queue.list.length) setQueue(null);
+    else setQueue({ ...queue, index: nextIndex });
+  }
+
+  async function handleStopSharing() {
+    if (share) await api.stopShare(share.token);
+    stopWatching();
+    setShare(null);
+    setQueue(null);
+    showToast('You stopped sharing your live location.');
+  }
+
+  async function handleDelete(contact: TrustedContact) {
+    if (window.confirm(`Remove ${contact.name} from your trusted contacts?`)) {
+      await api.deleteContact(contact.id);
+      onRefreshContacts();
+      showToast(`${contact.name} removed.`);
+    }
+  }
+
+  const atLimit = contacts.length >= MAX_CONTACTS;
+
+  // Emergency Support facilities: police + hospitals only, nearest first.
+  const support = facilities
+    .filter((f) => isPolice(f) || isHospital(f))
+    .sort((a, b) => (a.distance_km || 0) - (b.distance_km || 0));
+  const mapsLink = (f: Facility) =>
+    `https://www.google.com/maps/search/?api=1&query=${f.lat},${f.lng}`;
 
   return (
-    <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-28" data-purpose="safety-hub-container">
-      {/* Tab Controls / Screen View Switcher matching Stitch UI Screen 10 */}
-      <div className="flex flex-wrap items-center justify-between pb-6 border-b border-gray-200 mb-8 gap-4">
+    <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-28">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between pb-6 border-b border-emerald-100 mb-8 gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Emergency & Contact Center</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Quick access to distress dispatch and verified circle contacts.</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">SOS &amp; Safety</h1>
+          <p className="text-sm text-slate-500 mt-0.5">Share your live location with trusted contacts, or reach emergency support.</p>
         </div>
-
-        <div className="inline-flex p-1 bg-gray-100 rounded-xl" role="tablist">
-          <button
-            onClick={() => setActiveTab('both')}
-            className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition ${
-              activeTab === 'both' ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            All in One
-          </button>
-          <button
-            onClick={() => setActiveTab('sos')}
-            className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 ${
-              activeTab === 'sos' ? 'bg-white text-red-600 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
-            Emergency SOS
-          </button>
-          <button
-            onClick={() => setActiveTab('contacts')}
-            className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition ${
-              activeTab === 'contacts' ? 'bg-white text-emerald-800 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            Trusted Contacts ({contacts.length})
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onOpenSosModal}
+          className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold shadow-sm transition flex items-center gap-2"
+        >
+          <span className="w-2 h-2 rounded-full bg-white animate-ping"></span>
+          Trigger Emergency SOS
+        </button>
       </div>
 
-      {/* Dual Layout View matching Stitch UI */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* BEGIN: Screen 9 - Emergency SOS Center */}
-        {(activeTab === 'both' || activeTab === 'sos') && (
-          <section
-            className={`${
-              activeTab === 'sos' ? 'lg:col-span-12 max-w-2xl mx-auto' : 'lg:col-span-6'
-            } bg-white border border-gray-200/90 rounded-2xl p-6 sm:p-10 shadow-xs flex flex-col items-center text-center relative overflow-hidden`}
-            data-purpose="emergency-sos-screen"
-          >
-            {/* Screen Badge */}
-            <span className="absolute top-4 left-4 text-xs font-semibold uppercase tracking-wider text-gray-400 bg-gray-50 px-2.5 py-1 rounded-md border border-gray-200">
-              Emergency SOS
-            </span>
-
-            {/* Giant Pulsing SOS Button Container */}
-            <div className="my-6 relative flex items-center justify-center">
-              <div className="w-56 h-56 rounded-full bg-red-100/60 flex items-center justify-center animate-sos-pulse">
-                <div className="w-44 h-44 rounded-full bg-red-200/70 flex items-center justify-center">
-                  <button
-                    aria-label="Activate Emergency SOS"
-                    onClick={onOpenSosModal}
-                    className="w-32 h-32 rounded-full bg-red-600 hover:bg-red-700 active:scale-95 text-white flex flex-col items-center justify-center shadow-lg transition duration-200 cursor-pointer focus:outline-none focus:ring-4 focus:ring-red-400"
-                  >
-                    <svg className="w-7 h-7 mb-1 text-white animate-bounce" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"></path>
-                    </svg>
-                    <span className="text-2xl font-black tracking-wider uppercase">SOS</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Headline & Subtitle */}
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">Get Help Immediately</h2>
-            <p className="text-sm text-gray-500 mb-8 max-w-sm">
-              Press the SOS button or choose one of the direct hotlines below for immediate assistance.
-            </p>
-
-            {/* Two Primary Action Cards matching Screen 9 */}
-            <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
-              {/* Call Police Card */}
-              <a
-                href="tel:112"
-                className="p-4 rounded-xl border border-red-200 bg-red-50/50 hover:bg-red-50 transition flex items-center gap-3.5 group"
-              >
-                <div className="w-11 h-11 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
-                  <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-                    <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z"></path>
-                  </svg>
-                </div>
-                <div>
-                  <div className="text-xs font-semibold text-red-600 uppercase tracking-wide">Police Emergency</div>
-                  <div className="font-bold text-slate-900 text-base">Dial 112 / 100</div>
-                  <div className="text-[11px] text-slate-500">24/7 Police Dispatch</div>
-                </div>
-              </a>
-
-              {/* Call Women Helpline Card */}
-              <a
-                href="tel:1091"
-                className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 transition flex items-center gap-3.5 group"
-              >
-                <div className="w-11 h-11 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
-                  <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
-                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z"></path>
-                  </svg>
-                </div>
-                <div>
-                  <div className="text-xs font-semibold text-emerald-700 uppercase tracking-wide">Women Helpline</div>
-                  <div className="font-bold text-slate-900 text-base">Dial 1091</div>
-                  <div className="text-[11px] text-slate-500">Toll-free emergency help</div>
-                </div>
-              </a>
-            </div>
-
-            {/* Helpline 108 Ambulance */}
-            <div className="mt-4 pt-4 border-t border-slate-100 w-full flex items-center justify-between text-xs text-slate-500">
-              <span>Ambulance: <a href="tel:108" className="font-bold text-slate-800 hover:text-red-600">108</a></span>
-              <span>Childline: <a href="tel:1098" className="font-bold text-slate-800 hover:text-emerald-700">1098</a></span>
-              <span>National Helpline: <a href="tel:181" className="font-bold text-slate-800 hover:text-emerald-700">181</a></span>
-            </div>
-          </section>
-        )}
-
-        {/* BEGIN: Screen 10 - Trusted Contacts */}
-        {(activeTab === 'both' || activeTab === 'contacts') && (
-          <section
-            className={`${
-              activeTab === 'contacts' ? 'lg:col-span-12 max-w-3xl mx-auto' : 'lg:col-span-6'
-            } bg-white border border-gray-200/90 rounded-2xl p-6 sm:p-8 shadow-xs flex flex-col justify-between`}
-            data-purpose="trusted-contacts-screen"
-          >
+      {/* Active sharing banner */}
+      {share && (
+        <div className="mb-6 rounded-2xl border border-emerald-300 bg-emerald-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+          <div className="flex items-center gap-3">
+            <span className="w-3 h-3 rounded-full bg-emerald-500 animate-ping shrink-0"></span>
             <div>
-              <div className="flex items-center justify-between mb-6">
-                <div>
-                  <h2 className="text-xl font-bold text-gray-900">Trusted Contacts</h2>
-                  <p className="text-xs text-gray-500 mt-0.5">Contacts who receive your live distress broadcasts</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenAddContactModal}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition flex items-center gap-1.5"
-                >
-                  <span>+ Add Contact</span>
-                </button>
-              </div>
+              <p className="text-sm font-bold text-emerald-900">Live location sharing is ON</p>
+              <p className="text-xs text-emerald-700 break-all">Tracking link: {share.trackingUrl}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleStopSharing}
+            className="shrink-0 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold transition"
+          >
+            Stop Sharing
+          </button>
+        </div>
+      )}
 
-              {/* Contacts List */}
-              <div className="space-y-3">
-                {contacts.map((contact) => (
-                  <div
-                    key={contact.id}
-                    className="p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-slate-300 transition flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center text-sm shrink-0 border border-emerald-300 overflow-hidden">
-                        {contact.avatar ? (
-                          <img src={contact.avatar} alt={contact.name} className="w-full h-full object-cover" />
-                        ) : (
-                          contact.name.charAt(0)
-                        )}
+      {/* "Share with all" sequential queue */}
+      {queue && queue.index < queue.list.length && (
+        <div className="mb-6 rounded-2xl border border-emerald-200 bg-white p-4 flex items-center justify-between gap-3">
+          <p className="text-sm text-slate-700">
+            Sent to {queue.index} of {queue.list.length}. Next: <b>{queue.list[queue.index].name}</b>
+          </p>
+          <button
+            type="button"
+            onClick={sendToNext}
+            className="px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5a] text-white text-sm font-bold transition"
+          >
+            Open WhatsApp for {queue.list[queue.index].name}
+          </button>
+        </div>
+      )}
+
+      {/* Two boxes side by side */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-start">
+        {/* ============ BOX A: Trusted Contacts ============ */}
+        <section className="bg-white border border-emerald-100 rounded-2xl p-5 sm:p-6 shadow-xs">
+          <div className="flex items-center justify-between mb-1">
+            <h2 className="text-lg font-bold text-emerald-900 flex items-center gap-2">
+              <span className="w-7 h-7 rounded-lg bg-emerald-700 text-white flex items-center justify-center text-sm">A</span>
+              Trusted Contacts
+            </h2>
+            <span className="text-xs font-semibold text-slate-500">{contacts.length}/{MAX_CONTACTS}</span>
+          </div>
+          <p className="text-xs text-slate-500 mb-4">Save up to {MAX_CONTACTS} people. Share your live location with one, or with everyone.</p>
+
+          {/* Add + Share with all */}
+          <div className="flex flex-col sm:flex-row gap-2 mb-5">
+            <button
+              type="button"
+              onClick={onOpenAddContactModal}
+              disabled={atLimit}
+              className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold transition"
+              title={atLimit ? `Limit of ${MAX_CONTACTS} contacts reached` : 'Add a trusted contact'}
+            >
+              + Add Contact
+            </button>
+            <button
+              type="button"
+              onClick={shareWithAll}
+              disabled={contacts.length === 0 || starting}
+              className="flex-1 py-2.5 px-3 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 text-sm font-semibold transition flex items-center justify-center gap-1.5"
+            >
+              📣 Share with All
+            </button>
+          </div>
+
+          {atLimit && (
+            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
+              You've reached the maximum of {MAX_CONTACTS} trusted contacts. Remove one to add another.
+            </p>
+          )}
+
+          {contacts.length === 0 ? (
+            <div className="text-sm text-slate-500 bg-emerald-50/60 border border-emerald-100 rounded-xl p-5 text-center">
+              No trusted contacts yet. Add someone you trust to share your live location in an emergency.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {contacts.map((c) => (
+                <div key={c.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center text-sm shrink-0 border border-emerald-200">
+                        {c.name.charAt(0).toUpperCase()}
                       </div>
-                      <div>
-                        <div className="font-bold text-slate-900 text-sm">{contact.name}</div>
-                        <div className="text-xs text-slate-500 font-mono mt-0.5">{contact.phone}</div>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                            {contact.relationship}
-                          </span>
-                          {contact.is_active && (
-                            <span className="text-[10px] text-slate-400 flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
-                            </span>
-                          )}
-                        </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 text-sm truncate">{c.name}</div>
+                        <div className="text-xs text-slate-500 font-mono truncate">{c.phone}</div>
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-2">
-                      <a
-                        href={`tel:${contact.phone}`}
-                        className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition"
-                        title="Call"
-                      >
-                        <svg className="w-4 h-4 fill-current" viewBox="0 0 20 20">
-                          <path d="M2 3a1 1 0 011-1h2.153a1 1 0 01.986.836l.74 4.435a1 1 0 01-.54 1.06l-1.548.773a11.037 11.037 0 006.105 6.105l.774-1.548a1 1 0 011.059-.54l4.435.74a1 1 0 01.836.986V17a1 1 0 01-1 1h-2C7.82 18 2 12.18 2 5V3z"></path>
-                        </svg>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <a href={`tel:${c.phone}`} title="Call" className="p-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition">
+                        <svg className="w-4 h-4 fill-current" viewBox="0 0 20 20"><path d="M2 3a1 1 0 011-1h2.153a1 1 0 01.986.836l.74 4.435a1 1 0 01-.54 1.06l-1.548.773a11.037 11.037 0 006.105 6.105l.774-1.548a1 1 0 011.059-.54l4.435.74a1 1 0 01.836.986V17a1 1 0 01-1 1h-2C7.82 18 2 12.18 2 5V3z"></path></svg>
                       </a>
-                      <a
-                        href={`sms:${contact.phone}?body=SafeHer Route Alert: I am tracking my live safe route.`}
-                        className="p-2 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition"
-                        title="Send SMS"
-                      >
-                        <svg className="w-4 h-4 fill-none stroke-current" strokeWidth="2" viewBox="0 0 24 24">
-                          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                        </svg>
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteContact(contact.id, contact.name)}
-                        className="p-2 rounded-lg text-slate-400 hover:text-red-600 transition"
-                        title="Delete Contact"
-                      >
-                        <svg className="w-4 h-4 fill-none stroke-current" strokeWidth="2" viewBox="0 0 24 24">
-                          <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
-                        </svg>
+                      <button onClick={() => setEditing(c)} title="Edit" className="p-2 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+                        <svg className="w-4 h-4 fill-none stroke-current" strokeWidth="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                      </button>
+                      <button onClick={() => handleDelete(c)} title="Delete" className="p-2 rounded-lg text-slate-400 hover:text-red-600 transition">
+                        <svg className="w-4 h-4 fill-none stroke-current" strokeWidth="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                       </button>
                     </div>
                   </div>
-                ))}
-              </div>
+                  {/* Individual Share Location */}
+                  <button
+                    type="button"
+                    onClick={() => shareWithContact(c)}
+                    disabled={starting}
+                    className="mt-3 w-full py-2.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5a] disabled:opacity-60 text-white text-xs font-bold transition flex items-center justify-center gap-1.5"
+                  >
+                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M.057 24l1.687-6.163a11.867 11.867 0 01-1.587-5.945C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 018.413 3.488 11.824 11.824 0 013.48 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 01-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884a9.82 9.82 0 001.519 5.263l-.999 3.648 3.47-.903z"/></svg>
+                    Share Location via WhatsApp
+                  </button>
+                </div>
+              ))}
             </div>
+          )}
 
-            {/* Quick Share Live Location Button */}
-            <div className="mt-6 pt-4 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => onNavigate('share')}
-                className="w-full py-3 rounded-xl border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2"
-              >
-                <span>🔗 Share Live Location with Circle</span>
-              </button>
+          <p className="mt-4 text-[11px] text-slate-400 leading-relaxed">
+            WhatsApp opens with your contact selected and the tracking link ready — you tap <b>Send</b> yourself.
+            Nothing is sent automatically.
+          </p>
+        </section>
+
+        {/* ============ BOX B: Emergency Support ============ */}
+        <section className="bg-white border border-emerald-100 rounded-2xl p-5 sm:p-6 shadow-xs">
+          <h2 className="text-lg font-bold text-emerald-900 flex items-center gap-2 mb-1">
+            <span className="w-7 h-7 rounded-lg bg-emerald-700 text-white flex items-center justify-center text-sm">B</span>
+            Emergency Support
+          </h2>
+          <p className="text-xs text-slate-500 mb-4">Nearest police stations &amp; hospitals around {currentAddress || 'your location'}.</p>
+
+          {/* National hotlines */}
+          <div className="grid grid-cols-2 gap-2 mb-5">
+            <a href="tel:112" className="p-3 rounded-xl border border-red-200 bg-red-50/60 hover:bg-red-50 transition text-center">
+              <div className="text-[11px] font-semibold text-red-600 uppercase">Police</div>
+              <div className="font-bold text-slate-900">Dial 112</div>
+            </a>
+            <a href="tel:108" className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 transition text-center">
+              <div className="text-[11px] font-semibold text-emerald-700 uppercase">Ambulance</div>
+              <div className="font-bold text-slate-900">Dial 108</div>
+            </a>
+          </div>
+
+          {support.length === 0 ? (
+            <div className="text-sm text-slate-500 bg-emerald-50/60 border border-emerald-100 rounded-xl p-5 text-center">
+              Looking for nearby facilities… set your location on the map to see police stations and hospitals.
             </div>
-          </section>
-        )}
+          ) : (
+            <div className="space-y-3 max-h-[28rem] overflow-y-auto pr-1">
+              {support.map((f) => (
+                <div key={f.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${isPolice(f) ? 'bg-blue-100 text-blue-700' : 'bg-rose-100 text-rose-700'}`}>
+                          {isPolice(f) ? 'Police' : 'Hospital'}
+                        </span>
+                        {typeof f.distance_km === 'number' && (
+                          <span className="text-[11px] text-slate-500">{f.distance_km} km away</span>
+                        )}
+                      </div>
+                      <div className="font-bold text-slate-900 text-sm mt-1 truncate">{f.name}</div>
+                      <div className="text-xs text-slate-500 truncate">{f.address}</div>
+                      {f.phone && <div className="text-xs text-slate-500 font-mono mt-0.5">{f.phone}</div>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 mt-3">
+                    {f.phone && (
+                      <a
+                        href={`tel:${f.phone}`}
+                        className={`flex-1 py-2 rounded-lg text-white text-xs font-bold text-center transition ${isPolice(f) ? 'bg-blue-600 hover:bg-blue-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+                      >
+                        {isPolice(f) ? '📞 Call Police' : '📞 Call Hospital'}
+                      </a>
+                    )}
+                    <a
+                      href={mapsLink(f)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 py-2 rounded-lg border border-emerald-600 text-emerald-800 hover:bg-emerald-50 text-xs font-bold text-center transition"
+                    >
+                      🗺 Open in Google Maps
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
+
+      <EditContactModal
+        contact={editing}
+        onClose={() => setEditing(null)}
+        onSuccess={() => { onRefreshContacts(); showToast('Contact updated.'); }}
+      />
     </div>
   );
 };

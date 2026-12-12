@@ -10,6 +10,25 @@ import {
 
 const API_BASE = '/api';
 
+// The signed JWT is saved at login (AuthScreen) under this key. Every call to a
+// protected endpoint must send it as `Authorization: Bearer <token>`, otherwise
+// the server replies 401 and the feature (contacts, SOS, sharing) silently fails.
+export const TOKEN_KEY = 'safeher_token';
+
+export function getAuthToken(): string | null {
+  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+}
+
+// Build request headers, attaching the bearer token when we have one. Pass
+// `json: false` for GET/DELETE calls that have no JSON body.
+function authHeaders(json = true): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (json) headers['Content-Type'] = 'application/json';
+  const token = getAuthToken();
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  return headers;
+}
+
 export const api = {
   // Routes
   async getRoutes(origin = 'Current Location', destination = 'Central Street, Anna Nagar, Chennai'): Promise<RouteOption[]> {
@@ -132,10 +151,10 @@ export const api = {
     return [];
   },
 
-  // Contacts
+  // Contacts (all require authentication)
   async getContacts(): Promise<TrustedContact[]> {
     try {
-      const res = await fetch(`${API_BASE}/contacts`);
+      const res = await fetch(`${API_BASE}/contacts`, { headers: authHeaders(false) });
       const data = await res.json();
       if (data.success) return data.contacts;
     } catch (e) {
@@ -144,10 +163,10 @@ export const api = {
     return [];
   },
 
-  async addContact(contact: { name: string; phone: string; relationship: string }): Promise<TrustedContact> {
+  async addContact(contact: { name: string; phone: string; relationship?: string }): Promise<TrustedContact> {
     const res = await fetch(`${API_BASE}/contacts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify(contact)
     });
     const data = await res.json();
@@ -155,14 +174,25 @@ export const api = {
     return data.contact;
   },
 
+  async updateContact(id: string, updates: { name?: string; phone?: string; relationship?: string }): Promise<TrustedContact> {
+    const res = await fetch(`${API_BASE}/contacts/${id}`, {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify(updates)
+    });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error || 'Failed to update contact');
+    return data.contact;
+  },
+
   async deleteContact(id: string): Promise<void> {
-    await fetch(`${API_BASE}/contacts/${id}`, { method: 'DELETE' });
+    await fetch(`${API_BASE}/contacts/${id}`, { method: 'DELETE', headers: authHeaders(false) });
   },
 
   // Profile
   async getProfile(): Promise<UserProfile> {
     try {
-      const res = await fetch(`${API_BASE}/profile`);
+      const res = await fetch(`${API_BASE}/profile`, { headers: authHeaders(false) });
       const data = await res.json();
       if (data.success) return data.profile;
     } catch (e) {
@@ -185,7 +215,7 @@ export const api = {
   async updateProfile(updates: Partial<UserProfile>): Promise<UserProfile> {
     const res = await fetch(`${API_BASE}/profile`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify(updates)
     });
     const data = await res.json();
@@ -208,7 +238,7 @@ export const api = {
   async createLiveSession(sessionData: Partial<LiveSession>): Promise<LiveSession> {
     const res = await fetch(`${API_BASE}/live`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify(sessionData)
     });
     const data = await res.json();
@@ -218,7 +248,7 @@ export const api = {
   async updateLiveSession(sessionId: string, updates: Partial<LiveSession>): Promise<LiveSession> {
     const res = await fetch(`${API_BASE}/live/${sessionId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify(updates)
     });
     const data = await res.json();
@@ -226,14 +256,50 @@ export const api = {
   },
 
   async stopLiveSession(sessionId: string): Promise<void> {
-    await fetch(`${API_BASE}/live/${sessionId}`, { method: 'DELETE' });
+    await fetch(`${API_BASE}/live/${sessionId}`, { method: 'DELETE', headers: authHeaders(false) });
+  },
+
+  // ---- Secure live-location sharing (SOS → Trusted Contacts) ----
+  // Create a sharing session; returns the unguessable token + standalone
+  // tracking URL to put in the WhatsApp message.
+  async startShare(payload: {
+    destination?: { name: string; lat: number; lng: number } | null;
+    contactIds?: string[];
+  }): Promise<{ token: string; trackingUrl: string; expiresAt: number }> {
+    const res = await fetch(`${API_BASE}/share`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload || {})
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not start location sharing');
+    return data;
+  },
+
+  // Owner pushes a GPS fix to an active session. Returns arrival/active state.
+  async updateShareLocation(
+    token: string,
+    fix: { lat: number; lng: number; accuracy?: number; address?: string; battery?: number }
+  ): Promise<{ success: boolean; arrived?: boolean; active?: boolean; status?: string }> {
+    const res = await fetch(`${API_BASE}/share/${token}/location`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(fix)
+    });
+    // 410 (ended) is an expected, non-throwing outcome for the caller to handle.
+    const data = await res.json().catch(() => ({}));
+    return { success: res.ok, ...data };
+  },
+
+  async stopShare(token: string): Promise<void> {
+    await fetch(`${API_BASE}/share/${token}/stop`, { method: 'POST', headers: authHeaders(false) });
   },
 
   // SOS
   async triggerSOS(data: { lat?: number; lng?: number; location_name?: string }): Promise<SOSEvent> {
     const res = await fetch(`${API_BASE}/sos`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(),
       body: JSON.stringify(data)
     });
     const result = await res.json();
@@ -241,7 +307,7 @@ export const api = {
   },
 
   async cancelSOS(): Promise<void> {
-    await fetch(`${API_BASE}/sos/cancel`, { method: 'POST' });
+    await fetch(`${API_BASE}/sos/cancel`, { method: 'POST', headers: authHeaders(false) });
   },
 
   // Token-Based Authentication via Resend
