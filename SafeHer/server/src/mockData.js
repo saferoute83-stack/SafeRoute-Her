@@ -63,60 +63,6 @@ export const initialContacts = [
   }
 ];
 
-export const initialAlerts = [
-  {
-    id: 'alert-1',
-    title: 'Suspicious Activity',
-    category: 'Suspicious Activity',
-    risk_level: 'High Risk',
-    location_name: 'Anna Nagar, Chennai',
-    lat: 13.0850,
-    lng: 80.2100,
-    is_verified: true,
-    reported_by: 'Kavitha R.',
-    time_ago: '2 hours ago',
-    created_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString()
-  },
-  {
-    id: 'alert-2',
-    title: 'Poor Lighting',
-    category: 'Poor Lighting',
-    risk_level: 'Medium Risk',
-    location_name: 'T. Nagar, Chennai',
-    lat: 13.0418,
-    lng: 80.2341,
-    is_verified: true,
-    reported_by: 'Meera S.',
-    time_ago: '5 hours ago',
-    created_at: new Date(Date.now() - 5 * 3600 * 1000).toISOString()
-  },
-  {
-    id: 'alert-3',
-    title: 'Harassment',
-    category: 'Harassment',
-    risk_level: 'High Risk',
-    location_name: 'Guindy, Chennai',
-    lat: 13.0067,
-    lng: 80.2025,
-    is_verified: true,
-    reported_by: 'Deepa V.',
-    time_ago: '1 day ago',
-    created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString()
-  },
-  {
-    id: 'alert-4',
-    title: 'Road Obstruction',
-    category: 'Road Obstruction',
-    risk_level: 'Low Risk',
-    location_name: 'Near Central Station',
-    lat: 13.0827,
-    lng: 80.2707,
-    is_verified: true,
-    reported_by: 'Traffic Warden',
-    time_ago: '1 day ago',
-    created_at: new Date(Date.now() - 26 * 3600 * 1000).toISOString()
-  }
-];
 
 export const initialFacilities = [
   {

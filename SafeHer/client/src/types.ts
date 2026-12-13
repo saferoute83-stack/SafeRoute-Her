@@ -7,7 +7,6 @@ export type ScreenType =
   | 'share'
   | 'recipient1'
   | 'recipient2'
-  | 'alerts'
   | 'facilities'
   | 'sos'
   | 'profile'
@@ -33,21 +32,6 @@ export interface RouteOption {
   cctv_coverage: string;
   crowd_density: string;
   coordinates: [number, number][];
-}
-
-export interface CommunityAlert {
-  id: string;
-  title: string;
-  category: 'Harassment' | 'Suspicious Activity' | 'Poor Lighting' | 'Road Obstruction' | string;
-  risk_level: 'High Risk' | 'Medium Risk' | 'Low Risk';
-  location_name: string;
-  lat: number;
-  lng: number;
-  is_verified: boolean;
-  reported_by?: string;
-  time_ago?: string;
-  details?: string;
-  created_at: string;
 }
 
 export interface Facility {

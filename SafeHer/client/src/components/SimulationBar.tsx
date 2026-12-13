@@ -28,11 +28,10 @@ export const SimulationBar: React.FC<SimulationBarProps> = ({
     { id: 'routes', label: 'Route Options', num: 3 },
     { id: 'navigation', label: 'Live Navigation', num: 4 },
     { id: 'share', label: 'Share Link', num: 5 },
-    { id: 'alerts', label: 'Community Alerts', num: 6 },
-    { id: 'facilities', label: 'Nearby Facilities', num: 7 },
-    { id: 'sos', label: 'SOS & Contacts', num: 8 },
-    { id: 'profile', label: 'Profile Settings', num: 9 },
-    { id: 'admin', label: 'Admin Portal', num: 10 },
+    { id: 'facilities', label: 'Nearby Facilities', num: 6 },
+    { id: 'sos', label: 'SOS & Contacts', num: 7 },
+    { id: 'profile', label: 'Profile Settings', num: 8 },
+    { id: 'admin', label: 'Admin Portal', num: 9 },
   ];
 
   return (

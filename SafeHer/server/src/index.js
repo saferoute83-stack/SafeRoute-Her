@@ -15,7 +15,6 @@ const rootDir = path.resolve(__dirname, '../../');
 
 import profileRouter from './routes/profile.js';
 import contactsRouter from './routes/contacts.js';
-import { createAlertsRouter } from './routes/alerts.js';
 import facilitiesRouter from './routes/facilities.js';
 import routesRouter from './routes/routes.js';
 import { createLiveRouter } from './routes/live.js';
@@ -124,7 +123,6 @@ app.use('/api/auth', authLimiter, authRouter);
 app.use('/api/admin', requireAdmin, adminRouter);        // admin only
 app.use('/api/profile', authenticate, profileRouter);    // authenticated owner
 app.use('/api/contacts', authenticate, contactsRouter);  // authenticated owner
-app.use('/api/alerts', createAlertsRouter(io));          // GET public, POST authenticated (in-router)
 app.use('/api/facilities', facilitiesRouter);            // public read
 app.use('/api/routes', routesRouter);                    // public read
 app.use('/api/live', createLiveRouter(io));              // GET public (share link), writes authenticated (in-router)

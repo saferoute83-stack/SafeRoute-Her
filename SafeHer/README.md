@@ -59,7 +59,7 @@ A comprehensive, real-time women's safety navigation web application built faith
 
 ---
 
-## 📱 Implemented Screens (All 12 Screens)
+## 📱 Implemented Screens (All 11 Screens)
 
 1. **#1 Landing Page** (`landing`) - Hero overview, female traveler illustration, 4 feature cards, sign in/up modal.
 2. **#2 Home Map** (`home`) - Leaflet OSM, GPS permission banner, route search panel, safety markers, safe corridors.
@@ -68,11 +68,10 @@ A comprehensive, real-time women's safety navigation web application built faith
 5. **#5 Share Live Location** (`share`) - Tokenized tracking link, duration selector, WhatsApp sharing, link revocation.
 6. **#6 Recipient View 1** (`recipient1`) - Fullscreen live moving pin of sender, speed, battery, destination, safety corridor.
 7. **#7 Recipient View 2** (`recipient2`) - Detailed recipient sheet with "Call Priya", "Call Police (112)", and breadcrumb path.
-8. **#8 Community Alerts** (`alerts`) - Verified crowdsourced safety hazards feed, category filter pills, "+ Report Incident" modal.
-9. **#9 Nearby Facilities** (`facilities`) - Split directory with Leaflet OSM, category filters (Police, Hospitals, Metro, Railway, Pharmacies, Petrol Stations).
-10. **#10 SOS & Emergency** (`sos`) - Pulsing distress button, 3-second abort countdown, Web Audio alarm, trusted contacts list (max 5).
-11. **#11 Profile & Settings** (`profile`) - User details, emergency notes, privacy & security preferences, account deletion.
-12. **#12 Admin Operations** (`admin`) - 5 KPI cards, user management, facility monitoring, telemetry health, activity & audit logs.
+8. **#8 Nearby Facilities** (`facilities`) - Split directory with Leaflet OSM, category filters (Police, Hospitals, Metro, Railway, Pharmacies, Petrol Stations).
+9. **#9 SOS & Emergency** (`sos`) - Pulsing distress button, 3-second abort countdown, Web Audio alarm, trusted contacts list (max 5).
+10. **#10 Profile & Settings** (`profile`) - User details, emergency notes, privacy & security preferences, account deletion.
+11. **#11 Admin Operations** (`admin`) - 5 KPI cards, user management, facility monitoring, telemetry health, activity & audit logs.
 
 ---
 

@@ -1,6 +1,5 @@
 import {
   RouteOption,
-  CommunityAlert,
   Facility,
   TrustedContact,
   UserProfile,
@@ -110,30 +109,6 @@ export const api = {
         ]
       }
     ];
-  },
-
-  // Alerts
-  async getAlerts(category?: string): Promise<CommunityAlert[]> {
-    try {
-      const url = category && category !== 'All' ? `${API_BASE}/alerts?category=${encodeURIComponent(category)}` : `${API_BASE}/alerts`;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (data.success) return data.alerts;
-    } catch (e) {
-      console.warn('API getAlerts fallback:', e);
-    }
-    return [];
-  },
-
-  async createAlert(alertData: Partial<CommunityAlert>): Promise<CommunityAlert> {
-    const res = await fetch(`${API_BASE}/alerts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(alertData)
-    });
-    const data = await res.json();
-    if (!data.success) throw new Error(data.error || 'Failed to submit report');
-    return data.alert;
   },
 
   // Facilities

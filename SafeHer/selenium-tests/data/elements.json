@@ -804,24 +804,6 @@
     "screen": "screen-recipient1"
   },
   {
-    "id": "screen-alerts",
-    "tag": "section",
-    "type": "",
-    "screen": "screen-alerts"
-  },
-  {
-    "id": "btn-open-report-modal",
-    "tag": "button",
-    "type": "button",
-    "screen": "screen-alerts"
-  },
-  {
-    "id": "alerts-feed-list",
-    "tag": "div",
-    "type": "",
-    "screen": "screen-alerts"
-  },
-  {
     "id": "screen-facilities",
     "tag": "section",
     "type": "",
@@ -1198,54 +1180,6 @@
     "tag": "div",
     "type": "",
     "screen": "screen-admin"
-  },
-  {
-    "id": "modal-report-incident",
-    "tag": "div",
-    "type": "",
-    "screen": "modal-report-incident"
-  },
-  {
-    "id": "btn-close-report-modal",
-    "tag": "button",
-    "type": "",
-    "screen": "modal-report-incident"
-  },
-  {
-    "id": "form-report-incident",
-    "tag": "form",
-    "type": "",
-    "screen": "modal-report-incident"
-  },
-  {
-    "id": "report-category",
-    "tag": "select",
-    "type": "",
-    "screen": "modal-report-incident"
-  },
-  {
-    "id": "report-title",
-    "tag": "input",
-    "type": "",
-    "screen": "modal-report-incident"
-  },
-  {
-    "id": "report-risk",
-    "tag": "select",
-    "type": "",
-    "screen": "modal-report-incident"
-  },
-  {
-    "id": "report-location",
-    "tag": "input",
-    "type": "",
-    "screen": "modal-report-incident"
-  },
-  {
-    "id": "btn-cancel-report-modal",
-    "tag": "button",
-    "type": "button",
-    "screen": "modal-report-incident"
   },
   {
     "id": "modal-add-contact",

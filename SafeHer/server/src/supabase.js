@@ -7,7 +7,6 @@ import { fileURLToPath } from 'url';
 import {
   initialProfile,
   initialContacts,
-  initialAlerts,
   initialFacilities,
   generateFacilitiesForLocation,
   calculateDistanceKm,
@@ -60,7 +59,6 @@ export const memoryStore = {
   // remain as the legacy/no-identity fallback only.
   profilesByUser: {},
   contactsByUser: {},
-  alerts: [...initialAlerts],
   facilities: [...initialFacilities],
   supportZones: [...initialSupportZones],
   users: [...initialUsers],
@@ -255,34 +253,6 @@ export const db = {
       }
     }
     return { success: true };
-  },
-
-  // Community Alerts
-  async getAlerts(category) {
-    let list = memoryStore.alerts;
-    if (category && category !== 'All') {
-      list = list.filter(a => a.category.toLowerCase() === category.toLowerCase());
-    }
-    return list;
-  },
-
-  async createAlert(alertData) {
-    const newAlert = {
-      id: `alert-${Date.now()}`,
-      created_at: new Date().toISOString(),
-      time_ago: 'Just now',
-      is_verified: true,
-      ...alertData
-    };
-    memoryStore.alerts.unshift(newAlert);
-    if (supabase) {
-      try {
-        await supabase.from('community_alerts').insert(newAlert);
-      } catch (e) {
-        console.warn('[DB Fallback] createAlert failed on Supabase:', e.message);
-      }
-    }
-    return newAlert;
   },
 
   // Facilities with dynamic GPS location support

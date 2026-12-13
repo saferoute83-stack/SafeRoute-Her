@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   ScreenType,
   RouteOption,
-  CommunityAlert,
   Facility,
   TrustedContact,
   UserProfile,
@@ -13,7 +12,6 @@ import { socket } from './services/socket';
 
 import { Navbar } from './components/Navbar';
 import { SimulationBar } from './components/SimulationBar';
-import { ReportIncidentModal } from './components/ReportIncidentModal';
 import { AddContactModal } from './components/AddContactModal';
 import { EditProfileModal } from './components/EditProfileModal';
 import { SOSDistressModal } from './components/SOSDistressModal';
@@ -24,7 +22,6 @@ import { HomeMap } from './screens/HomeMap';
 import { RouteOptions } from './screens/RouteOptions';
 import { LiveNavigation } from './screens/LiveNavigation';
 import { ShareLiveLocation } from './screens/ShareLiveLocation';
-import { CommunityAlerts } from './screens/CommunityAlerts';
 import { NearbyFacilities } from './screens/NearbyFacilities';
 import { SOSCenter } from './screens/SOSCenter';
 import { ProfileSettings } from './screens/ProfileSettings';
@@ -51,7 +48,6 @@ export const App: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [activeRoute, setActiveRoute] = useState<RouteOption | null>(null);
-  const [alerts, setAlerts] = useState<CommunityAlert[]>([]);
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
@@ -249,7 +245,6 @@ export const App: React.FC = () => {
   const [notificationToast, setNotificationToast] = useState<string | null>(null);
 
   // Modal visibility states
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isAddContactModalOpen, setIsAddContactModalOpen] = useState(false);
   const [isEditProfileModalOpen, setIsEditProfileModalOpen] = useState(false);
   const [isSosModalOpen, setIsSosModalOpen] = useState(false);
@@ -475,11 +470,10 @@ export const App: React.FC = () => {
   // Initial Data Fetch
   useEffect(() => {
     const initData = async () => {
-      const [profData, routesData, alertsData, facilitiesData, contactsData, sessionData] =
+      const [profData, routesData, facilitiesData, contactsData, sessionData] =
         await Promise.all([
           api.getProfile(),
           api.getRoutes(),
-          api.getAlerts(),
           api.getFacilities(),
           api.getContacts(),
           api.getLiveSession('7f3a9d24')
@@ -488,7 +482,6 @@ export const App: React.FC = () => {
       setProfile(profData);
       setRoutes(routesData);
       setActiveRoute(routesData[0]);
-      setAlerts(alertsData);
       setFacilities(facilitiesData);
       setContacts(contactsData);
       setLiveSession(sessionData);
@@ -499,12 +492,6 @@ export const App: React.FC = () => {
 
   // Real-time Socket.IO Listeners
   useEffect(() => {
-    // New incident reported
-    socket.on('new_alert', (newAlert: CommunityAlert) => {
-      setAlerts((prev) => [newAlert, ...prev.filter((a) => a.id !== newAlert.id)]);
-      showToast(`📢 New Alert: ${newAlert.title} in ${newAlert.location_name}`);
-    });
-
     // Real-time location stream from active traveler
     socket.on('location_update', (data: any) => {
       if (data.current_lat && data.current_lng) {
@@ -530,7 +517,6 @@ export const App: React.FC = () => {
     });
 
     return () => {
-      socket.off('new_alert');
       socket.off('location_update');
       socket.off('sos_alert');
       socket.off('sos_cancelled');
@@ -699,14 +685,6 @@ export const App: React.FC = () => {
               />
             )}
 
-            {currentScreen === 'alerts' && (
-              <CommunityAlerts
-                alerts={alerts}
-                onOpenReportModal={() => setIsReportModalOpen(true)}
-                onNavigate={setCurrentScreen}
-              />
-            )}
-
             {currentScreen === 'facilities' && (
               <NearbyFacilities
                 facilities={facilities}
@@ -769,15 +747,6 @@ export const App: React.FC = () => {
       )}
 
       {/* Modals */}
-      <ReportIncidentModal
-        isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
-        onSuccess={(newAlert) => {
-          setAlerts((prev) => [newAlert, ...prev]);
-          showToast(`Report submitted: ${newAlert.title}`);
-        }}
-      />
-
       <AddContactModal
         isOpen={isAddContactModalOpen}
         onClose={() => setIsAddContactModalOpen(false)}

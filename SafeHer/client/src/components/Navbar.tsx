@@ -102,17 +102,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onNavigate('alerts')}
-            className={`transition-colors py-1 ${
-              currentScreen === 'alerts'
-                ? 'text-brand-700 font-semibold relative after:content-[""] after:absolute after:-bottom-1 after:left-0 after:right-0 after:h-0.5 after:bg-brand-600'
-                : 'hover:text-brand-700'
-            }`}
-          >
-            Alerts
-          </button>
-          <button
-            type="button"
             onClick={() => onNavigate('facilities')}
             className={`transition-colors py-1 ${
               currentScreen === 'facilities'

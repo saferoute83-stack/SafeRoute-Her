@@ -90,37 +90,6 @@ ON CONFLICT (id) DO NOTHING;
 
 
 -- ------------------------------------------------------------------------------
--- 3. COMMUNITY ALERTS TABLE (Verified Crowd-Sourced Safety Alerts)
--- ------------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.community_alerts (
-    id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    category TEXT NOT NULL,
-    risk_level TEXT NOT NULL,
-    location_name TEXT NOT NULL,
-    lat DOUBLE PRECISION NOT NULL,
-    lng DOUBLE PRECISION NOT NULL,
-    is_verified BOOLEAN DEFAULT TRUE,
-    reported_by TEXT DEFAULT 'Verified Traveler',
-    time_ago TEXT DEFAULT 'Just now',
-    created_at TIMESTAMPTZ DEFAULT NOW()
-);
-
-ALTER TABLE public.community_alerts ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "alerts_open_policy" ON public.community_alerts;
-CREATE POLICY "alerts_open_policy" ON public.community_alerts FOR ALL USING (true) WITH CHECK (true);
-
-INSERT INTO public.community_alerts (id, title, category, risk_level, location_name, lat, lng, is_verified, reported_by, time_ago)
-VALUES
-    ('alert-1', 'Suspicious Activity', 'Suspicious Activity', 'High Risk', 'Anna Nagar, Chennai', 13.0850, 80.2100, true, 'Kavitha R.', '2 hours ago'),
-    ('alert-2', 'Poor Lighting', 'Poor Lighting', 'Medium Risk', 'T. Nagar, Chennai', 13.0418, 80.2341, true, 'Meera S.', '5 hours ago'),
-    ('alert-3', 'Harassment', 'Harassment', 'High Risk', 'Guindy, Chennai', 13.0067, 80.2025, true, 'Ananya D.', '1 day ago'),
-    ('alert-4', 'Road Obstruction', 'Road Obstruction', 'Low Risk', 'Near Central Station', 13.0827, 80.2707, true, 'Deepa M.', '1 day ago'),
-    ('alert-5', 'Poor Lighting', 'Poor Lighting', 'Medium Risk', 'Velachery Main Road', 12.9815, 80.2180, true, 'Ritu P.', '2 days ago')
-ON CONFLICT (id) DO NOTHING;
-
-
--- ------------------------------------------------------------------------------
 -- 4. TRUSTED CONTACTS TABLE (Emergency SOS Circle)
 -- ------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.trusted_contacts (

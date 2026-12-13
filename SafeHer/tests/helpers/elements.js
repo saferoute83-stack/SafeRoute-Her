@@ -3,7 +3,7 @@
 
 export const SCREENS = [
   'screen-auth', 'screen-landing', 'screen-home', 'screen-routes',
-  'screen-navigation', 'screen-share', 'screen-recipient1', 'screen-alerts',
+  'screen-navigation', 'screen-share', 'screen-recipient1',
   'screen-facilities', 'screen-sos', 'screen-profile', 'screen-admin'
 ];
 
@@ -61,7 +61,7 @@ export const ADMIN_ELEMENTS = [
 ];
 
 export const MODALS = [
-  'modal-report-incident', 'modal-add-contact', 'modal-edit-profile',
+  'modal-add-contact', 'modal-edit-profile',
   'modal-manage-contacts', 'modal-sos-distress', 'modal-add-facility',
   'modal-delete-account'
 ];

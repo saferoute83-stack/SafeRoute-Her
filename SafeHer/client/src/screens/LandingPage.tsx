@@ -96,7 +96,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate, onOpenSos 
                 Safer Journeys. Smarter Choices.
               </p>
               <p className="mt-4 text-base sm:text-lg text-slate-600 leading-relaxed max-w-md">
-                AI-powered navigation, community alerts and emergency support for a safer tomorrow.
+                AI-powered navigation and emergency support for a safer tomorrow.
               </p>
 
               {/* Action CTA Buttons */}
@@ -248,24 +248,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate, onOpenSos 
               <h2 className="text-lg font-bold text-slate-800 mb-1.5">SOS Support</h2>
               <p className="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[210px]">
                 Quick emergency assistance.
-              </p>
-            </article>
-
-            {/* Card 4: Community Alerts */}
-            <article
-              onClick={() => onNavigate('alerts')}
-              className="bg-white rounded-2xl p-6 border border-slate-100 custom-shadow-card hover:shadow-lg transition-all duration-200 text-center flex flex-col items-center group cursor-pointer"
-            >
-              <div className="w-14 h-14 rounded-full bg-emerald-50 text-brand-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                <svg className="w-7 h-7" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
-                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-                  <path d="M2 8c0-2.2 1.8-4 4-4" strokeDasharray="2 2"></path>
-                </svg>
-              </div>
-              <h2 className="text-lg font-bold text-slate-800 mb-1.5">Community Alerts</h2>
-              <p className="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-[210px]">
-                Stay informed with verified alerts.
               </p>
             </article>
           </section>

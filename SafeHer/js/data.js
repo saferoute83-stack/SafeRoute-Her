@@ -58,13 +58,6 @@ const SafeHerData = {
     { id: 'c5', name: 'Neha (Colleague)', phone: '+91 98405 67890', relationship: 'Colleague', active: false, avatar: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=150&q=80' }
   ],
 
-  alerts: [
-    { id: 'a1', title: 'Suspicious Activity', category: 'Suspicious Activity', risk: 'High Risk', location: 'Anna Nagar, Chennai', timeAgo: '2 hours ago', lat: 13.0850, lng: 80.2100 },
-    { id: 'a2', title: 'Poor Lighting', category: 'Poor Lighting', risk: 'Medium Risk', location: 'T. Nagar, Chennai', timeAgo: '5 hours ago', lat: 13.0418, lng: 80.2341 },
-    { id: 'a3', title: 'Harassment', category: 'Harassment', risk: 'High Risk', location: 'Guindy, Chennai', timeAgo: '1 day ago', lat: 13.0067, lng: 80.2025 },
-    { id: 'a4', title: 'Road Obstruction', category: 'Road Obstruction', risk: 'Low Risk', location: 'Near Central Station', timeAgo: '1 day ago', lat: 13.0827, lng: 80.2707 }
-  ],
-
   facilities: [
     { id: 'f1', name: 'Anna Nagar Police Station', category: 'Police', address: '6th Avenue, Anna Nagar East, Chennai', phone: '+91 44 2621 3450', distance: 0.4, lat: 13.0872, lng: 80.2135, isOpen24: true, rating: 4.8 },
     { id: 'f2', name: 'All Women Police Station (W-26)', category: 'Police', address: '2nd Avenue, Near Roundtana, Anna Nagar', phone: '+91 44 2621 0100', distance: 0.8, lat: 13.0841, lng: 80.2185, isOpen24: true, rating: 4.9 },
@@ -133,8 +126,7 @@ const SafeHerData = {
   activityLogs: [
     { id: 'l1', time: 'Just now', level: 'INFO', category: 'SYSTEM', msg: 'System verified healthy. Supabase & WebSockets active.' },
     { id: 'l2', time: '4 mins ago', level: 'INFO', category: 'NAVIGATION', msg: 'User Priya planned smart route to Central Street (Safety: 92)' },
-    { id: 'l3', time: '12 mins ago', level: 'INFO', category: 'AUTH', msg: 'User Priya authenticated successfully' },
-    { id: 'l4', time: '45 mins ago', level: 'WARN', category: 'COMMUNITY', msg: 'New hazard verified: Suspicious Activity at Anna Nagar' }
+    { id: 'l3', time: '12 mins ago', level: 'INFO', category: 'AUTH', msg: 'User Priya authenticated successfully' }
   ],
 
   auditLogs: [
@@ -295,10 +287,9 @@ const SafeHerData = {
 
     // 1. Try syncing from Express / Supabase API
     try {
-      const [pRes, cRes, aRes, fRes] = await Promise.all([
+      const [pRes, cRes, fRes] = await Promise.all([
         fetch('/api/profile').then(r => r.ok ? r.json() : null).catch(() => null),
         fetch('/api/contacts').then(r => r.ok ? r.json() : null).catch(() => null),
-        fetch('/api/alerts').then(r => r.ok ? r.json() : null).catch(() => null),
         fetch('/api/facilities').then(r => r.ok ? r.json() : null).catch(() => null)
       ]);
 
@@ -310,18 +301,6 @@ const SafeHerData = {
         this.contacts = cRes.contacts.map(c => ({
           ...c,
           active: c.is_active !== undefined ? c.is_active : (c.active !== undefined ? c.active : true)
-        }));
-      }
-      if (aRes && Array.isArray(aRes.alerts) && aRes.alerts.length > 0) {
-        this.alerts = aRes.alerts.map(a => ({
-          id: a.id,
-          title: a.title,
-          category: a.category,
-          risk: a.risk_level || a.risk || 'Medium Risk',
-          location: a.location_name || a.location || 'Chennai',
-          timeAgo: a.time_ago || 'Just now',
-          lat: a.lat,
-          lng: a.lng
         }));
       }
       if (fRes && Array.isArray(fRes.facilities) && fRes.facilities.length > 0) {
@@ -360,52 +339,6 @@ const SafeHerData = {
     } catch (e) {
       console.warn('[SafeHer Client] API sync failed, using built-in cache:', e);
     }
-  },
-
-  async createAlert(newAlert) {
-    // Optimistic local add
-    const alertObj = {
-      id: 'a' + Date.now(),
-      timeAgo: 'Just now',
-      ...newAlert
-    };
-    this.alerts.unshift(alertObj);
-
-    // Sync to backend / Supabase
-    try {
-      await fetch('/api/alerts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: newAlert.title,
-          category: newAlert.category,
-          risk_level: newAlert.risk,
-          location_name: newAlert.location,
-          lat: newAlert.lat || 13.0848,
-          lng: newAlert.lng || 80.2140
-        })
-      });
-    } catch (e) {
-      console.warn('[SafeHer Client] Failed to persist alert to backend:', e);
-    }
-
-    if (this.supabase) {
-      try {
-        await this.supabase.from('community_alerts').insert({
-          id: alertObj.id,
-          title: newAlert.title,
-          category: newAlert.category,
-          risk_level: newAlert.risk,
-          location_name: newAlert.location,
-          lat: newAlert.lat || 13.0848,
-          lng: newAlert.lng || 80.2140,
-          is_verified: true
-        });
-      } catch (err) {
-        console.warn('[SafeHer Client] Supabase direct insert alert:', err);
-      }
-    }
-    return alertObj;
   },
 
   async updateProfile(updates) {

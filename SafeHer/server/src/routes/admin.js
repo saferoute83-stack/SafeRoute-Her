@@ -8,7 +8,6 @@ router.get('/metrics', async (req, res) => {
   try {
     const users = await db.getUsers();
     const facilities = await db.getFacilities();
-    const alerts = await db.getAlerts();
     const activeSessions = Object.values(memoryStore.liveSessions).filter(s => s.is_active).length;
 
     res.json({
@@ -18,7 +17,6 @@ router.get('/metrics', async (req, res) => {
         active_live_trips: activeSessions,
         sos_incidents_24h: memoryStore.sosEvents.length,
         monitored_facilities: facilities.length,
-        active_safety_alerts: alerts.length,
         average_route_safety_score: 92,
         system_uptime_seconds: Math.floor(process.uptime()),
         database_engine: supabase ? 'Supabase PostgreSQL' : 'Local Realtime Memory Store'

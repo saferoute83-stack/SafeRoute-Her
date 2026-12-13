@@ -40,7 +40,7 @@ export const IntroScreen: React.FC<IntroScreenProps> = ({ onGetStarted }) => {
         </h1>
         <p className="mt-1.5 text-sm font-bold text-slate-700">Safer Journeys. Smarter Choices.</p>
         <p className="mt-2 text-xs leading-relaxed text-slate-500 px-4">
-          AI-powered navigation, community alerts and emergency support for a safer tomorrow.
+          AI-powered navigation and emergency support for a safer tomorrow.
         </p>
 
         {/* Hero illustration */}
