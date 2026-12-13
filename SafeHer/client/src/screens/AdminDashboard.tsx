@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Shield, Users, Building, Activity, RefreshCw, Trash2, CheckCircle2, AlertTriangle, AlertCircle, Phone, MapPin } from 'lucide-react';
-import { Facility } from '../types';
+import { Shield, Users, Building, Activity, RefreshCw, Megaphone } from 'lucide-react';
+import { Facility, Announcement, UserRole } from '../types';
+import { api } from '../services/api';
 
 interface AdminUser {
   id: string;
@@ -12,199 +13,215 @@ interface AdminUser {
   last_active?: string;
 }
 
-interface ActivityLog {
-  id: string;
-  timestamp: string;
-  level: string;
-  category: string;
-  message: string;
-}
+interface ActivityLog { id: string; timestamp: string; level: string; category: string; message: string; }
+interface AuditLog { id: string; admin_name: string; action: string; target: string; details: string; timestamp: string; }
 
-interface AuditLog {
-  id: string;
-  admin_name: string;
-  action: string;
-  target: string;
-  details: string;
-  timestamp: string;
-}
+type Tab = 'users' | 'announcements' | 'facilities' | 'health' | 'logs' | 'audit';
 
-export const AdminDashboard: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'users' | 'facilities' | 'health' | 'logs' | 'audit'>('users');
+const SEVERITIES = ['info', 'warning', 'critical'] as const;
+
+export const AdminDashboard: React.FC<{ role: UserRole }> = ({ role }) => {
+  const isSuper = role === 'super_admin';
+  const [activeTab, setActiveTab] = useState<Tab>('users');
+  const [metrics, setMetrics] = useState<any>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [facilities, setFacilities] = useState<Facility[]>([]);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [healthData, setHealthData] = useState<any>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [loading, setLoading] = useState(false);
+  const [banner, setBanner] = useState<{ kind: 'error' | 'ok'; msg: string } | null>(null);
 
-  const fetchAdminData = async () => {
+  // Announcement composer state
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftBody, setDraftBody] = useState('');
+  const [draftSeverity, setDraftSeverity] = useState<string>('info');
+
+  const flash = (kind: 'error' | 'ok', msg: string) => {
+    setBanner({ kind, msg });
+    setTimeout(() => setBanner((b) => (b && b.msg === msg ? null : b)), 5000);
+  };
+
+  const fetchAll = async () => {
     setLoading(true);
     try {
-      const [uRes, fRes, lRes, aRes, hRes] = await Promise.all([
-        fetch('/api/admin/users').then(r => r.json()).catch(() => ({ users: [] })),
-        fetch('/api/admin/facilities').then(r => r.json()).catch(() => ({ facilities: [] })),
-        fetch('/api/admin/logs').then(r => r.json()).catch(() => ({ logs: [] })),
-        fetch('/api/admin/audit').then(r => r.json()).catch(() => ({ auditLogs: [] })),
-        fetch('/api/admin/health').then(r => r.json()).catch(() => ({ health: null }))
+      const [m, u, f, a, l, au, h] = await Promise.all([
+        api.admin.getMetrics(),
+        api.admin.getUsers(),
+        api.admin.getFacilities(),
+        api.admin.listAnnouncements(),
+        api.admin.getLogs(),
+        api.admin.getAudit(),
+        api.admin.getHealth()
       ]);
-
-      if (uRes.users) setUsers(uRes.users);
-      if (fRes.facilities) setFacilities(fRes.facilities);
-      if (lRes.logs) setActivityLogs(lRes.logs);
-      if (aRes.auditLogs) setAuditLogs(aRes.auditLogs);
-      if (hRes.health) setHealthData(hRes.health);
-    } catch (e) {
-      console.warn('Admin fetch fallback:', e);
+      setMetrics(m);
+      setUsers(u);
+      setFacilities(f);
+      setAnnouncements(a);
+      setActivityLogs(l);
+      setAuditLogs(au);
+      setHealthData(h);
+    } catch (e: any) {
+      flash('error', e?.message || 'Could not load admin data.');
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => {
-    fetchAdminData();
-  }, []);
+  useEffect(() => { fetchAll(); }, []);
 
-  const toggleUserStatus = async (userId: string, currentStatus: string) => {
-    const nextStatus = currentStatus === 'Active' ? 'Suspended' : 'Active';
+  // --- User actions --------------------------------------------------------
+  const toggleStatus = async (u: AdminUser) => {
+    const next = u.status === 'Active' ? 'Suspended' : 'Active';
     try {
-      await fetch(`/api/admin/users/${userId}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus })
-      });
-      setUsers(prev => prev.map(u => u.id === userId ? { ...u, status: nextStatus } : u));
-    } catch (e) {}
+      await api.admin.setUserStatus(u.id, next);
+      setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, status: next } : x)));
+    } catch (e: any) { flash('error', e.message); }
   };
 
-  const deleteUser = async (userId: string) => {
-    if (confirm('Permanently remove this user record?')) {
-      try {
-        await fetch(`/api/admin/users/${userId}`, { method: 'DELETE' });
-        setUsers(prev => prev.filter(u => u.id !== userId));
-      } catch (e) {}
-    }
+  const changeRole = async (u: AdminUser, newRole: 'user' | 'admin') => {
+    try {
+      const updated = await api.admin.setUserRole(u.id, newRole);
+      setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, role: updated.role } : x)));
+      flash('ok', `${u.full_name} is now ${newRole}.`);
+    } catch (e: any) { flash('error', e.message); }
   };
 
-  const removeFacility = async (facId: string) => {
-    if (confirm('De-register this facility from safety monitoring?')) {
-      try {
-        await fetch(`/api/admin/facilities/${facId}`, { method: 'DELETE' });
-        setFacilities(prev => prev.filter(f => f.id !== facId));
-      } catch (e) {}
-    }
+  const removeUser = async (u: AdminUser) => {
+    if (!confirm(`Permanently remove ${u.full_name}?`)) return;
+    try {
+      await api.admin.deleteUser(u.id);
+      setUsers((prev) => prev.filter((x) => x.id !== u.id));
+    } catch (e: any) { flash('error', e.message); }
   };
+
+  const removeFacility = async (id: string) => {
+    if (!confirm('De-register this facility from the seed list?')) return;
+    try {
+      await api.admin.deleteFacility(id);
+      setFacilities((prev) => prev.filter((f) => f.id !== id));
+    } catch (e: any) { flash('error', e.message); }
+  };
+
+  // --- Announcement actions ------------------------------------------------
+  const createDraft = async () => {
+    if (!draftTitle.trim() || !draftBody.trim()) { flash('error', 'Title and body are required.'); return; }
+    try {
+      const ann = await api.admin.createAnnouncement({ title: draftTitle.trim(), body: draftBody.trim(), severity: draftSeverity });
+      setAnnouncements((prev) => [ann, ...prev]);
+      setDraftTitle(''); setDraftBody(''); setDraftSeverity('info');
+      flash('ok', 'Draft saved. No users were notified — publish it to notify.');
+    } catch (e: any) { flash('error', e.message); }
+  };
+
+  const publish = async (ann: Announcement) => {
+    if (!confirm(`Publish "${ann.title}"? This will notify all users.`)) return;
+    try {
+      const res = await api.admin.publishAnnouncement(ann.id);
+      setAnnouncements((prev) => prev.map((a) => (a.id === ann.id ? res.announcement : a)));
+      flash('ok', res.status === 'already_published'
+        ? 'Already published — no new notifications sent.'
+        : `Published — notified ${res.notified} user(s).`);
+    } catch (e: any) { flash('error', e.message); }
+  };
+
+  const deleteAnnouncement = async (ann: Announcement) => {
+    if (!confirm(`Delete "${ann.title}"?`)) return;
+    try {
+      await api.admin.deleteAnnouncement(ann.id);
+      setAnnouncements((prev) => prev.filter((a) => a.id !== ann.id));
+    } catch (e: any) { flash('error', e.message); }
+  };
+
+  const roleBadge = (r: string) =>
+    r === 'super_admin' ? 'bg-purple-100 text-purple-800'
+    : r === 'admin' ? 'bg-indigo-100 text-indigo-800'
+    : 'bg-slate-100 text-slate-700';
 
   const filteredFacilities = selectedCategory === 'All'
     ? facilities
-    : facilities.filter(f => f.category.toLowerCase() === selectedCategory.toLowerCase());
+    : facilities.filter((f) => (f.category || '').toLowerCase() === selectedCategory.toLowerCase());
+
+  const tabs: { id: Tab; label: string; icon?: any }[] = [
+    { id: 'users', label: 'User Management', icon: Users },
+    { id: 'announcements', label: 'Announcements', icon: Megaphone },
+    { id: 'facilities', label: 'Facilities', icon: Building },
+    { id: 'health', label: 'System Health', icon: Activity },
+    { id: 'logs', label: 'Activity Logs' },
+    { id: 'audit', label: 'Audit Trail', icon: Shield }
+  ];
+
+  const KPI = ({ label, value, sub, color }: { label: string; value: any; sub?: string; color?: string }) => (
+    <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs">
+      <span className="text-xs font-semibold text-slate-400 block mb-1">{label}</span>
+      <span className={`text-2xl sm:text-3xl font-black ${color || 'text-slate-900'}`}>{value}</span>
+      {sub && <span className="text-[11px] text-slate-500 font-semibold block mt-1">{sub}</span>}
+    </div>
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-28">
       {/* Header */}
-      <div className="mb-8 pb-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+      <div className="mb-6 pb-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700">Security Command Center</span>
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700">Admin Console</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${isSuper ? 'bg-purple-100 text-purple-800' : 'bg-indigo-100 text-indigo-800'}`}>
+              {isSuper ? 'Super Admin' : 'Admin'}
+            </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">Admin Dashboard & Operations</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Real-time user management, monitored facilities, telemetry health, and audit logs.</p>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-1">Administration</h1>
+          <p className="text-sm text-slate-500 mt-0.5">User management, announcements, monitored facilities, health and audit trail.</p>
         </div>
         <button
-          onClick={fetchAdminData}
+          onClick={fetchAll}
           disabled={loading}
           className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold shadow-xs transition cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh Telemetry</span>
+          <span>Refresh</span>
         </button>
       </div>
 
-      {/* 5 KPI Cards */}
+      {banner && (
+        <div className={`mb-5 rounded-xl px-4 py-3 text-sm font-medium ${banner.kind === 'error' ? 'bg-rose-50 text-rose-800 border border-rose-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}`}>
+          {banner.msg}
+        </div>
+      )}
+
+      {/* KPIs — real numbers from /admin/metrics (no fabricated values) */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs">
-          <span className="text-xs font-semibold text-slate-400 block mb-1">Registered Users</span>
-          <span className="text-2xl sm:text-3xl font-black text-slate-900">{users.length || 4}</span>
-          <span className="text-[11px] text-emerald-600 font-semibold block mt-1">↑ Active</span>
-        </div>
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs">
-          <span className="text-xs font-semibold text-slate-400 block mb-1">Active Trips</span>
-          <span className="text-2xl sm:text-3xl font-black text-blue-600">1</span>
-          <span className="text-[11px] text-blue-500 font-semibold block mt-1">Live tracking</span>
-        </div>
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs">
-          <span className="text-xs font-semibold text-slate-400 block mb-1">24h SOS Incidents</span>
-          <span className="text-2xl sm:text-3xl font-black text-red-600">0</span>
-          <span className="text-[11px] text-slate-400 font-semibold block mt-1">Dispatched: 0</span>
-        </div>
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs">
-          <span className="text-xs font-semibold text-slate-400 block mb-1">Monitored Facilities</span>
-          <span className="text-2xl sm:text-3xl font-black text-slate-900">{facilities.length || 14}</span>
-          <span className="text-[11px] text-indigo-600 font-semibold block mt-1">Police, Petrol, Metro</span>
-        </div>
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs">
-          <span className="text-xs font-semibold text-slate-400 block mb-1">Route Safety Score</span>
-          <span className="text-2xl sm:text-3xl font-black text-emerald-600">92%</span>
-          <span className="text-[11px] text-emerald-700 font-semibold block mt-1">Well-Lit Corridors</span>
-        </div>
+        <KPI label="Registered Users" value={metrics?.total_users ?? '—'} sub={`${metrics?.admins ?? 0} admin(s)`} />
+        <KPI label="Active Live Trips" value={metrics?.active_live_trips ?? '—'} color="text-blue-600" sub="Live sharing now" />
+        <KPI label="SOS Incidents (24h)" value={metrics?.sos_incidents_24h ?? '—'} color="text-red-600" sub={`${metrics?.sos_incidents_total ?? 0} total`} />
+        <KPI label="Seed Facilities" value={metrics?.seed_facilities ?? '—'} sub="Fallback list" />
+        <KPI label="Published Announcements" value={metrics?.published_announcements ?? '—'} color="text-indigo-600" />
       </div>
 
       {/* Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto border-b border-slate-200 pb-2 mb-6 text-sm font-semibold">
-        <button
-          onClick={() => setActiveTab('users')}
-          className={`px-4 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'users' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>User Management</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('facilities')}
-          className={`px-4 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'facilities' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          <Building className="w-4 h-4" />
-          <span>Facilities & Petrol</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('health')}
-          className={`px-4 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'health' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          <Activity className="w-4 h-4" />
-          <span>System Health</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('logs')}
-          className={`px-4 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'logs' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          <span>📋 Activity & Error Logs</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('audit')}
-          className={`px-4 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'audit' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          <Shield className="w-4 h-4" />
-          <span>Admin Audit Trail</span>
-        </button>
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setActiveTab(t.id)}
+            className={`px-4 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === t.id ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            {t.icon && <t.icon className="w-4 h-4" />}
+            <span>{t.label}</span>
+          </button>
+        ))}
       </div>
 
-      {/* Tab 1: Users */}
+      {/* Users */}
       {activeTab === 'users' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900">Registered Users</h3>
-            <span className="text-xs text-slate-500">Live PostgreSQL records</span>
+            <span className="text-xs text-slate-500">{isSuper ? 'Role changes enabled (super admin)' : 'Role changes require super admin'}</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -218,40 +235,41 @@ export const AdminDashboard: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {users.map(u => (
+                {users.map((u) => (
                   <tr key={u.id} className="hover:bg-slate-50 transition">
                     <td className="py-3 px-4 font-bold text-slate-900">{u.full_name}</td>
                     <td className="py-3 px-4 font-mono text-slate-600">
                       {u.email}<br /><span className="text-slate-400 text-[10px]">{u.phone}</span>
                     </td>
                     <td className="py-3 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                        u.role === 'admin' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'
-                      }`}>
-                        {u.role}
-                      </span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${roleBadge(u.role)}`}>{u.role}</span>
                     </td>
                     <td className="py-3 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        u.status === 'Active' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                      }`}>
-                        {u.status}
-                      </span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${u.status === 'Active' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>{u.status}</span>
                     </td>
                     <td className="py-3 px-4">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => toggleUserStatus(u.id, u.status)}
-                          className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
-                        >
-                          {u.status === 'Suspended' ? 'Activate' : 'Suspend'}
-                        </button>
-                        <button
-                          onClick={() => deleteUser(u.id)}
-                          className="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold cursor-pointer"
-                        >
-                          Delete
-                        </button>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {u.role !== 'super_admin' && (
+                          <button onClick={() => toggleStatus(u)} className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer">
+                            {u.status === 'Suspended' ? 'Activate' : 'Suspend'}
+                          </button>
+                        )}
+                        {isSuper && u.role === 'user' && (
+                          <button onClick={() => changeRole(u, 'admin')} className="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold cursor-pointer">
+                            Make admin
+                          </button>
+                        )}
+                        {isSuper && u.role === 'admin' && (
+                          <button onClick={() => changeRole(u, 'user')} className="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-semibold cursor-pointer">
+                            Revoke admin
+                          </button>
+                        )}
+                        {u.role !== 'super_admin' && (
+                          <button onClick={() => removeUser(u)} className="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold cursor-pointer">
+                            Delete
+                          </button>
+                        )}
+                        {u.role === 'super_admin' && <span className="text-[10px] text-slate-400 italic">protected</span>}
                       </div>
                     </td>
                   </tr>
@@ -262,16 +280,89 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Tab 2: Facilities */}
+      {/* Announcements */}
+      {activeTab === 'announcements' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
+            <h3 className="text-base font-bold text-slate-900 mb-1">New announcement</h3>
+            <p className="text-xs text-slate-500 mb-4">
+              Saving creates a <strong>draft</strong> and notifies no one. Users are notified only when you <strong>publish</strong>.
+            </p>
+            <div className="space-y-3">
+              <input
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                placeholder="Title (e.g. Road closure near Anna Nagar tonight)"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+              <textarea
+                value={draftBody}
+                onChange={(e) => setDraftBody(e.target.value)}
+                placeholder="Message shown to users…"
+                rows={3}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+              <div className="flex items-center gap-3 flex-wrap">
+                <select
+                  value={draftSeverity}
+                  onChange={(e) => setDraftSeverity(e.target.value)}
+                  className="rounded-xl border border-slate-200 text-sm px-3 py-2 bg-slate-50"
+                >
+                  {SEVERITIES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+                <button onClick={createDraft} className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition">
+                  Save draft
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-slate-100">
+              <h3 className="text-base font-bold text-slate-900">All announcements</h3>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {announcements.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-400">No announcements yet.</div>
+              ) : announcements.map((a) => (
+                <div key={a.id} className="p-4 sm:p-5 flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${a.status === 'published' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
+                        {a.status}
+                      </span>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-100 text-slate-600">{a.severity}</span>
+                      <span className="text-[10px] text-slate-400">by {a.createdBy?.name || 'Admin'}</span>
+                    </div>
+                    <div className="font-bold text-slate-900 text-sm">{a.title}</div>
+                    <div className="text-xs text-slate-600 mt-0.5 whitespace-pre-line">{a.body}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {a.status === 'draft' && (
+                      <button onClick={() => publish(a)} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">
+                        Publish
+                      </button>
+                    )}
+                    <button onClick={() => deleteAnnouncement(a)} className="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold cursor-pointer">
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Facilities */}
       {activeTab === 'facilities' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-base font-bold text-slate-900">Monitored Safety Facilities & Stations</h3>
-            <select
-              value={selectedCategory}
-              onChange={e => setSelectedCategory(e.target.value)}
-              className="rounded-xl border border-slate-200 text-xs px-3 py-1.5 bg-slate-50"
-            >
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Seed Facilities (fallback list)</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Live nearby facilities come from OpenStreetMap; this is the fallback seed used when no location is supplied.</p>
+            </div>
+            <select value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)} className="rounded-xl border border-slate-200 text-xs px-3 py-1.5 bg-slate-50">
               <option value="All">All Categories</option>
               <option value="Police">Police</option>
               <option value="Hospitals">Hospitals</option>
@@ -288,33 +379,18 @@ export const AdminDashboard: React.FC = () => {
                   <th className="py-3 px-4">Category</th>
                   <th className="py-3 px-4">Address</th>
                   <th className="py-3 px-4">Phone</th>
-                  <th className="py-3 px-4">24/7 Status</th>
                   <th className="py-3 px-4">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredFacilities.map(f => (
+                {filteredFacilities.map((f) => (
                   <tr key={f.id} className="hover:bg-slate-50 transition">
                     <td className="py-3 px-4 font-bold text-slate-900">{f.name}</td>
+                    <td className="py-3 px-4"><span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">{f.category}</span></td>
+                    <td className="py-3 px-4 text-slate-600 max-w-xs truncate">{f.address || '—'}</td>
+                    <td className="py-3 px-4 font-mono text-slate-500">{f.phone || '—'}</td>
                     <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">{f.category}</span>
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 max-w-xs truncate">{f.address}</td>
-                    <td className="py-3 px-4 font-mono text-slate-500">{f.phone || 'N/A'}</td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        f.is_open_24_7 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
-                      }`}>
-                        {f.is_open_24_7 ? '24/7 Open' : 'Standard'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <button
-                        onClick={() => removeFacility(f.id)}
-                        className="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold cursor-pointer"
-                      >
-                        Remove
-                      </button>
+                      <button onClick={() => removeFacility(f.id)} className="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold cursor-pointer">Remove</button>
                     </td>
                   </tr>
                 ))}
@@ -324,54 +400,55 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Tab 3: Health */}
+      {/* Health — only real, attestable values */}
       {activeTab === 'health' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <span className="text-xs font-semibold text-slate-400 block mb-1">Server Runtime</span>
-              <p className="text-xl font-bold text-slate-800">
-                Online ({healthData?.uptime_seconds ? `${healthData.uptime_seconds}s uptime` : 'Active'})
-              </p>
-              <span className="text-[11px] text-slate-500">{healthData?.nodejs_version || 'Node.js v24 Engine'}</span>
-            </div>
-            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
-              <span className="text-xs font-semibold text-emerald-700 block mb-1">Database Connectivity</span>
-              <p className="text-xl font-bold text-emerald-900">Supabase Connected</p>
-              <span className="text-[11px] text-emerald-700">Project: jokxdxtzyoiiqtidvlph</span>
-            </div>
-            <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
-              <span className="text-xs font-semibold text-blue-700 block mb-1">WebSockets Stream</span>
-              <p className="text-xl font-bold text-blue-900">Active (Socket.IO)</p>
-              <span className="text-[11px] text-blue-700">Real-time GPS broadcasting</span>
-            </div>
-          </div>
-          <div className="p-4 rounded-xl bg-slate-900 text-white font-mono text-xs space-y-2">
-            <div className="text-emerald-400 font-bold mb-2">SafeHer Sentinel Diagnostics Output:</div>
-            <div>[OK] HTTP REST Endpoints responding (200 OK)</div>
-            <div>[OK] Web Speech API Synthesis synthesizer initialized</div>
-            <div>[OK] Emergency Web Audio siren module loaded</div>
-            <div>[OK] Google Maps Platform API latency: 12ms</div>
-          </div>
+          {healthData ? (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="text-xs font-semibold text-slate-400 block mb-1">Server Runtime</span>
+                  <p className="text-xl font-bold text-slate-800">Online</p>
+                  <span className="text-[11px] text-slate-500">{healthData.nodejs_version} · {healthData.platform} · {healthData.uptime_seconds}s uptime</span>
+                </div>
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <span className="text-xs font-semibold text-emerald-700 block mb-1">Database</span>
+                  <p className="text-xl font-bold text-emerald-900">{healthData.services?.database}</p>
+                </div>
+                <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
+                  <span className="text-xs font-semibold text-blue-700 block mb-1">Memory (RSS)</span>
+                  <p className="text-xl font-bold text-blue-900">{healthData.memory?.rss_mb} MB</p>
+                  <span className="text-[11px] text-blue-700">Heap {healthData.memory?.heap_used_mb}/{healthData.memory?.heap_total_mb} MB</span>
+                </div>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-900 text-white font-mono text-xs space-y-1.5">
+                <div className="text-emerald-400 font-bold mb-2">Services</div>
+                <div>WebSockets: {healthData.services?.websockets}</div>
+                <div>Maps engine: {healthData.services?.maps_engine}</div>
+                <div>Checked at: {healthData.timestamp}</div>
+              </div>
+            </>
+          ) : (
+            <div className="text-center text-sm text-slate-400 py-8">Health data unavailable.</div>
+          )}
         </div>
       )}
 
-      {/* Tab 4: Logs */}
+      {/* Activity logs */}
       {activeTab === 'logs' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="text-base font-bold text-slate-900">Live Activity & Telemetry Feed</h3>
-            <span className="text-xs text-slate-500">Auto-refreshing</span>
+          <div className="p-4 sm:p-5 border-b border-slate-100">
+            <h3 className="text-base font-bold text-slate-900">Activity &amp; Telemetry</h3>
           </div>
           <div className="p-4 divide-y divide-slate-100 font-mono text-xs">
-            {activityLogs.map(l => (
+            {activityLogs.length === 0 ? (
+              <div className="py-6 text-center text-slate-400">No activity logs.</div>
+            ) : activityLogs.map((l) => (
               <div key={l.id} className="py-2.5 flex items-start gap-3">
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
                   l.level === 'CRITICAL' ? 'bg-red-100 text-red-800' : l.level === 'WARN' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'
-                }`}>
-                  {l.level}
-                </span>
-                <span className="text-slate-400 shrink-0 text-[11px]">{l.timestamp?.substring(11, 19) || 'Now'}</span>
+                }`}>{l.level}</span>
+                <span className="text-slate-400 shrink-0 text-[11px]">{l.timestamp?.substring(11, 19) || ''}</span>
                 <span className="text-slate-800 flex-1">{l.message}</span>
               </div>
             ))}
@@ -379,24 +456,27 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Tab 5: Audit */}
+      {/* Audit trail — real acting-admin attribution */}
       {activeTab === 'audit' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="p-4 sm:p-5 border-b border-slate-100">
-            <h3 className="text-base font-bold text-slate-900">Immutable Security Audit Trail</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Records of all administrative actions, safety broadcasts, and dispatch alerts.</p>
+            <h3 className="text-base font-bold text-slate-900">Admin Audit Trail</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Every administrative action, attributed to the admin who performed it.</p>
           </div>
           <div className="p-4 divide-y divide-slate-100 text-xs">
-            {auditLogs.map(a => (
+            {auditLogs.length === 0 ? (
+              <div className="py-6 text-center text-slate-400">No audit records yet.</div>
+            ) : auditLogs.map((a) => (
               <div key={a.id} className="py-3 flex items-start justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-slate-900">{a.admin_name}</span>
-                    <span className="px-1.5 py-0.2 rounded text-[9px] font-mono uppercase bg-slate-100 text-slate-600">{a.action}</span>
+                    <span className="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase bg-slate-100 text-slate-600">{a.action}</span>
+                    {a.target && <span className="text-slate-500">→ {a.target}</span>}
                   </div>
-                  <p className="text-slate-600 mt-0.5 text-xs">{a.details}</p>
+                  <p className="text-slate-600 mt-0.5">{a.details}</p>
                 </div>
-                <span className="text-slate-400 text-xs shrink-0">{a.timestamp?.substring(0, 10)}</span>
+                <span className="text-slate-400 shrink-0">{a.timestamp?.substring(0, 10)}</span>
               </div>
             ))}
           </div>

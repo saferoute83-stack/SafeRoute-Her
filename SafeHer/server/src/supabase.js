@@ -68,6 +68,12 @@ export const memoryStore = {
     '7f3a9d24': { ...initialLiveSession }
   },
   sosEvents: [],
+  // Admin announcements (drafts + published). Publishing one — and ONLY that —
+  // fans out a notification to every user.
+  announcements: [],
+  // Per-user notifications, keyed by userId. Generated solely by published
+  // announcements; routine admin actions never create notifications.
+  notificationsByUser: {},
   // Secure live-location sharing sessions, keyed by an unguessable token.
   // Each entry belongs to exactly one owner (userId) and holds the latest GPS
   // fix plus a short history. History and ended sessions are purged after 24h.
@@ -95,7 +101,8 @@ export const SHARE_ARRIVAL_MAX_ACCURACY_M = Number(process.env.SHARE_ARRIVAL_MAX
 // ---------------------------------------------------------------------------
 export const DEMO_CREDENTIALS = {
   'priya@email.com': process.env.DEMO_USER_PASSWORD || 'Priya@123',
-  'admin@safeher.org': process.env.DEMO_ADMIN_PASSWORD || 'Admin@123'
+  'admin@safeher.org': process.env.DEMO_ADMIN_PASSWORD || 'Admin@123',          // super_admin
+  'manager@safeher.org': process.env.DEMO_MANAGER_PASSWORD || 'Manager@123'      // admin
 };
 
 for (const user of memoryStore.users) {
@@ -716,11 +723,140 @@ export const db = {
 
   async addAuditLog(entry) {
     const newAudit = {
-      id: `audit-${Date.now()}`,
+      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: new Date().toISOString(),
       ...entry
     };
     memoryStore.auditLogs.unshift(newAudit);
     return newAudit;
+  },
+
+  // -------------------------------------------------------------------------
+  // Role management (super-admin only; the route enforces the caller's role).
+  // -------------------------------------------------------------------------
+  // Allowed role changes are strictly {user <-> admin}. 'super_admin' can never
+  // be granted or revoked through the API (seed-only), and a super_admin target
+  // can never be modified, so this endpoint can't escalate to or strip the
+  // highest privilege.
+  async updateUserRole(targetId, newRole, actor = {}) {
+    const ALLOWED = ['user', 'admin'];
+    if (!ALLOWED.includes(newRole)) {
+      return { ok: false, status: 'bad_role', error: "Role must be 'user' or 'admin'." };
+    }
+    const user = memoryStore.users.find(u => u.id === targetId);
+    if (!user) return { ok: false, status: 'not_found', error: 'User not found.' };
+    if (user.role === 'super_admin') {
+      return { ok: false, status: 'forbidden', error: 'A super admin account cannot be changed here.' };
+    }
+    if (actor.id && actor.id === targetId) {
+      return { ok: false, status: 'forbidden', error: 'You cannot change your own role.' };
+    }
+    user.role = newRole;
+    return { ok: true, status: 'ok', user: sanitizeUser(user) };
+  },
+
+  // -------------------------------------------------------------------------
+  // Announcements. Creating/editing produces a DRAFT and notifies nobody.
+  // Publishing is the ONLY action that fans out notifications to users.
+  // -------------------------------------------------------------------------
+  async listAnnouncements() {
+    return [...memoryStore.announcements].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  },
+
+  // Published-only, for the user-facing feed.
+  async listPublishedAnnouncements() {
+    return memoryStore.announcements
+      .filter(a => a.status === 'published')
+      .sort((a, b) => (b.publishedAt || 0) - (a.publishedAt || 0));
+  },
+
+  async createAnnouncement({ title, body, severity }, actor = {}) {
+    const t = (title || '').toString().trim();
+    const b = (body || '').toString().trim();
+    if (!t || !b) return { ok: false, status: 'bad_input', error: 'Title and body are required.' };
+    const sev = ['info', 'warning', 'critical'].includes(severity) ? severity : 'info';
+    const ann = {
+      id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: t.slice(0, 160),
+      body: b.slice(0, 4000),
+      severity: sev,
+      status: 'draft',
+      createdBy: { id: actor.id || null, name: actor.name || actor.email || 'Admin' },
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      publishedAt: null
+    };
+    memoryStore.announcements.unshift(ann);
+    return { ok: true, status: 'ok', announcement: ann };
+  },
+
+  async updateAnnouncement(id, { title, body, severity }) {
+    const ann = memoryStore.announcements.find(a => a.id === id);
+    if (!ann) return { ok: false, status: 'not_found', error: 'Announcement not found.' };
+    if (title != null) ann.title = String(title).trim().slice(0, 160) || ann.title;
+    if (body != null) ann.body = String(body).trim().slice(0, 4000) || ann.body;
+    if (severity != null && ['info', 'warning', 'critical'].includes(severity)) ann.severity = severity;
+    ann.updatedAt = Date.now();
+    return { ok: true, status: 'ok', announcement: ann };
+  },
+
+  async deleteAnnouncement(id) {
+    const before = memoryStore.announcements.length;
+    memoryStore.announcements = memoryStore.announcements.filter(a => a.id !== id);
+    return { ok: before !== memoryStore.announcements.length, status: 'ok' };
+  },
+
+  // Publish a draft: fan out a notification to every user. Idempotent — a
+  // second publish of an already-published announcement notifies no one again.
+  async publishAnnouncement(id) {
+    const ann = memoryStore.announcements.find(a => a.id === id);
+    if (!ann) return { ok: false, status: 'not_found', error: 'Announcement not found.' };
+    if (ann.status === 'published') {
+      return { ok: true, status: 'already_published', announcement: ann, notified: 0 };
+    }
+    ann.status = 'published';
+    ann.publishedAt = Date.now();
+    ann.updatedAt = ann.publishedAt;
+
+    let notified = 0;
+    for (const u of memoryStore.users) {
+      if (!memoryStore.notificationsByUser[u.id]) memoryStore.notificationsByUser[u.id] = [];
+      memoryStore.notificationsByUser[u.id].unshift({
+        id: `ntf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        userId: u.id,
+        announcementId: ann.id,
+        title: ann.title,
+        body: ann.body,
+        severity: ann.severity,
+        createdAt: Date.now(),
+        read: false
+      });
+      notified++;
+    }
+    return { ok: true, status: 'ok', announcement: ann, notified };
+  },
+
+  // -------------------------------------------------------------------------
+  // Per-user notifications (the user-facing side of published announcements).
+  // -------------------------------------------------------------------------
+  async getNotifications(userId) {
+    const list = memoryStore.notificationsByUser[userId] || [];
+    return {
+      notifications: [...list].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+      unread: list.filter(n => !n.read).length
+    };
+  },
+
+  async markNotificationRead(userId, notifId) {
+    const list = memoryStore.notificationsByUser[userId] || [];
+    const n = list.find(x => x.id === notifId);
+    if (n) n.read = true;
+    return { ok: !!n };
+  },
+
+  async markAllNotificationsRead(userId) {
+    const list = memoryStore.notificationsByUser[userId] || [];
+    list.forEach(n => { n.read = true; });
+    return { ok: true, count: list.length };
   }
 };

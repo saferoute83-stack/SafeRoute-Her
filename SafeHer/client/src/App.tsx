@@ -5,7 +5,9 @@ import {
   Facility,
   TrustedContact,
   UserProfile,
-  LiveSession
+  LiveSession,
+  UserRole,
+  AppNotification
 } from './types';
 import { api } from './services/api';
 import { socket } from './services/socket';
@@ -43,6 +45,16 @@ export const App: React.FC = () => {
   const [showIntro, setShowIntro] = useState<boolean>(() => {
     return !localStorage.getItem('safeher_user_session');
   });
+
+  // Signed-in session user (carries the authoritative role from the server).
+  const [sessionUser, setSessionUser] = useState<any>(() => {
+    try { return JSON.parse(localStorage.getItem('safeher_user_session') || 'null'); } catch { return null; }
+  });
+  const role: UserRole = (sessionUser?.role as UserRole) || 'user';
+
+  // Notifications (published announcements only).
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [notifUnread, setNotifUnread] = useState(0);
 
   // Application Data States
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -382,12 +394,48 @@ export const App: React.FC = () => {
       showToast('SOS alert was cancelled.');
     });
 
+    // A published announcement — the ONLY admin action that reaches users —
+    // refreshes the notification bell and shows a toast.
+    socket.on('announcement_published', (data: any) => {
+      refreshNotifications();
+      showToast(`📢 ${data?.title || 'New safety announcement'}`);
+    });
+
     return () => {
       socket.off('location_update');
       socket.off('sos_alert');
       socket.off('sos_cancelled');
+      socket.off('announcement_published');
     };
   }, []);
+
+  // Pull the signed-in user's notifications (published announcements).
+  const refreshNotifications = async () => {
+    if (!localStorage.getItem('safeher_token')) return;
+    const { notifications: list, unread } = await api.getNotifications();
+    setNotifications(list);
+    setNotifUnread(unread);
+  };
+
+  // Load notifications on sign-in and poll periodically as a fallback to sockets.
+  useEffect(() => {
+    if (!isAuthenticated) { setNotifications([]); setNotifUnread(0); return; }
+    refreshNotifications();
+    const id = setInterval(refreshNotifications, 60000);
+    return () => clearInterval(id);
+  }, [isAuthenticated]);
+
+  const handleMarkNotificationRead = async (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    setNotifUnread((prev) => Math.max(0, prev - 1));
+    await api.markNotificationRead(id);
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setNotifUnread(0);
+    await api.markAllNotificationsRead();
+  };
 
   const showToast = (msg: string) => {
     setNotificationToast(msg);
@@ -460,11 +508,16 @@ export const App: React.FC = () => {
           currentScreen={currentScreen}
           onNavigate={setCurrentScreen}
           profile={profile}
+          role={role}
           isSosActive={isSosDistressActive}
           onOpenSos={() => setIsSosModalOpen(true)}
           userPosition={userPosition}
           currentAddress={currentAddress}
           onDetectGps={() => detectLiveGps(true)}
+          notifications={notifications}
+          unreadCount={notifUnread}
+          onMarkNotificationRead={handleMarkNotificationRead}
+          onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
         />
       )}
 
@@ -476,6 +529,7 @@ export const App: React.FC = () => {
           <AuthScreen
             onSuccess={(u) => {
               localStorage.setItem('safeher_user_session', JSON.stringify(u));
+              setSessionUser(u);
               setIsAuthenticated(true);
               setProfile((prev) => prev ? { ...prev, full_name: u.name || u.full_name || prev.full_name, email: u.email } : null);
               setCurrentScreen('home');
@@ -608,7 +662,24 @@ export const App: React.FC = () => {
             )}
 
             {currentScreen === 'admin' && (
-              <AdminDashboard />
+              (role === 'admin' || role === 'super_admin') ? (
+                <AdminDashboard role={role} />
+              ) : (
+                <div className="flex-1 flex flex-col items-center justify-center text-center p-10">
+                  <div className="text-4xl mb-3">🔒</div>
+                  <h2 className="text-lg font-bold text-slate-900">Admins only</h2>
+                  <p className="text-sm text-slate-500 mt-2 max-w-sm">
+                    This area is restricted to administrators. Your account doesn't have access.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentScreen('home')}
+                    className="mt-6 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold transition"
+                  >
+                    Back to app
+                  </button>
+                </div>
+              )
             )}
           </>
         )}

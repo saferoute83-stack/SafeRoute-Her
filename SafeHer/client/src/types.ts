@@ -76,6 +76,30 @@ export interface FacilityResult {
   degraded: boolean;     // true when a live query failed (show honest notice)
 }
 
+export type UserRole = 'user' | 'admin' | 'super_admin';
+
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  severity: 'info' | 'warning' | 'critical';
+  status: 'draft' | 'published';
+  createdBy?: { id: string | null; name: string };
+  createdAt: number;
+  updatedAt?: number;
+  publishedAt?: number | null;
+}
+
+export interface AppNotification {
+  id: string;
+  announcementId: string;
+  title: string;
+  body: string;
+  severity: 'info' | 'warning' | 'critical';
+  createdAt: number;
+  read: boolean;
+}
+
 export interface TrustedContact {
   id: string;
   name: string;

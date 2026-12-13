@@ -1,27 +1,45 @@
-import React from 'react';
-import { ScreenType, UserProfile } from '../types';
+import React, { useState } from 'react';
+import { ScreenType, UserProfile, UserRole, AppNotification } from '../types';
 
 interface NavbarProps {
   currentScreen: ScreenType;
   onNavigate: (screen: ScreenType) => void;
   profile?: UserProfile | null;
+  role?: UserRole;
   isSosActive?: boolean;
   onOpenSos: () => void;
   userPosition?: [number, number];
   currentAddress?: string;
   onDetectGps?: () => void;
+  notifications?: AppNotification[];
+  unreadCount?: number;
+  onMarkNotificationRead?: (id: string) => void;
+  onMarkAllNotificationsRead?: () => void;
 }
+
+const SEVERITY_STYLE: Record<string, string> = {
+  info: 'bg-blue-100 text-blue-700',
+  warning: 'bg-amber-100 text-amber-800',
+  critical: 'bg-rose-100 text-rose-800'
+};
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentScreen,
   onNavigate,
   profile,
+  role = 'user',
   isSosActive = false,
   onOpenSos,
   userPosition,
   currentAddress,
-  onDetectGps
+  onDetectGps,
+  notifications = [],
+  unreadCount = 0,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead
 }) => {
+  const isAdmin = role === 'admin' || role === 'super_admin';
+  const [notifOpen, setNotifOpen] = useState(false);
   return (
     <header className="w-full bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-50 shadow-xs">
       {/* SOS Alert Bar if active */}
@@ -122,17 +140,21 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             Profile
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('admin')}
-            className={`transition-colors py-1 flex items-center gap-1 ${
-              currentScreen === 'admin'
-                ? 'text-indigo-700 font-bold relative after:content-[""] after:absolute after:-bottom-1 after:left-0 after:right-0 after:h-0.5 after:bg-indigo-600'
-                : 'hover:text-indigo-700 font-medium'
-            }`}
-          >
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-700">Admin</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate('admin')}
+              className={`transition-colors py-1 flex items-center gap-1 ${
+                currentScreen === 'admin'
+                  ? 'text-indigo-700 font-bold relative after:content-[""] after:absolute after:-bottom-1 after:left-0 after:right-0 after:h-0.5 after:bg-indigo-600'
+                  : 'hover:text-indigo-700 font-medium'
+              }`}
+            >
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-700">
+                {role === 'super_admin' ? 'Super Admin' : 'Admin'}
+              </span>
+            </button>
+          )}
         </nav>
 
         {/* Right Section: User Profile & Emergency Shortcut */}
@@ -149,6 +171,77 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="truncate max-w-[140px] font-bold">{currentAddress || `${userPosition[0].toFixed(3)}°, ${userPosition[1].toFixed(3)}°`}</span>
             </button>
           )}
+
+          {/* Notifications bell (published announcements) */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                const opening = !notifOpen;
+                setNotifOpen(opening);
+                if (opening && unreadCount > 0) onMarkAllNotificationsRead?.();
+              }}
+              className="relative flex items-center justify-center w-9 h-9 rounded-full bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100 transition cursor-pointer"
+              title="Notifications"
+              aria-label="Notifications"
+            >
+              <svg className="w-4.5 h-4.5" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M13.73 21a2 2 0 01-3.46 0" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
+                <div className="absolute right-0 mt-2 w-80 max-w-[90vw] bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-900">Notifications</span>
+                    {notifications.length > 0 && (
+                      <button
+                        onClick={() => onMarkAllNotificationsRead?.()}
+                        className="text-[11px] text-emerald-700 font-semibold hover:underline"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+                    {notifications.length === 0 ? (
+                      <div className="px-4 py-8 text-center text-sm text-slate-400">
+                        No notifications yet. Safety announcements from the SafeHer team will appear here.
+                      </div>
+                    ) : (
+                      notifications.map((n) => (
+                        <div
+                          key={n.id}
+                          onClick={() => onMarkNotificationRead?.(n.id)}
+                          className={`px-4 py-3 cursor-pointer transition ${n.read ? 'bg-white' : 'bg-emerald-50/50'}`}
+                        >
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${SEVERITY_STYLE[n.severity] || SEVERITY_STYLE.info}`}>
+                              {n.severity}
+                            </span>
+                            {!n.read && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>}
+                            <span className="text-[10px] text-slate-400 ml-auto">
+                              {new Date(n.createdAt).toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="text-sm font-bold text-slate-900 leading-snug">{n.title}</div>
+                          <div className="text-xs text-slate-600 mt-0.5 whitespace-pre-line">{n.body}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
 
           {/* Account / Sign-in Button */}
           <button

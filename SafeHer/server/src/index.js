@@ -24,7 +24,8 @@ import { createLiveRouter } from './routes/live.js';
 import { createSosRouter } from './routes/sos.js';
 import { createShareRouter } from './routes/share.js';
 import authRouter from './routes/auth.js';
-import adminRouter from './routes/admin.js';
+import { createAdminRouter } from './routes/admin.js';
+import { announcementsRouter, notificationsRouter } from './routes/feed.js';
 import { setupSocketIO } from './socket.js';
 import { db } from './supabase.js';
 
@@ -129,7 +130,9 @@ setupSocketIO(io);
 
 // API Routes — public auth endpoints are rate-limited; privileged routers require a JWT.
 app.use('/api/auth', authLimiter, authRouter);
-app.use('/api/admin', requireAdmin, adminRouter);        // admin only
+app.use('/api/admin', requireAdmin, createAdminRouter(io));        // admin only
+app.use('/api/announcements', announcementsRouter);      // published feed (authenticated)
+app.use('/api/notifications', notificationsRouter);      // per-user (authenticated)
 app.use('/api/profile', authenticate, profileRouter);    // authenticated owner
 app.use('/api/contacts', authenticate, contactsRouter);  // authenticated owner
 app.use('/api/facilities', facilitiesRouter);            // public read (live OSM)

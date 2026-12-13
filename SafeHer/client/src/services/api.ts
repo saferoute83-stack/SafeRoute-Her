@@ -6,7 +6,9 @@ import {
   TrustedContact,
   UserProfile,
   LiveSession,
-  SOSEvent
+  SOSEvent,
+  Announcement,
+  AppNotification
 } from '../types';
 
 // Map a backend /routes/calculate route object to our client RouteOption.
@@ -362,5 +364,124 @@ export const api = {
     const data = await res.json();
     if (!res.ok || !data.success) throw new Error(data.error || 'Registration failed');
     return data;
+  },
+
+  // --- User-facing announcements & notifications (auth required) ---
+  async getAnnouncements(): Promise<Announcement[]> {
+    try {
+      const res = await fetch(`${API_BASE}/announcements`, { headers: authHeaders(false) });
+      const data = await res.json();
+      if (res.ok && data.success) return data.announcements;
+    } catch (e) { console.warn('getAnnouncements failed:', e); }
+    return [];
+  },
+
+  async getNotifications(): Promise<{ notifications: AppNotification[]; unread: number }> {
+    try {
+      const res = await fetch(`${API_BASE}/notifications`, { headers: authHeaders(false) });
+      const data = await res.json();
+      if (res.ok && data.success) return { notifications: data.notifications, unread: data.unread };
+    } catch (e) { console.warn('getNotifications failed:', e); }
+    return { notifications: [], unread: 0 };
+  },
+
+  async markNotificationRead(id: string): Promise<void> {
+    await fetch(`${API_BASE}/notifications/${id}/read`, { method: 'POST', headers: authHeaders(false) });
+  },
+
+  async markAllNotificationsRead(): Promise<void> {
+    await fetch(`${API_BASE}/notifications/read-all`, { method: 'POST', headers: authHeaders(false) });
+  },
+
+  // --- Admin API (requires an admin/super_admin token) ---
+  admin: {
+    async getMetrics(): Promise<any> {
+      const res = await fetch(`${API_BASE}/admin/metrics`, { headers: authHeaders(false) });
+      const data = await res.json();
+      return res.ok && data.success ? data.metrics : null;
+    },
+    async getUsers(): Promise<any[]> {
+      const res = await fetch(`${API_BASE}/admin/users`, { headers: authHeaders(false) });
+      const data = await res.json();
+      return res.ok && data.success ? data.users : [];
+    },
+    async setUserStatus(id: string, status: string) {
+      const res = await fetch(`${API_BASE}/admin/users/${id}/status`, {
+        method: 'PUT', headers: authHeaders(), body: JSON.stringify({ status })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not update status');
+      return data.user;
+    },
+    async setUserRole(id: string, role: 'user' | 'admin') {
+      const res = await fetch(`${API_BASE}/admin/users/${id}/role`, {
+        method: 'PUT', headers: authHeaders(), body: JSON.stringify({ role })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not update role');
+      return data.user;
+    },
+    async deleteUser(id: string) {
+      const res = await fetch(`${API_BASE}/admin/users/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not delete user');
+      return data;
+    },
+    async getFacilities(): Promise<Facility[]> {
+      const res = await fetch(`${API_BASE}/admin/facilities`, { headers: authHeaders(false) });
+      const data = await res.json();
+      return res.ok && data.success ? data.facilities : [];
+    },
+    async deleteFacility(id: string) {
+      await fetch(`${API_BASE}/admin/facilities/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+    },
+    async getHealth(): Promise<any> {
+      const res = await fetch(`${API_BASE}/admin/health`, { headers: authHeaders(false) });
+      const data = await res.json();
+      return res.ok && data.success ? data.health : null;
+    },
+    async getLogs(): Promise<any[]> {
+      const res = await fetch(`${API_BASE}/admin/logs`, { headers: authHeaders(false) });
+      const data = await res.json();
+      return res.ok && data.success ? data.logs : [];
+    },
+    async getAudit(): Promise<any[]> {
+      const res = await fetch(`${API_BASE}/admin/audit`, { headers: authHeaders(false) });
+      const data = await res.json();
+      return res.ok && data.success ? data.auditLogs : [];
+    },
+    // Announcements management
+    async listAnnouncements(): Promise<Announcement[]> {
+      const res = await fetch(`${API_BASE}/admin/announcements`, { headers: authHeaders(false) });
+      const data = await res.json();
+      return res.ok && data.success ? data.announcements : [];
+    },
+    async createAnnouncement(payload: { title: string; body: string; severity: string }): Promise<Announcement> {
+      const res = await fetch(`${API_BASE}/admin/announcements`, {
+        method: 'POST', headers: authHeaders(), body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not create announcement');
+      return data.announcement;
+    },
+    async updateAnnouncement(id: string, payload: { title?: string; body?: string; severity?: string }): Promise<Announcement> {
+      const res = await fetch(`${API_BASE}/admin/announcements/${id}`, {
+        method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not update announcement');
+      return data.announcement;
+    },
+    async publishAnnouncement(id: string): Promise<{ announcement: Announcement; notified: number; status: string }> {
+      const res = await fetch(`${API_BASE}/admin/announcements/${id}/publish`, {
+        method: 'POST', headers: authHeaders(false)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not publish announcement');
+      return { announcement: data.announcement, notified: data.notified, status: data.status };
+    },
+    async deleteAnnouncement(id: string) {
+      await fetch(`${API_BASE}/admin/announcements/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+    }
   }
 };

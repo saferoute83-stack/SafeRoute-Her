@@ -296,12 +296,22 @@ export const initialUsers = [
   },
   {
     id: 'user-admin-01',
-    full_name: 'Ananya (Security Admin)',
+    full_name: 'Ananya (Super Admin)',
     email: 'admin@safeher.org',
     phone: '+91 98402 34567',
-    role: 'admin',
+    role: 'super_admin',
     status: 'Active',
     created_at: '2026-01-01T08:00:00.000Z',
+    last_active: new Date().toISOString()
+  },
+  {
+    id: 'user-admin-02',
+    full_name: 'Divya (Admin)',
+    email: 'manager@safeher.org',
+    phone: '+91 98402 11223',
+    role: 'admin',
+    status: 'Active',
+    created_at: '2026-01-02T08:00:00.000Z',
     last_active: new Date().toISOString()
   },
   {
