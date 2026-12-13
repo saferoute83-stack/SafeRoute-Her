@@ -1,0 +1,4 @@
+# Real environment files are ignored repo-wide by the root .gitignore
+# (.env and .env.*). Re-include the documented placeholder example so new
+# contributors know which variables to set — it contains no secrets.
+!server/.env.example

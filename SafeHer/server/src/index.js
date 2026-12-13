@@ -12,6 +12,8 @@ import { authenticate, requireAdmin } from './auth-middleware.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '../../');
+// The React build is the single canonical web app (same bundle Android ships).
+const clientDist = path.resolve(rootDir, 'client/dist');
 
 import profileRouter from './routes/profile.js';
 import contactsRouter from './routes/contacts.js';
@@ -69,8 +71,13 @@ app.use(helmet({
         'https://cdn.tailwindcss.com',
         'https://cdn.jsdelivr.net',
         'https://unpkg.com',
-        'https://maps.googleapis.com'
+        'https://maps.googleapis.com',
+        // Google Identity Services (Sign in with Google button + client library).
+        'https://accounts.google.com/gsi/client',
+        'https://accounts.google.com'
       ],
+      // GSI renders its button/prompt inside an iframe on accounts.google.com.
+      frameSrc: ["'self'", 'https://accounts.google.com'],
       styleSrc: [
         "'self'", "'unsafe-inline'",
         'https://fonts.googleapis.com',
@@ -90,7 +97,8 @@ app.use(helmet({
       connectSrc: [
         "'self'", 'ws:', 'wss:',
         'https://ipwho.is',
-        'https://*.googleapis.com'
+        'https://*.googleapis.com',
+        'https://accounts.google.com'
       ],
       upgradeInsecureRequests: null
     }
@@ -142,8 +150,8 @@ app.get('/t/:token', (req, res) => {
   res.sendFile(path.resolve(__dirname, '../public/tracker.html'));
 });
 
-// Serve static files from root directory (HTML, CSS, JS)
-app.use(express.static(rootDir));
+// Serve the React build (the single canonical web app).
+app.use(express.static(clientDist));
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -217,6 +225,15 @@ app.get('/api/location/current', async (req, res) => {
     country: 'India',
     address: 'Sowcarpet, Central Chennai'
   });
+});
+
+// SPA fallback: any non-API, non-tracker GET returns the React app shell so the
+// single-page app can render. Unknown /api/* paths get a JSON 404 instead of HTML.
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api/') || req.path === '/api') {
+    return res.status(404).json({ success: false, error: 'Not found' });
+  }
+  res.sendFile(path.resolve(clientDist, 'index.html'));
 });
 
 // Centralized error handler — never leak stack traces or internal paths to clients.

@@ -285,44 +285,26 @@ export const api = {
     await fetch(`${API_BASE}/sos/cancel`, { method: 'POST', headers: authHeaders(false) });
   },
 
-  // Token-Based Authentication via Resend
-  async sendAuthToken(email: string, type: 'login' | 'register' = 'login', full_name = '', phone = '') {
-    const res = await fetch(`${API_BASE}/auth/send-token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, type, full_name, phone })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) throw new Error(data.error || 'Failed to send verification token');
-    return data;
-  },
-
-  async verifyAuthToken(email: string, token: string) {
-    const res = await fetch(`${API_BASE}/auth/verify-token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, token })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) throw new Error(data.error || 'Failed to verify token');
-    return data;
-  },
-
-  async checkResendStatus() {
+  // --- Authentication ---
+  // Public auth config (whether Google Sign-In is enabled + its client id).
+  async getAuthConfig(): Promise<{ googleEnabled: boolean; googleClientId: string }> {
     try {
-      const res = await fetch(`${API_BASE}/auth/resend-status`);
+      const res = await fetch(`${API_BASE}/auth/config`);
       if (res.ok) return await res.json();
     } catch (e) {}
-    return { configured: false, fromEmail: 'onboarding@resend.dev' };
+    return { googleEnabled: false, googleClientId: '' };
   },
 
-  async setResendKey(apiKey: string) {
-    const res = await fetch(`${API_BASE}/auth/set-resend-key`, {
+  // Google Sign-In: exchange the Google ID token (credential) for our JWT.
+  async googleLogin(credential: string) {
+    const res = await fetch(`${API_BASE}/auth/google`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey })
+      body: JSON.stringify({ credential })
     });
-    return await res.json();
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error || 'Google sign-in failed');
+    return data;
   },
 
   // Password-based sign in

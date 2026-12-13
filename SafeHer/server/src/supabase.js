@@ -519,10 +519,11 @@ export const db = {
       id: `user-${Date.now()}`,
       full_name,
       email: normEmail,
-      phone: phone || '+91 98765 00000',
+      phone: phone || '',
       role: 'user',
       status: 'Active',
-      // Hash a supplied password, or a random one for passwordless (email-token) signups.
+      auth_provider: 'password',
+      // Hash the supplied password.
       password_hash: bcrypt.hashSync(password || crypto.randomBytes(24).toString('hex'), 10),
       created_at: new Date().toISOString(),
       last_active: new Date().toISOString()
@@ -550,7 +551,7 @@ export const db = {
         id: `user-${Date.now()}`,
         full_name: displayName,
         email: normEmail,
-        phone: '+91 98765 00000',
+        phone: '',
         role: 'user',
         status: 'Active',
         password_hash: bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10),
@@ -571,11 +572,51 @@ export const db = {
     return { user: sanitizeUser(user) };
   },
 
+  // Google Sign-In: find an existing account by email or provision a new one.
+  // New accounts always get the plain 'user' role (admin is never self-granted).
+  async loginWithGoogle({ email, full_name, google_sub }) {
+    const normEmail = (email || '').toLowerCase().trim();
+    if (!normEmail) throw new Error('Google account email is missing.');
+
+    let user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    if (!user) {
+      const rawName = (full_name && full_name.trim()) || normEmail.split('@')[0] || 'User';
+      user = {
+        id: `user-${Date.now()}`,
+        full_name: rawName,
+        email: normEmail,
+        phone: '',
+        role: 'user',
+        status: 'Active',
+        auth_provider: 'google',
+        google_sub: google_sub || null,
+        // Google accounts have no local password; store a random hash so the
+        // password-login path can never match.
+        password_hash: bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10),
+        created_at: new Date().toISOString(),
+        last_active: new Date().toISOString()
+      };
+      memoryStore.users.unshift(user);
+      if (supabase) {
+        try { await supabase.from('users').upsert(sanitizeUser(user)); }
+        catch (err) { console.warn('[DB User Upsert]', err.message); }
+      }
+    } else {
+      // Link Google to an existing (e.g. email+password) account on first use.
+      if (!user.auth_provider) user.auth_provider = 'google';
+      if (!user.google_sub && google_sub) user.google_sub = google_sub;
+      if (!user.full_name && full_name) user.full_name = full_name;
+    }
+
+    user.last_active = new Date().toISOString();
+    return { user: sanitizeUser(user) };
+  },
+
   async forgotPassword(email) {
     const user = memoryStore.users.find(u => u.email.toLowerCase() === email.toLowerCase());
     return {
       success: true,
-      message: `Password reset instructions sent to ${email}. Check your inbox or phone SMS.`
+      message: `If an account exists for ${email}, password reset instructions have been sent.`
     };
   },
 

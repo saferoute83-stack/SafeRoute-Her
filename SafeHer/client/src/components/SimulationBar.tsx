@@ -22,7 +22,7 @@ export const SimulationBar: React.FC<SimulationBarProps> = ({
   if (!import.meta.env.DEV) return null;
 
   const screens: { id: ScreenType; label: string; num: number }[] = [
-    { id: 'auth', label: 'Token Auth', num: 0 },
+    { id: 'auth', label: 'Sign In', num: 0 },
     { id: 'landing', label: 'Landing Page', num: 1 },
     { id: 'home', label: 'Home Map', num: 2 },
     { id: 'routes', label: 'Route Options', num: 3 },

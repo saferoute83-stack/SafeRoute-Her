@@ -150,7 +150,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {/* Token Auth Button */}
+          {/* Account / Sign-in Button */}
           <button
             type="button"
             onClick={() => onNavigate('auth')}
@@ -159,10 +159,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ? 'bg-emerald-700 text-white shadow-xs font-bold'
                 : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
             }`}
-            title="Live Email Token Authentication"
+            title="Account / Sign in"
           >
-            <span>🔑</span>
-            <span className="hidden sm:inline">Token Auth</span>
+            <span>👤</span>
+            <span className="hidden sm:inline">Account</span>
           </button>
 
           {/* Quick SOS Trigger Button in Header */}

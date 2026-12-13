@@ -5,8 +5,7 @@
 // Build the client first:   npm --prefix ../client run build
 // Then:                      npm run prepare:www   (or add:android / sync)
 //
-// If client/dist is missing this script falls back to the legacy static UI
-// (index.html, css/, js/) so older setups keep working.
+// The React build is the single canonical UI for web and Android.
 import { cp, mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -22,24 +21,17 @@ async function run() {
   await rm(www, { recursive: true, force: true });
   await mkdir(www, { recursive: true });
 
-  if (existsSync(path.join(clientDist, 'index.html'))) {
-    // Preferred: ship the same React build the website uses.
-    await cp(clientDist, www, { recursive: true });
-    console.log('[prepare-www] Copied the React build (client/dist) into', www);
-    console.log('[prepare-www] NOTE: set the backend API base URL for the packaged app');
-    console.log('              (a bundled app cannot use relative /api). See DELIVERABLES-SOS.md.');
-    return;
+  if (!existsSync(path.join(clientDist, 'index.html'))) {
+    throw new Error(
+      'client/dist not found. Build the React app first:  npm --prefix ../client run build'
+    );
   }
 
-  // Fallback: legacy self-contained static UI.
-  console.warn('[prepare-www] client/dist not found — falling back to the legacy static UI.');
-  console.warn('[prepare-www] Run  npm --prefix ../client run build  first for the full SOS features.');
-  for (const item of ['index.html', 'css', 'js']) {
-    const src = path.join(safeherRoot, item);
-    if (!existsSync(src)) throw new Error(`Expected source not found: ${src}`);
-    await cp(src, path.join(www, item), { recursive: true });
-  }
-  console.log('[prepare-www] Copied legacy index.html, css/, js/ into', www);
+  // Ship the same React build the website uses.
+  await cp(clientDist, www, { recursive: true });
+  console.log('[prepare-www] Copied the React build (client/dist) into', www);
+  console.log('[prepare-www] NOTE: set the backend API base URL for the packaged app');
+  console.log('              (a bundled app cannot use relative /api). See DELIVERABLES-SOS.md.');
 }
 
 run().catch((err) => {

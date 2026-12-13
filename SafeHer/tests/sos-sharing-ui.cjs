@@ -47,11 +47,15 @@ const APP = process.env.APP || 'http://127.0.0.1:5173';
     }
   });
 
-  await page.goto(APP, { waitUntil: 'networkidle' });
+  // networkidle never settles here (Socket.IO + map tiles keep the network busy).
+  await page.goto(APP, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(500);
   const getStarted = page.getByRole('button', { name: /get started/i });
   if (await getStarted.count()) { await getStarted.first().click(); await page.waitForTimeout(300); }
 
-  await page.getByRole('button', { name: /SOS & Contacts/i }).click();
+  // Navigate to the SOS screen via the top navigation (scope to <nav> so this
+  // matches the nav item, not the header's quick-SOS trigger).
+  await page.locator('nav').getByRole('button', { name: /^SOS$/ }).click();
   await page.waitForTimeout(800);
 
   ok(await page.getByText('Trusted Contacts').count() > 0, 'SOS shows Box A: Trusted Contacts');

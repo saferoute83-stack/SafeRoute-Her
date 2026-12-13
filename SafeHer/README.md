@@ -4,29 +4,25 @@ A comprehensive, real-time women's safety navigation web application built faith
 
 ---
 
-## 🌟 Supported Web Implementations in this Project
+## 🌟 Architecture
 
-1. **HTML, CSS & Vanilla JavaScript** (Direct standalone web app)
-   - Entry point: [`index.html`](file:///c:/Users/srava/OneDrive/Desktop/SafeHer/index.html)
-   - Styles: [`css/style.css`](file:///c:/Users/srava/OneDrive/Desktop/SafeHer/css/style.css)
-   - Scripts: [`js/data.js`](file:///c:/Users/srava/OneDrive/Desktop/SafeHer/js/data.js), [`js/map.js`](file:///c:/Users/srava/OneDrive/Desktop/SafeHer/js/map.js), [`js/app.js`](file:///c:/Users/srava/OneDrive/Desktop/SafeHer/js/app.js)
-   - Maps: Interactive **Leaflet with OpenStreetMap**
-   - Served on **`http://localhost:5000/`** (or open `index.html` directly).
+1. **Web + Android app — React + Vite + TypeScript + Tailwind CSS** (single canonical UI)
+   - Client directory: `client/`
+   - Dev server on **`http://localhost:5173/`**; the production build (`client/dist`) is
+     served by the backend at **`http://localhost:5000/`** and bundled into the Android app
+     via Capacitor (`mobile/`), so web and Android run the exact same code.
 
-2. **React + Vite + TypeScript + Tailwind CSS**
-   - Client directory: [`client/`](file:///c:/Users/srava/OneDrive/Desktop/SafeHer/client)
-   - Active on **`http://localhost:5173/`**.
-
-3. **Backend & Real-Time Server (Node.js + Express + Socket.IO + Supabase)**
-   - Server directory: [`server/`](file:///c:/Users/srava/OneDrive/Desktop/SafeHer/server)
-   - Connected to Supabase at `https://jokxdxtzyoiiqtidvlph.supabase.co`
+2. **Backend & Real-Time Server (Node.js + Express + Socket.IO + optional Supabase)**
+   - Server directory: `server/`
+   - Serves the React build, the REST API under `/api`, Socket.IO, and the standalone
+     recipient tracker at `/t/:token`.
    - Active on **`http://localhost:5000/`**.
 
 ---
 
 ## 🛡 Complete 30 Features Implemented
 
-1. **User Registration & Login**: Modal with Sign In, Sign Up, and Quick Demo Login (Priya / Admin). Backed by `/api/auth/register` and `/api/auth/login`.
+1. **User Registration & Login**: Email + password Sign In / Sign Up, plus **Sign in with Google** (Google Identity Services, verified server-side). Backed by `/api/auth/register`, `/api/auth/login`, and `/api/auth/google`. New accounts always receive the `user` role (admin is never self-granted).
 2. **User Profile Management**: Screen #11 & Edit Modal: Name, Email, Phone, Emergency Notes, Home & Work addresses, Blood Group.
 3. **GPS-Based Location Detection**: Header **📍 GPS Detect** button using HTML5 `navigator.geolocation.getCurrentPosition()`, calculating accuracy and centering map.
 4. **Interactive Map Integration**: Leaflet OpenStreetMap with custom SVG markers, support zone polygons, and route polylines.
