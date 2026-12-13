@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { RouteOption, ScreenType } from '../types';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
 
@@ -20,14 +20,21 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
   destination
 }) => {
   const [audioGuidance, setAudioGuidance] = useState(true);
-  const [distanceRemaining, setDistanceRemaining] = useState('2.8 km');
-  const [timeRemaining, setTimeRemaining] = useState('12 min');
-  const [maneuverDistance, setManeuverDistance] = useState('200 m');
 
-  const destCoords = destination?.coords || activeRoute.coordinates[activeRoute.coordinates.length - 1] || [13.0850, 80.2240];
-  const destName = destination?.name || 'Central Street, Anna Nagar';
+  const destCoords =
+    destination?.coords ||
+    activeRoute.coordinates[activeRoute.coordinates.length - 1] ||
+    [userPosition[0], userPosition[1]];
+  const destName = destination?.name || 'your destination';
 
-  // Markers along the navigation route
+  // Real metrics from the computed route (no fabricated remaining distance/ETA).
+  const distanceLabel = `${activeRoute.distance_km.toFixed(1)} km`;
+  const timeLabel = `${activeRoute.duration_min} min`;
+  const nextStep = activeRoute.first_maneuver || `Head toward ${destName}`;
+  const scoreKnown = activeRoute.safety_score !== null && activeRoute.safety_score !== undefined;
+
+  // Only the real destination is pinned. We do not invent facility or hazard
+  // markers along the route.
   const navMarkers: MapMarkerItem[] = [
     {
       id: 'dest-pin',
@@ -35,50 +42,8 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
       lng: destCoords[1],
       type: 'destination',
       title: `Destination: ${destName}`
-    },
-    {
-      id: 'safe-police',
-      lat: 13.0872,
-      lng: 80.2135,
-      type: 'police',
-      title: 'Anna Nagar Police Station (Safe Zone)',
-      phone: '+91 44 2621 3450'
-    },
-    {
-      id: 'nearby-hospital',
-      lat: 13.0760,
-      lng: 80.2220,
-      type: 'hospital',
-      title: 'Apollo Emergency Center'
-    },
-    {
-      id: 'nearby-metro',
-      lat: 13.0880,
-      lng: 80.2110,
-      type: 'metro',
-      title: 'Anna Nagar Tower Metro'
-    },
-    {
-      id: 'hazard-caution',
-      lat: 13.0850,
-      lng: 80.2100,
-      type: 'hazard',
-      title: 'Caution: Poor Lighting Area'
     }
   ];
-
-  // Adjust maneuver metrics if simulation is on
-  useEffect(() => {
-    if (isSimulating) {
-      const interval = setInterval(() => {
-        setManeuverDistance((prev) => {
-          const val = parseInt(prev) - 20;
-          return val > 30 ? `${val} m` : 'Turn left now onto 2nd Avenue';
-        });
-      }, 2500);
-      return () => clearInterval(interval);
-    }
-  }, [isSimulating]);
 
   const handleEndNavigation = () => {
     if (window.confirm('Are you sure you want to exit live safe navigation?')) {
@@ -122,15 +87,16 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
             </svg>
           </div>
 
-          {/* Maneuver Details */}
+          {/* Maneuver Details (first real OSRM step; full turn-by-turn tracking
+              against live GPS is not implemented, so we do not fake it). */}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-emerald-300 font-semibold mb-0.5">
               <span>Towards:</span>
               <span className="font-bold text-white truncate max-w-[180px]">{destName}</span>
             </div>
-            <p className="text-lg sm:text-2xl font-bold leading-tight">Turn left in</p>
-            <p className="text-xl sm:text-3xl font-extrabold text-white tracking-tight mt-0.5">
-              {maneuverDistance}
+            <p className="text-sm sm:text-base font-semibold text-emerald-200">Next</p>
+            <p className="text-base sm:text-xl font-extrabold text-white tracking-tight mt-0.5 leading-snug">
+              {nextStep}
             </p>
           </div>
 
@@ -187,23 +153,26 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
                 🏁 {destName}
               </span>
             </div>
-            {/* Safety Score Pill Badge */}
+            {/* Safety Score Pill Badge (real, or honest "N/A") */}
             <div className="bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-xs sm:text-sm px-3 py-1 rounded-full flex items-center">
               <span className="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 animate-pulse"></span>
               <span>
-                Score: <strong className="font-bold text-emerald-900">{activeRoute.safety_score}/100</strong>
+                Score:{' '}
+                <strong className="font-bold text-emerald-900">
+                  {scoreKnown ? `${activeRoute.safety_score}/100` : 'N/A'}
+                </strong>
               </span>
             </div>
           </div>
 
-          {/* Center: Distance, ETA, and Map Coverage */}
+          {/* Center: Total distance & estimated time for the chosen route */}
           <div className="flex items-center justify-center space-x-6 text-center w-full md:w-auto py-1 border-t md:border-t-0 md:border-x border-slate-100 md:px-6">
             <div>
               <div className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
-                {distanceRemaining} <span className="text-slate-400 font-normal mx-1">•</span> {timeRemaining}
+                {distanceLabel} <span className="text-slate-400 font-normal mx-1">•</span> {timeLabel}
               </div>
               <div className="text-xs font-medium text-slate-500 mt-0.5">
-                Map Coverage: <span className="font-semibold text-slate-700">{activeRoute.cctv_coverage || '78%'}</span>
+                Total route distance &amp; estimated time
               </div>
             </div>
           </div>

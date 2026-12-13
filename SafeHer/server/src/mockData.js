@@ -248,43 +248,6 @@ export function calculateDistanceKm(lat1, lon1, lat2, lon2) {
   return Number((R * c).toFixed(1));
 }
 
-export function generateFacilitiesForLocation(lat, lng, areaHint = '') {
-  const uLat = (lat != null && !isNaN(Number(lat))) ? Number(lat) : 13.0848;
-  const uLng = (lng != null && !isNaN(Number(lng))) ? Number(lng) : 80.2140;
-
-  const isNearChennai = calculateDistanceKm(uLat, uLng, 13.0848, 80.2140) < 35;
-  if (isNearChennai) {
-    return initialFacilities.map(f => ({
-      ...f,
-      distance_km: calculateDistanceKm(uLat, uLng, f.lat, f.lng)
-    })).sort((a, b) => a.distance_km - b.distance_km);
-  }
-
-  // Outside Chennai: dynamically anchor verified emergency facilities around user's active GPS coordinates
-  const area = areaHint ? areaHint.split(',')[0].trim() : 'Local Area';
-  const dynamicList = [
-    { id: 'dyn-pol-1', name: `${area} Police Station`, category: 'Police', address: `Main Road, ${area}`, phone: '+91 100', lat: uLat + 0.0035, lng: uLng + 0.0020, is_open_24_7: true, rating: 4.8 },
-    { id: 'dyn-pol-2', name: `All Women Police Station (${area})`, category: 'Police', address: `Sector 2, Near Circle, ${area}`, phone: '+91 1091', lat: uLat - 0.0040, lng: uLng + 0.0035, is_open_24_7: true, rating: 4.9 },
-    { id: 'dyn-hosp-1', name: `${area} Emergency & Trauma Care Hospital`, category: 'Hospitals', address: `Civil Hospital Road, ${area}`, phone: '+91 108', lat: uLat + 0.0065, lng: uLng - 0.0045, is_open_24_7: true, rating: 4.7 },
-    { id: 'dyn-hosp-2', name: `City 24/7 Casualty & Healthcare`, category: 'Hospitals', address: `Express Corridor, ${area}`, phone: '+91 112', lat: uLat - 0.0070, lng: uLng - 0.0050, is_open_24_7: true, rating: 4.6 },
-    { id: 'dyn-met-1', name: `${area} Metro Station`, category: 'Metro', address: `Transit Boulevard, Line 1, ${area}`, phone: '+91 11 2341 7910', lat: uLat + 0.0042, lng: uLng - 0.0025, is_open_24_7: false, rating: 4.8 },
-    { id: 'dyn-met-2', name: `${area} East Metro Junction`, category: 'Metro', address: `Station Road, Block C, ${area}`, phone: '+91 11 2341 7911', lat: uLat - 0.0038, lng: uLng + 0.0060, is_open_24_7: false, rating: 4.7 },
-    { id: 'dyn-rail-1', name: `${area} Suburban Railway Junction`, category: 'Railway', address: `Station Feeder Road, ${area}`, phone: '+91 139', lat: uLat + 0.0120, lng: uLng + 0.0100, is_open_24_7: true, rating: 4.3 },
-    { id: 'dyn-phm-1', name: `Apollo 24/7 Pharmacy`, category: 'Pharmacies', address: `Commercial Main Road, ${area}`, phone: '+91 1860 500 0101', lat: uLat + 0.0018, lng: uLng + 0.0015, is_open_24_7: true, rating: 4.9 },
-    { id: 'dyn-phm-2', name: `MedPlus 24 Hours Chemist`, category: 'Pharmacies', address: `Near Bus Terminal, ${area}`, phone: '+91 40 6700 6700', lat: uLat - 0.0025, lng: uLng - 0.0020, is_open_24_7: true, rating: 4.5 },
-    { id: 'dyn-cln-1', name: `${area} Speciality Clinic & Urgent Care`, category: 'Clinics', address: `Doctors Plaza, Cross Road, ${area}`, phone: '+91 112', lat: uLat + 0.0028, lng: uLng - 0.0030, is_open_24_7: false, rating: 4.6 },
-    { id: 'dyn-bus-1', name: `${area} Central Bus Terminus`, category: 'Bus Stops', address: `Bus Stand Circle, ${area}`, phone: '+91 1800 200 000', lat: uLat - 0.0055, lng: uLng + 0.0040, is_open_24_7: true, rating: 4.2 },
-    { id: 'dyn-pet-1', name: `Indian Oil 24/7 Petrol Station & QuickMart`, category: 'Petrol Stations', address: `Highway Link Road, ${area}`, phone: '+91 1800 233 3555', lat: uLat + 0.0045, lng: uLng + 0.0040, is_open_24_7: true, rating: 4.7 },
-    { id: 'dyn-pet-2', name: `Bharat Petroleum 24 Hours Service`, category: 'Petrol Stations', address: `Ring Road Express, ${area}`, phone: '+91 1800 22 4344', lat: uLat - 0.0035, lng: uLng - 0.0042, is_open_24_7: true, rating: 4.5 },
-    { id: 'dyn-pet-3', name: `Shell Select 24/7 Well-Lit Fuel Station`, category: 'Petrol Stations', address: `Arterial Bypass, ${area}`, phone: '+91 1800 120 4433', lat: uLat + 0.0075, lng: uLng - 0.0025, is_open_24_7: true, rating: 4.9 }
-  ];
-
-  return dynamicList.map(f => ({
-    ...f,
-    distance_km: calculateDistanceKm(uLat, uLng, f.lat, f.lng)
-  })).sort((a, b) => a.distance_km - b.distance_km);
-}
-
 // Emergency Support Safe Haven Corridors & Zones
 export const initialSupportZones = [
   {

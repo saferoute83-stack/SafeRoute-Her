@@ -12,39 +12,68 @@ export type ScreenType =
   | 'profile'
   | 'admin';
 
+// A route returned by the backend's live OSRM routing + real corridor safety
+// scoring. Every field here comes from real data — there are no fabricated
+// lighting/CCTV/crowd metrics. `safety_score` is null when the facility data
+// needed to score the route could not be fetched (honest "unavailable").
 export interface RouteOption {
   id: string;
   name: string;
-  type: 'recommended' | 'shortest' | 'fastest';
   is_recommended: boolean;
   tag: string | null;
   tagline: string;
   distance_km: number;
   duration_min: number;
-  safety_score: number;
+  safety_score: number | null;       // null = safety data unavailable for this route
+  safety_available: boolean;         // true only when every route could be scored
   facilities_count: {
     police: number;
     hospitals: number;
+    clinics: number;
     pharmacies: number;
     metro: number;
+    railway: number;
+    petrol: number;
   };
-  lighting_rating: string;
-  cctv_coverage: string;
-  crowd_density: string;
+  nearest_police_m: number | null;
+  nearest_hospital_m: number | null;
+  first_maneuver?: string;
+  color?: string;
   coordinates: [number, number][];
 }
 
+// The full response of a routing request, so the UI can honestly distinguish
+// "routing unavailable" from "no destination yet" from "routes ready".
+export interface RouteResult {
+  routingAvailable: boolean;
+  safetyAvailable: boolean;
+  corridorMeters: number;
+  disclaimer: string;
+  routes: RouteOption[];
+  message?: string;
+}
+
+// A real point-of-interest from OpenStreetMap (or the seed list when no
+// coordinates are supplied). phone/is_open_24_7 are null when OSM has no such
+// tag — they are never invented. There is no fabricated rating.
 export interface Facility {
   id: string;
   name: string;
   category: 'Police' | 'Hospitals' | 'Metro' | 'Railway' | 'Pharmacies' | 'Clinics' | 'Bus Stops' | 'Petrol Stations' | string;
-  address: string;
-  phone?: string;
+  address: string | null;
+  phone?: string | null;
   distance_km: number;
   lat: number;
   lng: number;
-  is_open_24_7: boolean;
-  rating: number;
+  is_open_24_7: boolean | null;
+  source?: string;
+}
+
+export interface FacilityResult {
+  facilities: Facility[];
+  source: string;        // 'openstreetmap' | 'seed'
+  available: boolean;    // false when live data could not be fetched
+  degraded: boolean;     // true when a live query failed (show honest notice)
 }
 
 export interface TrustedContact {

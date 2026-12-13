@@ -8,7 +8,6 @@ import {
   initialProfile,
   initialContacts,
   initialFacilities,
-  generateFacilitiesForLocation,
   calculateDistanceKm,
   initialSupportZones,
   initialUsers,
@@ -257,11 +256,14 @@ export const db = {
 
   // Facilities with dynamic GPS location support
   async getFacilities(category, query, lat = null, lng = null, areaHint = '') {
-    let list;
+    // Seed list only (admin/fallback). The user-facing Nearby Facilities and
+    // route-safety features use live OpenStreetMap data via the OSM modules,
+    // not this list. When coordinates are given we annotate real distances.
+    let list = memoryStore.facilities;
     if (lat != null && lng != null && !isNaN(Number(lat)) && !isNaN(Number(lng))) {
-      list = generateFacilitiesForLocation(Number(lat), Number(lng), areaHint);
-    } else {
-      list = memoryStore.facilities;
+      list = list
+        .map(f => ({ ...f, distance_km: calculateDistanceKm(Number(lat), Number(lng), f.lat, f.lng) }))
+        .sort((a, b) => a.distance_km - b.distance_km);
     }
     if (category && category !== 'All') {
       const cleanTarget = category.replace(/[^\w\s]/g, '').trim().toLowerCase();

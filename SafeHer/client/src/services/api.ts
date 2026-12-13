@@ -1,11 +1,42 @@
 import {
   RouteOption,
+  RouteResult,
   Facility,
+  FacilityResult,
   TrustedContact,
   UserProfile,
   LiveSession,
   SOSEvent
 } from '../types';
+
+// Map a backend /routes/calculate route object to our client RouteOption.
+function mapRoute(r: any): RouteOption {
+  return {
+    id: String(r.id),
+    name: r.name,
+    is_recommended: !!r.isRecommended,
+    tag: r.tag ?? null,
+    tagline: r.tagline || '',
+    distance_km: Number(r.distanceKm),
+    duration_min: Number(r.durationMin),
+    safety_score: r.score === null || r.score === undefined ? null : Number(r.score),
+    safety_available: !!r.safetyAvailable,
+    facilities_count: {
+      police: r.policeCount || 0,
+      hospitals: r.hospitalCount || 0,
+      clinics: r.clinicCount || 0,
+      pharmacies: r.pharmacyCount || 0,
+      metro: r.metroCount || 0,
+      railway: r.railwayCount || 0,
+      petrol: r.petrolCount || 0
+    },
+    nearest_police_m: r.nearestPoliceM ?? null,
+    nearest_hospital_m: r.nearestHospitalM ?? null,
+    first_maneuver: r.firstManeuver || undefined,
+    color: r.color || undefined,
+    coordinates: Array.isArray(r.waypoints) ? r.waypoints : []
+  };
+}
 
 const API_BASE = '/api';
 
@@ -29,101 +60,113 @@ function authHeaders(json = true): Record<string, string> {
 }
 
 export const api = {
-  // Routes
-  async getRoutes(origin = 'Current Location', destination = 'Central Street, Anna Nagar, Chennai'): Promise<RouteOption[]> {
+  // Routes — live road-network routing + real corridor safety scoring.
+  // Returns the full result so the UI can tell "routing unavailable" apart
+  // from "no routes": there is NO fabricated fallback.
+  async calculateRoutes(
+    start: [number, number],
+    end: [number, number],
+    destName?: string
+  ): Promise<RouteResult> {
+    const base: RouteResult = {
+      routingAvailable: false,
+      safetyAvailable: false,
+      corridorMeters: 500,
+      disclaimer: '',
+      routes: []
+    };
     try {
-      const res = await fetch(`${API_BASE}/routes?origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}`);
-      const data = await res.json();
-      if (data.success) return data.routes;
-    } catch (e) {
-      console.warn('API getRoutes fallback:', e);
-    }
-    // Static fallback
-    return [
-      {
-        id: 'route-support-facility',
-        name: 'Support-Facility-Based Route',
-        type: 'recommended',
-        is_recommended: true,
-        tag: 'Recommended',
-        tagline: 'Route with better availability of nearby support facilities',
-        distance_km: 5.8,
-        duration_min: 18,
-        safety_score: 92,
-        facilities_count: { police: 3, hospitals: 2, pharmacies: 4, metro: 2 },
-        lighting_rating: 'Well Lit (95%)',
-        cctv_coverage: '88%',
-        crowd_density: 'Moderate / Safe',
-        coordinates: [
-          [13.0820, 80.2100],
-          [13.0835, 80.2125],
-          [13.0848, 80.2140],
-          [13.0872, 80.2135],
-          [13.0880, 80.2110],
-          [13.0895, 80.2160],
-          [13.0885, 80.2210],
-          [13.0850, 80.2240]
-        ]
-      },
-      {
-        id: 'route-shortest',
-        name: 'Shortest Route',
-        type: 'shortest',
-        is_recommended: false,
-        tag: null,
-        tagline: 'Least distance to your destination',
-        distance_km: 4.9,
-        duration_min: 20,
-        safety_score: 74,
-        facilities_count: { police: 1, hospitals: 1, pharmacies: 2, metro: 0 },
-        lighting_rating: 'Average (65%)',
-        cctv_coverage: '45%',
-        crowd_density: 'Low in side alleys',
-        coordinates: [
-          [13.0820, 80.2100],
-          [13.0810, 80.2150],
-          [13.0830, 80.2190],
-          [13.0850, 80.2240]
-        ]
-      },
-      {
-        id: 'route-fastest',
-        name: 'Fastest Route',
-        type: 'fastest',
-        is_recommended: false,
-        tag: null,
-        tagline: 'Lowest estimated travel time',
-        distance_km: 6.2,
-        duration_min: 15,
-        safety_score: 83,
-        facilities_count: { police: 1, hospitals: 1, pharmacies: 2, metro: 1 },
-        lighting_rating: 'Good (80%)',
-        cctv_coverage: '72%',
-        crowd_density: 'Heavy Highway Traffic',
-        coordinates: [
-          [13.0820, 80.2100],
-          [13.0890, 80.2070],
-          [13.0930, 80.2150],
-          [13.0910, 80.2220],
-          [13.0850, 80.2240]
-        ]
+      const url =
+        `${API_BASE}/routes/calculate?startLat=${start[0]}&startLng=${start[1]}` +
+        `&endLat=${end[0]}&endLng=${end[1]}` +
+        (destName ? `&destName=${encodeURIComponent(destName)}` : '');
+      const res = await fetch(url);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && Array.isArray(data.routes)) {
+        return {
+          routingAvailable: true,
+          safetyAvailable: !!data.safetyAvailable,
+          corridorMeters: data.corridorMeters || 500,
+          disclaimer: data.disclaimer || '',
+          routes: data.routes.map(mapRoute)
+        };
       }
-    ];
+      return { ...base, message: data.error || 'Live routing is temporarily unavailable.' };
+    } catch (e) {
+      console.warn('calculateRoutes failed:', e);
+      return { ...base, message: 'Could not reach the routing service.' };
+    }
   },
 
-  // Facilities
-  async getFacilities(category?: string, search?: string): Promise<Facility[]> {
+  // Forward geocode a free-text place to candidate coordinates (biased near the
+  // user when a position is given). Returns [] when nothing is found.
+  async searchPlaces(
+    query: string,
+    near?: [number, number]
+  ): Promise<{ name: string; shortName: string; lat: number; lng: number }[]> {
     try {
-      const params = new URLSearchParams();
-      if (category && category !== 'All') params.append('category', category);
-      if (search) params.append('search', search);
-      const res = await fetch(`${API_BASE}/facilities?${params.toString()}`);
-      const data = await res.json();
-      if (data.success) return data.facilities;
+      const params = new URLSearchParams({ q: query });
+      if (near) { params.set('lat', String(near[0])); params.set('lng', String(near[1])); }
+      const res = await fetch(`${API_BASE}/geo/search?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && Array.isArray(data.results)) return data.results;
     } catch (e) {
-      console.warn('API getFacilities fallback:', e);
+      console.warn('searchPlaces failed:', e);
     }
     return [];
+  },
+
+  // Reverse geocode coordinates to a human-readable area/address (Nominatim).
+  async reverseGeocode(
+    lat: number,
+    lng: number
+  ): Promise<{ address: string; area: string; city: string } | null> {
+    try {
+      const res = await fetch(`${API_BASE}/geo/reverse?lat=${lat}&lng=${lng}`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.place) return data.place;
+    } catch (e) {
+      console.warn('reverseGeocode failed:', e);
+    }
+    return null;
+  },
+
+  // Real nearby facilities from OpenStreetMap. Pass the user's coordinates to
+  // get live POIs; without them the backend returns its seed list. Honest
+  // degradation: `available:false, degraded:true` when the live query fails —
+  // never fabricated facilities.
+  async getFacilities(opts: {
+    lat?: number;
+    lng?: number;
+    category?: string;
+    search?: string;
+    radius?: number;
+  } = {}): Promise<FacilityResult> {
+    const { lat, lng, category, search, radius } = opts;
+    try {
+      const params = new URLSearchParams();
+      if (typeof lat === 'number' && typeof lng === 'number') {
+        params.set('lat', String(lat));
+        params.set('lng', String(lng));
+      }
+      if (category && category !== 'All') params.append('category', category);
+      if (search) params.append('search', search);
+      if (radius) params.append('radius', String(radius));
+      const res = await fetch(`${API_BASE}/facilities?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && Array.isArray(data.facilities)) {
+        return {
+          facilities: data.facilities,
+          source: data.source || 'openstreetmap',
+          available: true,
+          degraded: false
+        };
+      }
+      return { facilities: [], source: 'none', available: false, degraded: !!data.degraded };
+    } catch (e) {
+      console.warn('getFacilities failed:', e);
+      return { facilities: [], source: 'none', available: false, degraded: true };
+    }
   },
 
   // Contacts (all require authentication)
@@ -164,27 +207,17 @@ export const api = {
     await fetch(`${API_BASE}/contacts/${id}`, { method: 'DELETE', headers: authHeaders(false) });
   },
 
-  // Profile
-  async getProfile(): Promise<UserProfile> {
+  // Profile — returns the signed-in user's real profile, or null when it
+  // cannot be loaded (no fabricated placeholder identity).
+  async getProfile(): Promise<UserProfile | null> {
     try {
       const res = await fetch(`${API_BASE}/profile`, { headers: authHeaders(false) });
       const data = await res.json();
-      if (data.success) return data.profile;
+      if (res.ok && data.success) return data.profile;
     } catch (e) {
-      console.warn('API getProfile fallback:', e);
+      console.warn('getProfile failed:', e);
     }
-    return {
-      id: 'user-priya-01',
-      full_name: 'Priya',
-      email: 'priya@email.com',
-      phone: '+91 98765 43210',
-      avatar_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-      emergency_notes: 'Asthma patient, blood group O+',
-      home_address: '42 Rose Garden, Anna Nagar, Chennai',
-      work_address: 'Tidel Park, Tharamani, Chennai',
-      battery_level: 72,
-      status: 'Safe'
-    };
+    return null;
   },
 
   async updateProfile(updates: Partial<UserProfile>): Promise<UserProfile> {

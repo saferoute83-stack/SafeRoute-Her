@@ -1,155 +1,137 @@
 import { Router } from 'express';
-import { initialRoutes } from '../mockData.js';
+import { fetchRouteAlternatives } from '../osm/osrm.js';
+import { facilitiesAlongPolyline } from '../osm/overpass.js';
+import { scoreRoute, rankBySafety, getWeights } from '../osm/safety.js';
 
 const router = Router();
 
-async function fetchOsrmRoute(start, end, via = null) {
-  let coords = `${start[1]},${start[0]}`;
-  if (via) coords += `;${via[1]},${via[0]}`;
-  coords += `;${end[1]},${end[0]}`;
+const CORRIDOR_M = Number(process.env.SAFETY_CORRIDOR_M || 500);
+const SAFETY_DISCLAIMER =
+  'Safety scores are a guide based on the number of nearby police stations, ' +
+  'hospitals, pharmacies, transit and fuel stops along each route (OpenStreetMap ' +
+  'data). They do not guarantee safety — always stay alert and trust your judgment.';
 
-  const url = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson&steps=true`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-  const data = await res.json();
-  if (data.code !== 'Ok' || !data.routes || !data.routes.length) {
-    throw new Error('OSRM routing failed: ' + data.code);
-  }
-  const r = data.routes[0];
-  const waypoints = r.geometry.coordinates.map(pt => [Number(pt[1].toFixed(5)), Number(pt[0].toFixed(5))]);
-  const steps = [];
-  r.legs.forEach(leg => {
-    (leg.steps || []).forEach(s => {
-      if (s.name || s.maneuver) {
-        steps.push({
-          text: `${s.maneuver.type || 'proceed'} ${s.maneuver.modifier || ''} onto ${s.name || 'main road'}`.trim(),
-          distance: `${Math.round(s.distance)} m`,
-          street: s.name || ''
-        });
-      }
-    });
-  });
+const PALETTE = [
+  { color: '#059669', glowColor: '#a7f3d0' }, // recommended / green
+  { color: '#0284c7', glowColor: '#bae6fd' }, // blue
+  { color: '#d97706', glowColor: '#fde68a' }  // amber
+];
 
-  return {
-    distance: `${(r.distance / 1000).toFixed(1)} km`,
-    time: `${Math.max(5, Math.round(r.duration / 60))} mins`,
-    waypoints,
-    steps,
-    firstManeuver: steps[0] || { text: 'Head straight onto main road', distance: '150 m' }
-  };
-}
+function fmtKm(km) { return `${km.toFixed(1)} km`; }
+function fmtMin(min) { return `${min} min${min === 1 ? '' : 's'}`; }
 
-// GET /api/routes/calculate - Live real road network routing
+// GET /api/routes/calculate — real road-network routing + real corridor safety.
 router.get('/calculate', async (req, res) => {
   const { startLat, startLng, endLat, endLng, destName } = req.query;
-  const start = [parseFloat(startLat) || 13.0848, parseFloat(startLng) || 80.2140];
-  const end = [parseFloat(endLat) || 13.0850, parseFloat(endLng) || 80.2240];
-  const targetName = destName || 'Destination';
-
-  const midLat = (start[0] + end[0]) / 2;
-  const midLng = (start[1] + end[1]) / 2;
-  const viaSafe = [midLat - 0.005, midLng + 0.006];
-  const viaArterial = [midLat + 0.008, midLng - 0.007];
-
-  try {
-    const [r1Data, r2Data, r3Data] = await Promise.all([
-      fetchOsrmRoute(start, end, viaSafe).catch(() => null),
-      fetchOsrmRoute(start, end).catch(() => null),
-      fetchOsrmRoute(start, end, viaArterial).catch(() => null)
-    ]);
-
-    const routes = [
-      {
-        id: 'r1',
-        name: 'Support-Facility-Based Route',
-        isRecommended: true,
-        tag: 'Recommended',
-        tagline: `Route via high-security corridor to ${targetName}`,
-        distance: r1Data ? r1Data.distance : '5.8 km',
-        time: r1Data ? r1Data.time : '18 mins',
-        score: 95,
-        color: '#059669',
-        glowColor: '#a7f3d0',
-        lighting: '96% Well-lit (CCTV Verified)',
-        cctvCount: 18,
-        policeCount: 4,
-        hospitalCount: 3,
-        pharmacyCount: 4,
-        metroCount: 2,
-        petrolCount: 2,
-        firstManeuver: r1Data ? r1Data.firstManeuver : { text: `Turn left in 200 m towards ${targetName}`, distance: '200 m' },
-        steps: r1Data ? r1Data.steps : [],
-        waypoints: r1Data ? r1Data.waypoints : []
-      },
-      {
-        id: 'r2',
-        name: 'Shortest Route',
-        isRecommended: false,
-        tag: 'Shortest Distance',
-        tagline: `Direct shortest link to ${targetName}`,
-        distance: r2Data ? r2Data.distance : '4.9 km',
-        time: r2Data ? r2Data.time : '20 mins',
-        score: 74,
-        color: '#0284c7',
-        glowColor: '#bae6fd',
-        lighting: '69% Moderately lit',
-        cctvCount: 6,
-        policeCount: 1,
-        hospitalCount: 1,
-        pharmacyCount: 2,
-        metroCount: 0,
-        petrolCount: 1,
-        firstManeuver: r2Data ? r2Data.firstManeuver : { text: `Head straight in 150 m towards ${targetName}`, distance: '150 m' },
-        steps: r2Data ? r2Data.steps : [],
-        waypoints: r2Data ? r2Data.waypoints : []
-      },
-      {
-        id: 'r3',
-        name: 'Fastest Route',
-        isRecommended: false,
-        tag: 'Lowest Time',
-        tagline: `Lowest travel time to ${targetName} via arterial bypass`,
-        distance: r3Data ? r3Data.distance : '6.2 km',
-        time: r3Data ? r3Data.time : '15 mins',
-        score: 84,
-        color: '#d97706',
-        glowColor: '#fde68a',
-        lighting: '88% Arterial road lighting',
-        cctvCount: 12,
-        policeCount: 1,
-        hospitalCount: 1,
-        pharmacyCount: 2,
-        metroCount: 1,
-        petrolCount: 3,
-        firstManeuver: r3Data ? r3Data.firstManeuver : { text: `Take ramp onto arterial bypass towards ${targetName}`, distance: '300 m' },
-        steps: r3Data ? r3Data.steps : [],
-        waypoints: r3Data ? r3Data.waypoints : []
-      }
-    ];
-
-    res.json({ success: true, routes, targetName });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+  const start = [parseFloat(startLat), parseFloat(startLng)];
+  const end = [parseFloat(endLat), parseFloat(endLng)];
+  if (start.some(Number.isNaN) || end.some(Number.isNaN)) {
+    return res.status(400).json({ success: false, error: 'Valid start and end coordinates are required.' });
   }
-});
+  const targetName = (destName || 'your destination').toString().slice(0, 120);
 
-// GET all route options
-router.get('/', (req, res) => {
-  const { origin, destination } = req.query;
+  // 1. Real routing (no fabrication). If this fails there is nothing to show.
+  let alternatives;
+  try {
+    alternatives = await fetchRouteAlternatives(start, end, { alternatives: true });
+  } catch (err) {
+    return res.status(503).json({
+      success: false,
+      routingAvailable: false,
+      error: 'Live routing is temporarily unavailable. Please try again shortly.'
+    });
+  }
+  const candidates = alternatives.slice(0, 3);
+
+  // 2. Real facilities along each route's corridor (best-effort; may degrade).
+  const corridorFacilities = await Promise.all(candidates.map((r) =>
+    facilitiesAlongPolyline(r.coordinates, CORRIDOR_M).catch(() => null) // null = unknown, NOT zero
+  ));
+
+  // 3. Score each route from real counts (null score when facilities unknown).
+  const scored = candidates.map((r, i) => {
+    const facs = corridorFacilities[i];
+    if (facs === null) return { ...r, score: null, counts: {}, facilities: [] };
+    return { ...r, ...scoreRoute({ polyline: r.coordinates, facilities: facs, corridorM: CORRIDOR_M }) };
+  });
+
+  // Only claim a safety comparison when EVERY route was scored — otherwise the
+  // ranking would be unfair. Individual real scores are still returned.
+  const safetyAvailable = scored.length > 0 && scored.every((r) => r.score !== null);
+
+  // 4. Label routes. Recommended = safest (when all scored), else shortest.
+  const byDistance = [...scored].sort((a, b) => a.distanceKm - b.distanceKm);
+  const byDuration = [...scored].sort((a, b) => a.durationMin - b.durationMin);
+  const shortestId = byDistance[0];
+  const fastestId = byDuration[0];
+  const recommended = safetyAvailable ? rankBySafety(scored)[0] : shortestId;
+
+  const routes = scored.map((r, idx) => {
+    const isRecommended = r === recommended;
+    let name, tagline;
+    if (isRecommended && safetyAvailable) {
+      name = 'Safest Route';
+      tagline = `Most safety facilities along the way to ${targetName}`;
+    } else if (r === fastestId) {
+      name = 'Fastest Route';
+      tagline = `Lowest travel time to ${targetName}`;
+    } else if (r === shortestId) {
+      name = 'Shortest Route';
+      tagline = `Shortest distance to ${targetName}`;
+    } else {
+      name = 'Alternative Route';
+      tagline = `Another way to ${targetName}`;
+    }
+    const pal = isRecommended ? PALETTE[0] : PALETTE[1 + (idx % 2)];
+
+    return {
+      id: `route-${idx}`,
+      name,
+      isRecommended,
+      tag: isRecommended ? 'Recommended' : (r === fastestId ? 'Lowest Time' : (r === shortestId ? 'Shortest' : 'Alternative')),
+      tagline,
+      distance: fmtKm(r.distanceKm),
+      distanceKm: r.distanceKm,
+      time: fmtMin(r.durationMin),
+      durationMin: r.durationMin,
+      score: r.score,                       // null when safety data unavailable
+      safetyAvailable,
+      color: pal.color,
+      glowColor: pal.glowColor,
+      policeCount: r.policeCount || 0,
+      hospitalCount: r.hospitalCount || 0,
+      clinicCount: r.clinicCount || 0,
+      pharmacyCount: r.pharmacyCount || 0,
+      metroCount: r.metroCount || 0,
+      railwayCount: r.railwayCount || 0,
+      petrolCount: r.petrolCount || 0,
+      nearestPoliceM: r.nearestPoliceM ?? null,
+      nearestHospitalM: r.nearestHospitalM ?? null,
+      firstManeuver: r.firstManeuver,
+      steps: r.steps,
+      waypoints: r.coordinates
+    };
+  });
+
   res.json({
     success: true,
-    origin: origin || 'Current Location',
-    destination: destination || 'Central Street, Anna Nagar, Chennai',
-    routes: initialRoutes
+    routingAvailable: true,
+    safetyAvailable,
+    corridorMeters: CORRIDOR_M,
+    weights: getWeights(),
+    disclaimer: SAFETY_DISCLAIMER,
+    targetName,
+    routes
   });
 });
 
-// GET specific route by ID
-router.get('/:id', (req, res) => {
-  const route = initialRoutes.find(r => r.id === req.params.id);
-  if (!route) {
-    return res.status(404).json({ success: false, error: 'Route not found' });
-  }
-  res.json({ success: true, route });
+// Routing is computed on demand from live coordinates; there is no static list.
+router.get('/', (req, res) => {
+  res.json({
+    success: true,
+    routes: [],
+    message: 'Use GET /api/routes/calculate with start/end coordinates for live routing.'
+  });
 });
 
 export default router;

@@ -1,29 +1,57 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { RouteOption, ScreenType } from '../types';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
+
+interface RouteStatus {
+  loading: boolean;
+  routingAvailable: boolean;
+  safetyAvailable: boolean;
+  disclaimer: string;
+  message?: string;
+}
 
 interface RouteOptionsProps {
   onNavigate: (screen: ScreenType) => void;
   routes: RouteOption[];
+  routeStatus: RouteStatus;
+  onRetry: () => void;
   onSelectRouteForNavigation: (route: RouteOption) => void;
   userPosition: [number, number];
   destination?: { name: string; coords: [number, number] };
 }
 
+// Facilities we count along a route's corridor, with the colour used for the
+// "present / absent" dot. Only real OpenStreetMap counts are shown.
+const FACILITY_CELLS: { key: keyof RouteOption['facilities_count']; label: string; sub?: string; dot: string }[] = [
+  { key: 'police', label: 'Police', sub: 'Stations', dot: 'bg-emerald-500' },
+  { key: 'hospitals', label: 'Hospitals', dot: 'bg-rose-500' },
+  { key: 'pharmacies', label: 'Pharmacies', dot: 'bg-teal-500' },
+  { key: 'metro', label: 'Metro', sub: 'Transit', dot: 'bg-purple-500' }
+];
+
 export const RouteOptions: React.FC<RouteOptionsProps> = ({
   onNavigate,
   routes,
+  routeStatus,
+  onRetry,
   onSelectRouteForNavigation,
   userPosition,
   destination
 }) => {
-  const [selectedRouteId, setSelectedRouteId] = useState<string>(routes[0]?.id || 'route-support-facility');
+  const [selectedRouteId, setSelectedRouteId] = useState<string>(routes[0]?.id || '');
   const [showMapPreview, setShowMapPreview] = useState(false);
+
+  // Keep the selection valid as routes change (new search / retry).
+  useEffect(() => {
+    if (routes.length && !routes.some((r) => r.id === selectedRouteId)) {
+      setSelectedRouteId(routes[0].id);
+    }
+  }, [routes, selectedRouteId]);
 
   const selectedRoute = routes.find((r) => r.id === selectedRouteId) || routes[0];
 
-  const destCoords = destination?.coords || [13.0850, 80.2240];
-  const destName = destination?.name || 'Central Street, Anna Nagar';
+  const destCoords = destination?.coords;
+  const destName = destination?.name || 'your destination';
 
   const handleStartNav = (route: RouteOption) => {
     onSelectRouteForNavigation(route);
@@ -35,55 +63,23 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
     setShowMapPreview(true);
   };
 
-  // Markers for the selected route preview
-  const previewMarkers: MapMarkerItem[] = [
-    {
-      id: 'dest',
-      lat: destCoords[0],
-      lng: destCoords[1],
-      type: 'destination',
-      title: `Destination: ${destName}`
-    },
-    {
-      id: 'p1',
-      lat: 13.0872,
-      lng: 80.2135,
-      type: 'police',
-      title: 'Anna Nagar Police Station (On Route)',
-      phone: '+91 44 2621 3450'
-    },
-    {
-      id: 'h1',
-      lat: 13.0760,
-      lng: 80.2220,
-      type: 'hospital',
-      title: 'Apollo Hospital & Emergency (Near Route)'
-    },
-    {
-      id: 'm1',
-      lat: 13.0880,
-      lng: 80.2110,
-      type: 'metro',
-      title: 'Anna Nagar Tower Metro'
-    }
-  ];
-
-  return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex-grow w-full pb-24">
-      {/* Page Header Area */}
-      <section className="mb-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4" data-purpose="page-title-section">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">Route Options</h1>
-          <p className="text-sm text-slate-500 mt-1">Compare routes and choose the one that suits you best.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('home')}
-            className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition"
-          >
-            ← Modify Search
-          </button>
+  const Header = (
+    <section className="mb-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div>
+        <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">Route Options</h1>
+        <p className="text-sm text-slate-500 mt-1">
+          Live routes to <span className="font-semibold text-slate-700">{destName}</span> from OpenStreetMap.
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onNavigate('home')}
+          className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition"
+        >
+          ← Modify Search
+        </button>
+        {routes.length > 0 && (
           <button
             type="button"
             onClick={() => setShowMapPreview(!showMapPreview)}
@@ -91,10 +87,102 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
           >
             {showMapPreview ? 'Hide Route Map' : '🗺 Toggle Route Map'}
           </button>
-        </div>
-      </section>
+        )}
+      </div>
+    </section>
+  );
 
-      {/* Interactive Map Preview (Google Maps Platform) */}
+  // --- Loading -------------------------------------------------------------
+  if (routeStatus.loading) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex-grow w-full pb-24">
+        {Header}
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center">
+          <div className="inline-block w-8 h-8 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+          <p className="text-sm font-semibold text-slate-700">Calculating real road routes…</p>
+          <p className="text-xs text-slate-400 mt-1">Finding roads and nearby safety facilities along the way.</p>
+        </div>
+      </div>
+    );
+  }
+
+  // --- Routing unavailable (honest, no fabricated routes) ------------------
+  if (!routeStatus.routingAvailable) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex-grow w-full pb-24">
+        {Header}
+        <div className="bg-white border border-amber-200 rounded-2xl p-10 text-center">
+          <div className="text-4xl mb-3">🧭</div>
+          <h2 className="text-lg font-bold text-slate-900">Live routing is unavailable right now</h2>
+          <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
+            {routeStatus.message ||
+              'The routing service could not be reached. We never show made-up routes, so please try again in a moment.'}
+          </p>
+          <div className="mt-6 flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onRetry}
+              className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold transition"
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('home')}
+              className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition"
+            >
+              Back to map
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- No destination chosen yet ------------------------------------------
+  if (routes.length === 0) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex-grow w-full pb-24">
+        {Header}
+        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">
+          <div className="text-4xl mb-3">🔍</div>
+          <h2 className="text-lg font-bold text-slate-900">Choose a destination</h2>
+          <p className="text-sm text-slate-500 mt-2">
+            Search for a place on the map to see live route options with nearby safety facilities.
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('home')}
+            className="mt-6 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold transition"
+          >
+            Go to map
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Preview markers: ONLY the real destination. No invented facility pins.
+  const previewMarkers: MapMarkerItem[] = destCoords
+    ? [{ id: 'dest', lat: destCoords[0], lng: destCoords[1], type: 'destination', title: `Destination: ${destName}` }]
+    : [];
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex-grow w-full pb-24">
+      {Header}
+
+      {/* Safety-data-unavailable banner (honest) */}
+      {!routeStatus.safetyAvailable && (
+        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 flex items-start gap-2">
+          <span className="shrink-0">⚠️</span>
+          <span>
+            Safety scores are unavailable for this search (the facility data service did not respond).
+            The routes below are real; the recommended one is the shortest until scoring is back.
+          </span>
+        </div>
+      )}
+
+      {/* Interactive Map Preview (OpenStreetMap / Leaflet) */}
       {showMapPreview && selectedRoute && (
         <div className="mb-8 rounded-2xl overflow-hidden border border-slate-200 shadow-md h-[340px] relative animate-in fade-in duration-200">
           <LeafletMap
@@ -106,16 +194,16 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
             className="w-full h-full"
           />
           <div className="absolute top-3 left-3 z-20 bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-lg shadow-sm text-xs font-semibold text-slate-800 border border-slate-200">
-            Previewing: <span className="text-brand-700">{selectedRoute.name}</span> ({selectedRoute.distance_km} km)
+            Previewing: <span className="text-brand-700">{selectedRoute.name}</span> ({selectedRoute.distance_km.toFixed(1)} km)
           </div>
         </div>
       )}
 
-      {/* BEGIN: RouteCardsGrid matching Stitch UI Screen 3 */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-6" data-purpose="route-cards-comparison">
+      {/* Route comparison cards */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {routes.map((route) => {
-          const isSelected = selectedRouteId === route.id;
           const isRecommended = route.is_recommended;
+          const scoreKnown = route.safety_score !== null;
 
           return (
             <article
@@ -124,35 +212,18 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
                 isRecommended
                   ? 'border-2 border-emerald-500/80 ring-2 ring-emerald-500/10'
                   : 'border border-slate-200'
-              } ${isSelected ? 'shadow-md' : ''}`}
+              }`}
             >
               <div>
                 {/* Title & Badge */}
                 <div className="flex items-start justify-between gap-3 mb-2">
                   <div className="flex items-center space-x-2.5">
-                    <div
-                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                        route.type === 'recommended'
-                          ? 'bg-emerald-100 text-emerald-600'
-                          : route.type === 'shortest'
-                          ? 'bg-sky-100 text-sky-600'
-                          : 'bg-amber-100 text-amber-500'
-                      }`}
+                    <span
+                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-white text-sm font-bold"
+                      style={{ backgroundColor: route.color || '#0284c7' }}
                     >
-                      {route.type === 'recommended' ? (
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" viewBox="0 0 24 24">
-                          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                        </svg>
-                      ) : route.type === 'shortest' ? (
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" viewBox="0 0 24 24">
-                          <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M4.93 19.07L19.07 4.93"></path>
-                        </svg>
-                      ) : (
-                        <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                          <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
-                        </svg>
-                      )}
-                    </div>
+                      {isRecommended ? '★' : '•'}
+                    </span>
                     <h2 className="font-bold text-slate-900 leading-snug text-base">{route.name}</h2>
                   </div>
                   {route.tag && (
@@ -163,17 +234,42 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
                 </div>
 
                 {/* Tagline */}
-                <p className="text-xs text-slate-500 mb-6 pl-10.5">{route.tagline}</p>
+                <p className="text-xs text-slate-500 mb-5 pl-10.5">{route.tagline}</p>
+
+                {/* Safety score (real, or honest "unavailable") */}
+                <div className="mb-5 flex items-center justify-between rounded-xl bg-slate-50 border border-slate-100 px-4 py-3">
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Safety score</div>
+                    {scoreKnown ? (
+                      <div className="text-2xl font-extrabold text-slate-900 leading-none mt-0.5">
+                        {route.safety_score}
+                        <span className="text-sm font-semibold text-slate-400">/100</span>
+                      </div>
+                    ) : (
+                      <div className="text-sm font-semibold text-amber-600 mt-1">Unavailable</div>
+                    )}
+                  </div>
+                  {scoreKnown && (route.nearest_police_m !== null || route.nearest_hospital_m !== null) && (
+                    <div className="text-right text-[11px] text-slate-500 leading-tight">
+                      {route.nearest_police_m !== null && (
+                        <div>Nearest police: <strong>{Math.round(route.nearest_police_m)} m</strong></div>
+                      )}
+                      {route.nearest_hospital_m !== null && (
+                        <div>Nearest hospital: <strong>{Math.round(route.nearest_hospital_m)} m</strong></div>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 {/* Metrics Row */}
-                <div className="grid grid-cols-2 gap-3 py-3 border-y border-slate-100 mb-6">
+                <div className="grid grid-cols-2 gap-3 py-3 border-y border-slate-100 mb-5">
                   <div className="flex items-center space-x-2">
                     <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                       <circle cx="12" cy="12" r="10"></circle>
                       <polyline points="12 6 12 12 14 14"></polyline>
                     </svg>
                     <div>
-                      <span className="text-sm font-bold text-slate-800">{route.distance_km} km</span>
+                      <span className="text-sm font-bold text-slate-800">{route.distance_km.toFixed(1)} km</span>
                       <span className="text-[11px] text-slate-400 block -mt-0.5">Distance</span>
                     </div>
                   </div>
@@ -181,8 +277,6 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
                     <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                       <circle cx="12" cy="13" r="8"></circle>
                       <path d="M12 9v4l2 2"></path>
-                      <path d="M5 3L2 6"></path>
-                      <path d="M22 6l-3-3"></path>
                     </svg>
                     <div>
                       <span className="text-sm font-bold text-slate-800">{route.duration_min} mins</span>
@@ -191,74 +285,20 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
                   </div>
                 </div>
 
-                {/* Nearby Facilities Row */}
+                {/* Nearby facility counts along this route (real OSM counts) */}
                 <div className="mb-6">
                   <div className="grid grid-cols-4 gap-2 text-center">
-                    {/* Police Stations */}
-                    <div className="flex flex-col items-center">
-                      <div className="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-1">
-                        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-                          <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z"></path>
-                        </svg>
-                      </div>
-                      <span className="text-[10px] text-slate-500 font-medium">Police</span>
-                      <span className="text-[9px] text-slate-400">Stations</span>
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full mt-1 ${
-                          route.facilities_count.police > 0 ? 'bg-emerald-500' : 'bg-slate-300'
-                        }`}
-                      ></span>
-                    </div>
-
-                    {/* Hospitals */}
-                    <div className="flex flex-col items-center">
-                      <div className="w-7 h-7 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center mb-1">
-                        <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-                          <path d="M19 10.5h-5.5V5h-3v5.5H5v3h5.5V19h3v-5.5H19v-3z"></path>
-                        </svg>
-                      </div>
-                      <span className="text-[10px] text-slate-500 font-medium">Hospitals</span>
-                      <span className="text-[9px] text-slate-400 invisible">.</span>
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full mt-1 ${
-                          route.facilities_count.hospitals > 0 ? 'bg-rose-500' : 'bg-slate-300'
-                        }`}
-                      ></span>
-                    </div>
-
-                    {/* Pharmacies */}
-                    <div className="flex flex-col items-center">
-                      <div className="w-7 h-7 rounded-full bg-teal-50 text-teal-600 flex items-center justify-center mb-1">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                          <circle cx="12" cy="12" r="9"></circle>
-                          <path d="M12 8v8m-4-4h8"></path>
-                        </svg>
-                      </div>
-                      <span className="text-[10px] text-slate-500 font-medium">Pharmacies</span>
-                      <span className="text-[9px] text-slate-400 invisible">.</span>
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full mt-1 ${
-                          route.facilities_count.pharmacies > 0 ? 'bg-teal-500' : 'bg-slate-300'
-                        }`}
-                      ></span>
-                    </div>
-
-                    {/* Metro Stations */}
-                    <div className="flex flex-col items-center">
-                      <div className="w-7 h-7 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center mb-1">
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                          <rect height="13" rx="2" width="16" x="4" y="3"></rect>
-                          <path d="M16 19l2 2m-12 0l2-2m-2-7h12"></path>
-                        </svg>
-                      </div>
-                      <span className="text-[10px] text-slate-500 font-medium">Metro</span>
-                      <span className="text-[9px] text-slate-400">Stations</span>
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full mt-1 ${
-                          route.facilities_count.metro > 0 ? 'bg-purple-500' : 'bg-slate-300'
-                        }`}
-                      ></span>
-                    </div>
+                    {FACILITY_CELLS.map((cell) => {
+                      const count = route.facilities_count[cell.key] || 0;
+                      return (
+                        <div key={cell.key} className="flex flex-col items-center">
+                          <div className="text-lg font-extrabold text-slate-800 leading-none">{scoreKnown ? count : '—'}</div>
+                          <span className="text-[10px] text-slate-500 font-medium mt-1">{cell.label}</span>
+                          {cell.sub && <span className="text-[9px] text-slate-400">{cell.sub}</span>}
+                          <span className={`w-1.5 h-1.5 rounded-full mt-1 ${scoreKnown && count > 0 ? cell.dot : 'bg-slate-300'}`}></span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -288,24 +328,22 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
         })}
       </section>
 
-      {/* Bottom Notice Bar */}
+      {/* Disclaimer (honest about what the score means) */}
       <footer className="mt-10 bg-white border border-slate-200 rounded-xl py-3.5 px-6">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
-          <div className="flex items-center space-x-2">
-            <svg className="w-4 h-4 text-emerald-700 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-600">
+          <div className="flex items-start space-x-2">
+            <svg className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
               <circle cx="12" cy="12" r="10"></circle>
               <path d="M12 16v-4m0-4h.01"></path>
             </svg>
-            <span>Facility information is based on available verified map data and community reports.</span>
+            <span>{routeStatus.disclaimer || 'Routes and facilities come from OpenStreetMap. Scores are a guide only — stay alert.'}</span>
           </div>
-          <div>
-            <button
-              onClick={() => onNavigate('facilities')}
-              className="font-medium text-slate-800 hover:text-emerald-700 underline underline-offset-4 decoration-slate-300 hover:decoration-emerald-600 transition-colors"
-            >
-              Explore Nearby Facilities
-            </button>
-          </div>
+          <button
+            onClick={() => onNavigate('facilities')}
+            className="font-medium text-slate-800 hover:text-emerald-700 underline underline-offset-4 decoration-slate-300 hover:decoration-emerald-600 transition-colors whitespace-nowrap"
+          >
+            Explore Nearby Facilities
+          </button>
         </div>
       </footer>
     </div>

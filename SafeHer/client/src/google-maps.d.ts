@@ -67,9 +67,8 @@ declare namespace google {
 }
 
 interface Window {
+  // `google` is kept for Google Identity Services (Google Sign-In) typing in
+  // AuthScreen. The Google Maps JS globals were removed — the app uses the free
+  // OpenStreetMap / Leaflet stack for all mapping.
   google: any;
-  onGoogleMapsLoaded?: () => void;
-  gm_authFailure?: () => void;
-  GOOGLE_MAPS_API_KEY?: string;
-  isGoogleMapsLoaded?: boolean;
 }

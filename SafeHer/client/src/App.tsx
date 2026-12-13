@@ -48,7 +48,15 @@ export const App: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [activeRoute, setActiveRoute] = useState<RouteOption | null>(null);
+  const [routeStatus, setRouteStatus] = useState<{
+    loading: boolean;
+    routingAvailable: boolean;
+    safetyAvailable: boolean;
+    disclaimer: string;
+    message?: string;
+  }>({ loading: false, routingAvailable: true, safetyAvailable: false, disclaimer: '' });
   const [facilities, setFacilities] = useState<Facility[]>([]);
+  const [facilitiesDegraded, setFacilitiesDegraded] = useState(false);
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
   const [searchedDestination, setSearchedDestination] = useState<{
@@ -59,159 +67,71 @@ export const App: React.FC = () => {
     coords: [13.0850, 80.2240]
   });
 
-  const resolveDestinationCoords = (query: string): [number, number] => {
-    const q = (query || '').toLowerCase().trim();
+  // Run live routing from the user's position to real coordinates. All geometry
+  // and metrics come from the backend (OSRM + OpenStreetMap) — nothing is
+  // fabricated. When routing is unavailable we say so honestly instead of
+  // drawing a made-up line.
+  const runRouting = async (destName: string, coords: [number, number]) => {
+    setSearchedDestination({ name: destName, coords });
+    setRouteStatus({ loading: true, routingAvailable: true, safetyAvailable: false, disclaimer: '' });
 
-    // Check facilities first for exact or fuzzy match
-    const fac = facilities.find(f =>
-      f.name.toLowerCase() === q ||
-      f.name.toLowerCase().includes(q) ||
-      q.includes(f.name.toLowerCase())
+    const result = await api.calculateRoutes(userPosition, coords, destName);
+
+    if (!result.routingAvailable || result.routes.length === 0) {
+      setRoutes([]);
+      setActiveRoute(null);
+      setRouteStatus({
+        loading: false,
+        routingAvailable: false,
+        safetyAvailable: false,
+        disclaimer: result.disclaimer || '',
+        message: result.message
+      });
+      showToast('⚠️ Live routing is unavailable right now. Please try again shortly.');
+      return;
+    }
+
+    setRoutes(result.routes);
+    setActiveRoute(result.routes[0]);
+    setRouteStatus({
+      loading: false,
+      routingAvailable: true,
+      safetyAvailable: result.safetyAvailable,
+      disclaimer: result.disclaimer
+    });
+
+    const rec = result.routes.find((r) => r.is_recommended) || result.routes[0];
+    showToast(
+      result.safetyAvailable
+        ? `🛣️ ${result.routes.length} route${result.routes.length === 1 ? '' : 's'} found • recommended: ${rec.name}`
+        : `🛣️ ${result.routes.length} route${result.routes.length === 1 ? '' : 's'} found (safety scores unavailable right now)`
     );
-    if (fac) return [fac.lat, fac.lng];
-
-    const areaMap: { [key: string]: [number, number] } = {
-      'anna nagar': [13.0848, 80.2140],
-      't. nagar': [13.0418, 80.2341],
-      't nagar': [13.0418, 80.2341],
-      'adyar': [13.0012, 80.2565],
-      'velachery': [12.9815, 80.2180],
-      'guindy': [13.0067, 80.2206],
-      'tambaram': [12.9258, 80.1179],
-      'porur': [13.0382, 80.1565],
-      'central': [13.0827, 80.2757],
-      'central station': [13.0827, 80.2757],
-      'chennai central': [13.0827, 80.2757],
-      'marina': [13.0475, 80.2824],
-      'marina beach': [13.0475, 80.2824],
-      'mylapore': [13.0368, 80.2676],
-      'koyambedu': [13.0694, 80.1948],
-      'nungambakkam': [13.0569, 80.2425],
-      'besant nagar': [12.9996, 80.2715],
-      'thiruvanmiyur': [12.9830, 80.2594],
-      'alwarpet': [13.0334, 80.2526],
-      'egmore': [13.0784, 80.2608],
-      'triplicane': [13.0588, 80.2757],
-      'chromepet': [12.9516, 80.1462],
-      'pallavaram': [12.9675, 80.1491],
-      'sholinganallur': [12.9010, 80.2279],
-      'omr': [12.9500, 80.2400],
-      'perungudi': [12.9654, 80.2461],
-      'medavakkam': [12.9171, 80.1923],
-      'kilpauk': [13.0782, 80.2415],
-      'ambattur': [13.1143, 80.1548],
-      'avadi': [13.1186, 80.1008],
-      'poonamallee': [13.0473, 80.0945],
-      'tidel park': [12.9892, 80.2483],
-      'airport': [12.9863, 80.1648]
-    };
-
-    for (const [key, coords] of Object.entries(areaMap)) {
-      if (q.includes(key) || key.includes(q)) {
-        return coords;
-      }
-    }
-
-    let hash = 0;
-    for (let i = 0; i < query.length; i++) hash = (hash << 5) - hash + query.charCodeAt(i);
-    const lat = 12.94 + (Math.abs(hash % 1000) / 1000) * 0.16;
-    const lng = 80.15 + (Math.abs((hash >> 3) % 1000) / 1000) * 0.11;
-    return [Number(lat.toFixed(5)), Number(lng.toFixed(5))];
   };
 
-  const generateRoadGridWaypoints = (start: [number, number], end: [number, number], style: 'safe' | 'shortest' | 'arterial') => {
-    const pts: [number, number][] = [[start[0], start[1]]];
-    const latDiff = end[0] - start[0];
-    const lngDiff = end[1] - start[1];
-    const blocks = 14;
-
-    let curLat = start[0];
-    let curLng = start[1];
-    const latOffset = style === 'safe' ? -0.0035 : style === 'arterial' ? 0.0050 : 0.0008;
-    const lngOffset = style === 'safe' ? 0.0040 : style === 'arterial' ? -0.0045 : -0.0008;
-
-    for (let i = 1; i < blocks; i++) {
-      const progress = i / blocks;
-      const arc = Math.sin(progress * Math.PI);
-      if (i % 2 === 1) {
-        curLng = start[1] + (lngDiff + lngOffset * arc) * progress;
-      } else {
-        curLat = start[0] + (latDiff + latOffset * arc) * progress;
+  // Resolve a destination (from a facility pick with known coords, or a
+  // free-text search via Nominatim) and compute real routes to it.
+  const handleDestinationUpdate = async (destName: string, customCoords?: [number, number]) => {
+    let coords = customCoords;
+    if (!coords) {
+      const matches = await api.searchPlaces(destName, userPosition);
+      if (!matches.length) {
+        showToast(`❓ Couldn't find "${destName}". Try a more specific place or address.`);
+        return;
       }
-      pts.push([Number(curLat.toFixed(5)), Number(curLng.toFixed(5))]);
+      coords = [matches[0].lat, matches[0].lng];
     }
-    pts.push([end[0], end[1]]);
-    return pts;
+    await runRouting(destName, coords);
   };
 
-  const handleDestinationUpdate = (destName: string, customCoords?: [number, number]) => {
-    const coords = customCoords || resolveDestinationCoords(destName);
-    const newDest = { name: destName, coords };
-    setSearchedDestination(newDest);
-
-    const start = userPosition;
-
-    // Immediate road grid routes (no straight lines)
-    setRoutes((prevRoutes) => {
-      return prevRoutes.map((r, idx) => {
-        const style = idx === 0 ? 'safe' : idx === 1 ? 'shortest' : 'arterial';
-        const pts = generateRoadGridWaypoints(start, coords, style);
-        return {
-          ...r,
-          tagline: `Route along roads towards ${destName}`,
-          coordinates: pts
-        };
-      });
-    });
-
-    setActiveRoute((prev) => {
-      if (!prev) return null;
-      const pts = generateRoadGridWaypoints(start, coords, 'safe');
-      return {
-        ...prev,
-        tagline: `Route along roads towards ${destName}`,
-        coordinates: pts
-      };
-    });
-
-    // Asynchronously calculate real road network geometry
-    const beUrl = `/api/routes/calculate?startLat=${start[0]}&startLng=${start[1]}&endLat=${coords[0]}&endLng=${coords[1]}&destName=${encodeURIComponent(destName)}`;
-    fetch(beUrl)
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && data.routes && data.routes.length === 3) {
-          setRoutes((prevRoutes) => {
-            return prevRoutes.map((r, idx) => {
-              const road = data.routes[idx];
-              if (road && road.waypoints && road.waypoints.length > 5) {
-                return {
-                  ...r,
-                  distance_km: parseFloat(road.distance) || r.distance_km,
-                  duration_min: parseInt(road.time) || r.duration_min,
-                  coordinates: road.waypoints
-                };
-              }
-              return r;
-            });
-          });
-
-          setActiveRoute((prev) => {
-            if (!prev) return null;
-            const road = data.routes[0];
-            return {
-              ...prev,
-              distance_km: parseFloat(road.distance) || prev.distance_km,
-              duration_min: parseInt(road.time) || prev.duration_min,
-              coordinates: road.waypoints
-            };
-          });
-
-          showToast(`🛣️ Routes aligned according to roads in the map! (${data.routes[0].waypoints.length} road coordinates)`);
-        }
-      })
-      .catch(() => {
-        showToast(`📍 Route generated towards ${destName}`);
-      });
+  // Resolve a typed origin to real coordinates and move the user's position
+  // there (used when someone types an origin other than their live location).
+  const resolveAndSetOrigin = async (orig: string) => {
+    const matches = await api.searchPlaces(orig, userPosition);
+    if (matches.length) {
+      handleUserPositionChange(matches[0].lat, matches[0].lng, matches[0].shortName || orig);
+    } else {
+      showToast(`❓ Couldn't find origin "${orig}".`);
+    }
   };
 
   // Live simulation & Real GPS states with persistent user preference
@@ -251,47 +171,20 @@ export const App: React.FC = () => {
 
   const waypointIndexRef = useRef(0);
 
-  // Reverse geocoding helper - resolves real neighborhood/locality name from GPS coordinates
+  // Reverse geocoding — resolves a real neighbourhood/locality name from GPS
+  // coordinates via the backend's Nominatim (OpenStreetMap) endpoint. If it is
+  // unavailable we show the raw coordinates, never an invented place name.
   const reverseGeocode = async (lat: number, lng: number): Promise<string> => {
-    try {
-      // 1. Google Maps JS API Geocoder (if available in window.google.maps)
-      if (typeof window !== 'undefined' && window.google && window.google.maps && window.google.maps.Geocoder) {
-        try {
-          const geocoder = new window.google.maps.Geocoder();
-          const response = await geocoder.geocode({ location: { lat, lng } });
-          if (response && response.results && response.results.length > 0) {
-            const comp = response.results[0].address_components;
-            const sublocality = comp.find((c: any) => c.types.includes('sublocality') || c.types.includes('neighborhood'))?.long_name;
-            const locality = comp.find((c: any) => c.types.includes('locality'))?.long_name;
-            const city = locality || comp.find((c: any) => c.types.includes('administrative_area_level_2'))?.long_name;
-            const label = sublocality && city ? `${sublocality}, ${city}` : sublocality || city || response.results[0].formatted_address;
-            if (label) {
-              setCurrentAddress(label);
-              return label;
-            }
-          }
-        } catch (e) {}
+    const place = await api.reverseGeocode(lat, lng);
+    if (place) {
+      const label =
+        place.area && place.city ? `${place.area}, ${place.city}`
+        : place.area || place.city || place.address;
+      if (label) {
+        setCurrentAddress(label);
+        return label;
       }
-
-      // 2. High-speed client reverse geocoding via BigDataCloud
-      const bdcRes = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`);
-      if (bdcRes.ok) {
-        const data = await bdcRes.json();
-        if (data) {
-          const sub = data.localityInfo?.administrative?.find((a: any) => a.adminLevel >= 8)?.name;
-          const locality = data.locality || data.city;
-          const state = data.principalSubdivision;
-          const label = sub && locality ? `${sub}, ${locality}` : locality && state ? `${locality}, ${state}` : locality || state;
-          if (label) {
-            setCurrentAddress(label);
-            return label;
-          }
-        }
-      }
-    } catch (e) {
-      console.warn('[Reverse Geocode Warning]', e);
     }
-
     const fallback = `${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`;
     setCurrentAddress(fallback);
     return fallback;
@@ -347,54 +240,22 @@ export const App: React.FC = () => {
       }
     };
 
-    const tryClientIpFallback = async () => {
-      // 1. Direct browser IP Geolocation via ipwho.is (sees actual public client IP directly from browser)
-      try {
-        const res = await fetch('https://ipwho.is/');
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.success && data.latitude && data.longitude) {
-            await applyLocationFix(data.latitude, data.longitude, 25, 'Live Client IP Triangulation');
-            return true;
-          }
-        }
-      } catch (e) {}
-
-      // 2. Direct browser Geolocation via BigDataCloud client API
-      try {
-        const bdcRes = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client');
-        if (bdcRes.ok) {
-          const data = await bdcRes.json();
-          if (data && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
-            await applyLocationFix(data.latitude, data.longitude, 30, 'BigDataCloud Network Triangulation');
-            return true;
-          }
-        }
-      } catch (e) {}
-
-      // 3. Fallback to backend endpoint
-      try {
-        const res = await fetch('/api/location/current');
-        if (res.ok) {
-          const ipData = await res.json();
-          if (ipData && ipData.lat && ipData.lng) {
-            await applyLocationFix(ipData.lat, ipData.lng, ipData.accuracy || 30, 'Backend IP Triangulation');
-            return true;
-          }
-        }
-      } catch (e) {}
-
-      return false;
+    // When the device cannot give a real GPS fix we do NOT guess the location
+    // from an IP address (which is often wrong by tens of kilometres and sends
+    // the user's address to a third party). We ask the user to set it manually.
+    const promptManualLocation = () => {
+      if (!positionLocked) {
+        showToast('📍 Location unavailable — tap anywhere on the map or drag the blue pin to set your position.');
+      }
     };
 
-    // 1. Browser Hardware GPS / Sensor
+    // Real device hardware GPS / sensor only.
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       if (typeof navigator.permissions !== 'undefined' && navigator.permissions.query) {
         navigator.permissions.query({ name: 'geolocation' }).then((status) => {
           if (status.state === 'denied') {
             console.warn('[SafeHer GPS] Geolocation permission is blocked in browser settings.');
-            showToast('⚠️ Location blocked in browser. Click the icon in address bar to Allow Location, or tap anywhere on the map.');
-            tryClientIpFallback();
+            showToast('⚠️ Location blocked in browser. Allow location access, or tap anywhere on the map to set your position.');
           }
         }).catch(() => {});
       }
@@ -409,19 +270,14 @@ export const App: React.FC = () => {
       // High-Accuracy Sensor Fix (timeout 12s)
       navigator.geolocation.getCurrentPosition(
         (pos) => applyLocationFix(pos.coords.latitude, pos.coords.longitude, Math.round(pos.coords.accuracy || 8), 'High-Accuracy Sensor Fix'),
-        async (err) => {
+        (err) => {
           console.warn('[Browser GPS Warning]', err.message);
-          if (!positionLocked) {
-            const ok = await tryClientIpFallback();
-            if (!ok && err.code === 1) {
-              showToast('📍 Tap anywhere on map or drag the blue pin to pinpoint your location.');
-            }
-          }
+          promptManualLocation();
         },
         { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
       );
     } else {
-      await tryClientIpFallback();
+      promptManualLocation();
     }
   };
 
@@ -467,28 +323,38 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Initial Data Fetch
+  // Initial Data Fetch. Routes are NOT prefetched — they are computed live only
+  // once a destination is chosen. Facilities load from the user's real position
+  // in a separate effect below.
   useEffect(() => {
     const initData = async () => {
-      const [profData, routesData, facilitiesData, contactsData, sessionData] =
-        await Promise.all([
-          api.getProfile(),
-          api.getRoutes(),
-          api.getFacilities(),
-          api.getContacts(),
-          api.getLiveSession('7f3a9d24')
-        ]);
-
+      const [profData, contactsData, sessionData] = await Promise.all([
+        api.getProfile(),
+        api.getContacts(),
+        api.getLiveSession('7f3a9d24')
+      ]);
       setProfile(profData);
-      setRoutes(routesData);
-      setActiveRoute(routesData[0]);
-      setFacilities(facilitiesData);
       setContacts(contactsData);
       setLiveSession(sessionData);
     };
-
     initData();
   }, []);
+
+  // Load real nearby facilities from the user's live position (OpenStreetMap).
+  // Shared by SOS "Emergency Support" and as the Nearby Facilities seed. Honest
+  // degradation: on failure we keep the list empty and flag it, never invent POIs.
+  useEffect(() => {
+    let cancelled = false;
+    const [lat, lng] = userPosition;
+    if (typeof lat !== 'number' || typeof lng !== 'number') return;
+    (async () => {
+      const result = await api.getFacilities({ lat, lng });
+      if (cancelled) return;
+      setFacilities(result.facilities);
+      setFacilitiesDegraded(result.degraded);
+    })();
+    return () => { cancelled = true; };
+  }, [userPosition[0], userPosition[1]]);
 
   // Real-time Socket.IO Listeners
   useEffect(() => {
@@ -611,7 +477,7 @@ export const App: React.FC = () => {
             onSuccess={(u) => {
               localStorage.setItem('safeher_user_session', JSON.stringify(u));
               setIsAuthenticated(true);
-              setProfile((prev) => prev ? { ...prev, full_name: u.name || u.full_name || 'Priya', email: u.email } : null);
+              setProfile((prev) => prev ? { ...prev, full_name: u.name || u.full_name || prev.full_name, email: u.email } : null);
               setCurrentScreen('home');
             }}
             showToast={showToast}
@@ -633,15 +499,14 @@ export const App: React.FC = () => {
                 gpsAccuracy={gpsAccuracy}
                 onDetectGps={() => detectLiveGps(true)}
                 onUserPositionChange={handleUserPositionChange}
-                onUpdateOriginDestination={(orig, dest, newOriginCoords) => {
+                onUpdateOriginDestination={async (orig, dest, newOriginCoords) => {
                   if (newOriginCoords) {
                     handleUserPositionChange(newOriginCoords[0], newOriginCoords[1], orig);
                   } else if (orig && !orig.startsWith('Current Location')) {
-                    const coords = resolveDestinationCoords(orig);
-                    handleUserPositionChange(coords[0], coords[1], orig);
+                    await resolveAndSetOrigin(orig);
                   }
                   if (dest) {
-                    handleDestinationUpdate(dest);
+                    await handleDestinationUpdate(dest);
                   }
                 }}
               />
@@ -651,6 +516,8 @@ export const App: React.FC = () => {
               <RouteOptions
                 onNavigate={setCurrentScreen}
                 routes={routes}
+                routeStatus={routeStatus}
+                onRetry={() => handleDestinationUpdate(searchedDestination.name, searchedDestination.coords)}
                 destination={searchedDestination}
                 onSelectRouteForNavigation={(route) => {
                   setActiveRoute(route);
@@ -660,7 +527,7 @@ export const App: React.FC = () => {
               />
             )}
 
-            {currentScreen === 'navigation' && (
+            {currentScreen === 'navigation' && (activeRoute || routes[0]) ? (
               <LiveNavigation
                 onNavigate={setCurrentScreen}
                 activeRoute={activeRoute || routes[0]}
@@ -669,7 +536,20 @@ export const App: React.FC = () => {
                 isSimulating={isSimulatingGps}
                 onToggleSimulation={handleToggleGps}
               />
-            )}
+            ) : currentScreen === 'navigation' ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-10">
+                <div className="text-4xl mb-3">🧭</div>
+                <h2 className="text-lg font-bold text-slate-900">No active route</h2>
+                <p className="text-sm text-slate-500 mt-2 max-w-sm">Choose a destination on the map and pick a route to start navigation.</p>
+                <button
+                  type="button"
+                  onClick={() => setCurrentScreen('home')}
+                  className="mt-6 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold transition"
+                >
+                  Go to map
+                </button>
+              </div>
+            ) : null}
 
             {currentScreen === 'share' && (
               <ShareLiveLocation

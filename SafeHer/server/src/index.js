@@ -19,6 +19,7 @@ import profileRouter from './routes/profile.js';
 import contactsRouter from './routes/contacts.js';
 import facilitiesRouter from './routes/facilities.js';
 import routesRouter from './routes/routes.js';
+import geoRouter from './routes/geo.js';
 import { createLiveRouter } from './routes/live.js';
 import { createSosRouter } from './routes/sos.js';
 import { createShareRouter } from './routes/share.js';
@@ -131,8 +132,9 @@ app.use('/api/auth', authLimiter, authRouter);
 app.use('/api/admin', requireAdmin, adminRouter);        // admin only
 app.use('/api/profile', authenticate, profileRouter);    // authenticated owner
 app.use('/api/contacts', authenticate, contactsRouter);  // authenticated owner
-app.use('/api/facilities', facilitiesRouter);            // public read
-app.use('/api/routes', routesRouter);                    // public read
+app.use('/api/facilities', facilitiesRouter);            // public read (live OSM)
+app.use('/api/routes', routesRouter);                    // public read (live OSRM)
+app.use('/api/geo', geoRouter);                          // public read (Nominatim)
 app.use('/api/live', createLiveRouter(io));              // GET public (share link), writes authenticated (in-router)
 app.use('/api/sos', authenticate, createSosRouter(io));  // authenticated
 app.use('/api/share', createShareRouter(io));            // GET public (token), writes authenticated+owner (in-router)
