@@ -76,9 +76,17 @@ export const memoryStore = {
 
 // Sharing tuning constants.
 export const SHARE_EXPIRY_HOURS = 2;        // a live link is valid for 2 hours
-export const SHARE_ARRIVAL_KM = 0.12;       // ~120 m counts as "arrived"
+export const SHARE_ARRIVAL_KM = 0.12;       // ~120 m counts as "near the destination"
 export const SHARE_HISTORY_MAX = 500;       // cap stored points per session
 export const SHARE_PURGE_HOURS = 24;        // delete ended/old sessions after 24h
+// Arrival is only declared after this many CONSECUTIVE fixes land within the
+// arrival radius. A single noisy GPS jump near the destination must not end
+// live sharing while the person is still travelling.
+export const SHARE_ARRIVAL_CONFIRMATIONS = Number(process.env.SHARE_ARRIVAL_CONFIRMATIONS || 3);
+// A fix only counts toward (or against) the arrival streak when it is at least
+// this accurate; fuzzier fixes are treated as inconclusive and leave the streak
+// unchanged, so poor accuracy neither falsely confirms nor falsely resets arrival.
+export const SHARE_ARRIVAL_MAX_ACCURACY_M = Number(process.env.SHARE_ARRIVAL_MAX_ACCURACY_M || 150);
 
 // ---------------------------------------------------------------------------
 // Demo credentials. Passwords are hashed with bcrypt and never stored in clear.
@@ -352,6 +360,7 @@ export const db = {
       history: [],                   // [{ lat, lng, at }]
       active: true,
       arrived: false,
+      arrivalStreak: 0,              // consecutive accurate fixes within the arrival radius
       stoppedReason: null,           // 'manual' | 'arrival' | 'expired'
       createdAt: now,
       updatedAt: now,
@@ -404,11 +413,23 @@ export const db = {
     }
     session.updatedAt = fix.at;
 
-    // Reliable arrival detection: within SHARE_ARRIVAL_KM of the destination.
+    // Reliable arrival detection. Instead of ending the session on a single fix
+    // within SHARE_ARRIVAL_KM (which a momentary GPS jump could trigger while the
+    // person is still en route), we require SHARE_ARRIVAL_CONFIRMATIONS
+    // consecutive accurate fixes inside the radius. Low-accuracy fixes are
+    // inconclusive and leave the streak untouched.
     let arrived = false;
     if (session.destination) {
       const d = calculateDistanceKm(fix.lat, fix.lng, session.destination.lat, session.destination.lng);
-      if (d <= SHARE_ARRIVAL_KM) {
+      const withinRadius = d <= SHARE_ARRIVAL_KM;
+      const accurateEnough = fix.accuracy == null || fix.accuracy <= SHARE_ARRIVAL_MAX_ACCURACY_M;
+
+      if (accurateEnough) {
+        session.arrivalStreak = withinRadius ? (session.arrivalStreak || 0) + 1 : 0;
+      }
+      // else: fix too fuzzy to trust → streak unchanged (neither confirm nor reset).
+
+      if ((session.arrivalStreak || 0) >= SHARE_ARRIVAL_CONFIRMATIONS) {
         arrived = true;
         session.arrived = true;
         session.active = false;
@@ -416,7 +437,14 @@ export const db = {
         session.endedAt = Date.now();
       }
     }
-    return { ok: true, status: 'ok', session, arrived };
+    return {
+      ok: true,
+      status: 'ok',
+      session,
+      arrived,
+      arrivalStreak: session.arrivalStreak || 0,
+      confirmationsNeeded: SHARE_ARRIVAL_CONFIRMATIONS
+    };
   },
 
   // Owner-only stop. Returns { ok, status, session }.

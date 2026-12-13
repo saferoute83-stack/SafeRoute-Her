@@ -288,7 +288,7 @@ export const api = {
   async updateShareLocation(
     token: string,
     fix: { lat: number; lng: number; accuracy?: number; address?: string; battery?: number }
-  ): Promise<{ success: boolean; arrived?: boolean; active?: boolean; status?: string }> {
+  ): Promise<{ success: boolean; arrived?: boolean; active?: boolean; status?: string; arrivalStreak?: number; confirmationsNeeded?: number }> {
     const res = await fetch(`${API_BASE}/share/${token}/location`, {
       method: 'POST',
       headers: authHeaders(),

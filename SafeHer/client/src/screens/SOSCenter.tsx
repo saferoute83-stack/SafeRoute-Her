@@ -84,6 +84,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
 
   const watchIdRef = useRef<number | null>(null);
   const lastPostRef = useRef<number>(0);
+  const arrivalHintShownRef = useRef<boolean>(false);
 
   // Clean up the geolocation watcher if the screen unmounts.
   useEffect(() => () => stopWatching(), []);
@@ -114,7 +115,20 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           stopWatching();
           setShare(null);
           setQueue(null);
+          arrivalHintShownRef.current = false;
           showToast(r.arrived ? '✅ You reached your destination — live sharing stopped automatically.' : 'Live location sharing ended.');
+          return;
+        }
+        // Arrival is confirmed over several consecutive fixes (so one stray GPS
+        // reading can't end sharing early). Give a quiet, one-time heads-up while
+        // those confirmations build, and clear it if the person moves on again.
+        if (r && typeof r.arrivalStreak === 'number') {
+          if (r.arrivalStreak > 0 && !arrivalHintShownRef.current) {
+            arrivalHintShownRef.current = true;
+            showToast('📍 Looks like you\'re arriving — confirming before sharing stops.');
+          } else if (r.arrivalStreak === 0) {
+            arrivalHintShownRef.current = false;
+          }
         }
       },
       (err) => {

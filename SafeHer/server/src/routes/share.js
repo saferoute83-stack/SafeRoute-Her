@@ -77,7 +77,14 @@ export function createShareRouter(io) {
       }
     }
 
-    res.json({ success: true, arrived: result.arrived, active: result.session.active, stoppedReason: result.session.stoppedReason });
+    res.json({
+      success: true,
+      arrived: result.arrived,
+      active: result.session.active,
+      stoppedReason: result.session.stoppedReason,
+      arrivalStreak: result.arrivalStreak,
+      confirmationsNeeded: result.confirmationsNeeded
+    });
   });
 
   // STOP sharing (authenticated owner only).

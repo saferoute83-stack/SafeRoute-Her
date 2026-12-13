@@ -6,7 +6,9 @@ import {
   db,
   memoryStore,
   MAX_TRUSTED_CONTACTS,
-  SHARE_PURGE_HOURS
+  SHARE_PURGE_HOURS,
+  SHARE_ARRIVAL_CONFIRMATIONS,
+  SHARE_ARRIVAL_MAX_ACCURACY_M
 } from '../src/supabase.js';
 
 // ---------------------------------------------------------------------------
@@ -99,21 +101,65 @@ test('share: a non-owner cannot update or stop (403 logic)', () => {
   assert.equal(db.getShareSession(s.token).active, true);
 });
 
-test('share: reaching the destination auto-stops the session (arrival)', () => {
+test('share: arrival needs consecutive confirmations, not a single fix', () => {
   const dest = { name: 'Home', lat: 13.1, lng: 80.25 };
   const s = db.createShareSession('owner-4', { ownerName: 'Priya', destination: dest });
-  // First fix far away → not arrived.
-  let r = db.updateShareLocation(s.token, 'owner-4', { lat: 12.9, lng: 80.1 });
+
+  // Far away → not arrived, streak 0.
+  let r = db.updateShareLocation(s.token, 'owner-4', { lat: 12.9, lng: 80.1, accuracy: 15 });
   assert.equal(r.arrived, false);
-  assert.equal(r.session.active, true);
-  // Fix at the destination → arrived, session ends.
-  r = db.updateShareLocation(s.token, 'owner-4', { lat: dest.lat, lng: dest.lng });
+  assert.equal(r.arrivalStreak, 0);
+  assert.equal(r.confirmationsNeeded, SHARE_ARRIVAL_CONFIRMATIONS);
+
+  // The first (N-1) accurate fixes at the destination must NOT end the session —
+  // this is the key fix: one noisy jump near the destination cannot stop sharing.
+  for (let i = 1; i < SHARE_ARRIVAL_CONFIRMATIONS; i++) {
+    r = db.updateShareLocation(s.token, 'owner-4', { lat: dest.lat, lng: dest.lng, accuracy: 15 });
+    assert.equal(r.arrived, false, `fix ${i} should not yet be arrival`);
+    assert.equal(r.session.active, true);
+    assert.equal(r.arrivalStreak, i);
+  }
+
+  // The Nth consecutive fix confirms arrival and ends the session.
+  r = db.updateShareLocation(s.token, 'owner-4', { lat: dest.lat, lng: dest.lng, accuracy: 15 });
   assert.equal(r.arrived, true);
   assert.equal(r.session.active, false);
   assert.equal(r.session.stoppedReason, 'arrival');
-  // Recipient view now reports ended; further updates are refused.
+
+  // Recipient view reports ended; further updates are refused.
   assert.equal(db.getPublicShareView(s.token).status, 'ended');
   assert.equal(db.updateShareLocation(s.token, 'owner-4', { lat: 1, lng: 1 }).status, 'ended');
+});
+
+test('share: leaving the arrival radius resets the confirmation streak', () => {
+  const dest = { name: 'Home', lat: 13.1, lng: 80.25 };
+  const s = db.createShareSession('owner-arr-reset', { ownerName: 'Priya', destination: dest });
+
+  // Two accurate in-radius fixes build the streak toward arrival...
+  db.updateShareLocation(s.token, 'owner-arr-reset', { lat: dest.lat, lng: dest.lng, accuracy: 15 });
+  let r = db.updateShareLocation(s.token, 'owner-arr-reset', { lat: dest.lat, lng: dest.lng, accuracy: 15 });
+  assert.equal(r.arrivalStreak, 2);
+
+  // ...but a fix clearly outside the radius resets it (the person moved on).
+  r = db.updateShareLocation(s.token, 'owner-arr-reset', { lat: 12.9, lng: 80.1, accuracy: 15 });
+  assert.equal(r.arrivalStreak, 0);
+  assert.equal(r.session.active, true);
+});
+
+test('share: a low-accuracy fix is inconclusive and does not change the streak', () => {
+  const dest = { name: 'Home', lat: 13.1, lng: 80.25 };
+  const s = db.createShareSession('owner-arr-acc', { ownerName: 'Priya', destination: dest });
+
+  // One good confirmation.
+  let r = db.updateShareLocation(s.token, 'owner-arr-acc', { lat: dest.lat, lng: dest.lng, accuracy: 15 });
+  assert.equal(r.arrivalStreak, 1);
+
+  // A very fuzzy fix at the destination must neither confirm nor reset.
+  r = db.updateShareLocation(s.token, 'owner-arr-acc', {
+    lat: dest.lat, lng: dest.lng, accuracy: SHARE_ARRIVAL_MAX_ACCURACY_M + 500
+  });
+  assert.equal(r.arrivalStreak, 1);
+  assert.equal(r.session.active, true);
 });
 
 test('share: manual stop ends the session', () => {
