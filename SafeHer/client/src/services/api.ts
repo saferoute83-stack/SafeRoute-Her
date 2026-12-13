@@ -40,7 +40,12 @@ function mapRoute(r: any): RouteOption {
   };
 }
 
-const API_BASE = '/api';
+// On the website the UI and API share an origin, so a relative '/api' works.
+// The packaged Android app (Capacitor) has no server of its own, so it must call
+// an absolute backend URL — set VITE_API_BASE at build time, e.g.
+//   VITE_API_BASE=https://api.yourdomain.com/api npm run build
+// Trailing slashes are trimmed so both '/api' and '.../api/' behave the same.
+const API_BASE = (import.meta.env.VITE_API_BASE || '/api').replace(/\/+$/, '');
 
 // The signed JWT is saved at login (AuthScreen) under this key. Every call to a
 // protected endpoint must send it as `Authorization: Bearer <token>`, otherwise

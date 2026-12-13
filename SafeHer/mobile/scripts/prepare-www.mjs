@@ -6,6 +6,15 @@
 // Then:                      npm run prepare:www   (or add:android / sync)
 //
 // The React build is the single canonical UI for web and Android.
+//
+// IMPORTANT for Android: a packaged app is served from a file:// / capacitor://
+// origin, so it cannot use the website's relative "/api" and same-origin socket.
+// Point the build at your deployed backend by setting these when building the
+// client, BEFORE running prepare:www:
+//   VITE_API_BASE=https://your-backend.example.com/api \
+//   VITE_SOCKET_URL=https://your-backend.example.com \
+//     npm --prefix ../client run build
+// (On the website both default to same-origin, so leave them unset for web.)
 import { cp, mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -30,8 +39,10 @@ async function run() {
   // Ship the same React build the website uses.
   await cp(clientDist, www, { recursive: true });
   console.log('[prepare-www] Copied the React build (client/dist) into', www);
-  console.log('[prepare-www] NOTE: set the backend API base URL for the packaged app');
-  console.log('              (a bundled app cannot use relative /api). See DELIVERABLES-SOS.md.');
+  console.log('[prepare-www] NOTE: a packaged app cannot use the website\'s relative /api.');
+  console.log('              Rebuild the client with VITE_API_BASE + VITE_SOCKET_URL pointing');
+  console.log('              at your deployed backend, then re-run prepare:www.');
+  console.log('              See DELIVERABLES-ANDROID-SUPABASE.md.');
 }
 
 run().catch((err) => {

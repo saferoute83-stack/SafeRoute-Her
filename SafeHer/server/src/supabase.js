@@ -536,6 +536,10 @@ export const db = {
     const user = memoryStore.users.find(u => u.id === userId);
     if (user) {
       user.status = status;
+      if (supabase) {
+        try { await supabase.from('users').update({ status }).eq('id', userId); }
+        catch (e) { console.warn('[DB] updateUserStatus mirror failed:', e.message); }
+      }
       return user;
     }
     return null;
@@ -543,6 +547,10 @@ export const db = {
 
   async deleteUser(userId) {
     memoryStore.users = memoryStore.users.filter(u => u.id !== userId);
+    if (supabase) {
+      try { await supabase.from('users').delete().eq('id', userId); }
+      catch (e) { console.warn('[DB] deleteUser mirror failed:', e.message); }
+    }
     return { success: true };
   },
 
@@ -707,12 +715,16 @@ export const db = {
 
   async addActivityLog(log) {
     const newLog = {
-      id: `log-${Date.now()}`,
+      id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       timestamp: new Date().toISOString(),
       level: 'INFO',
       ...log
     };
     memoryStore.activityLogs.unshift(newLog);
+    if (supabase) {
+      try { await supabase.from('activity_logs').insert(newLog); }
+      catch (e) { console.warn('[DB] addActivityLog mirror failed:', e.message); }
+    }
     return newLog;
   },
 
@@ -728,6 +740,10 @@ export const db = {
       ...entry
     };
     memoryStore.auditLogs.unshift(newAudit);
+    if (supabase) {
+      try { await supabase.from('audit_logs').insert(newAudit); }
+      catch (e) { console.warn('[DB] addAuditLog mirror failed:', e.message); }
+    }
     return newAudit;
   },
 
@@ -752,6 +768,10 @@ export const db = {
       return { ok: false, status: 'forbidden', error: 'You cannot change your own role.' };
     }
     user.role = newRole;
+    if (supabase) {
+      try { await supabase.from('users').update({ role: newRole }).eq('id', targetId); }
+      catch (e) { console.warn('[DB] updateUserRole mirror failed:', e.message); }
+    }
     return { ok: true, status: 'ok', user: sanitizeUser(user) };
   },
 
@@ -787,6 +807,10 @@ export const db = {
       publishedAt: null
     };
     memoryStore.announcements.unshift(ann);
+    if (supabase) {
+      try { await supabase.from('announcements').insert(serializeAnnouncement(ann)); }
+      catch (e) { console.warn('[DB] createAnnouncement mirror failed:', e.message); }
+    }
     return { ok: true, status: 'ok', announcement: ann };
   },
 
@@ -797,13 +821,22 @@ export const db = {
     if (body != null) ann.body = String(body).trim().slice(0, 4000) || ann.body;
     if (severity != null && ['info', 'warning', 'critical'].includes(severity)) ann.severity = severity;
     ann.updatedAt = Date.now();
+    if (supabase) {
+      try { await supabase.from('announcements').update(serializeAnnouncement(ann)).eq('id', id); }
+      catch (e) { console.warn('[DB] updateAnnouncement mirror failed:', e.message); }
+    }
     return { ok: true, status: 'ok', announcement: ann };
   },
 
   async deleteAnnouncement(id) {
     const before = memoryStore.announcements.length;
     memoryStore.announcements = memoryStore.announcements.filter(a => a.id !== id);
-    return { ok: before !== memoryStore.announcements.length, status: 'ok' };
+    const removed = before !== memoryStore.announcements.length;
+    if (removed && supabase) {
+      try { await supabase.from('announcements').delete().eq('id', id); }
+      catch (e) { console.warn('[DB] deleteAnnouncement mirror failed:', e.message); }
+    }
+    return { ok: removed, status: 'ok' };
   },
 
   // Publish a draft: fan out a notification to every user. Idempotent — a
@@ -819,9 +852,10 @@ export const db = {
     ann.updatedAt = ann.publishedAt;
 
     let notified = 0;
+    const fanned = [];
     for (const u of memoryStore.users) {
       if (!memoryStore.notificationsByUser[u.id]) memoryStore.notificationsByUser[u.id] = [];
-      memoryStore.notificationsByUser[u.id].unshift({
+      const notif = {
         id: `ntf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         userId: u.id,
         announcementId: ann.id,
@@ -830,8 +864,16 @@ export const db = {
         severity: ann.severity,
         createdAt: Date.now(),
         read: false
-      });
+      };
+      memoryStore.notificationsByUser[u.id].unshift(notif);
+      fanned.push(notif);
       notified++;
+    }
+    if (supabase) {
+      try {
+        await supabase.from('announcements').update(serializeAnnouncement(ann)).eq('id', ann.id);
+        if (fanned.length) await supabase.from('notifications').insert(fanned.map(serializeNotification));
+      } catch (e) { console.warn('[DB] publishAnnouncement mirror failed:', e.message); }
     }
     return { ok: true, status: 'ok', announcement: ann, notified };
   },
@@ -851,12 +893,58 @@ export const db = {
     const list = memoryStore.notificationsByUser[userId] || [];
     const n = list.find(x => x.id === notifId);
     if (n) n.read = true;
+    if (n && supabase) {
+      try { await supabase.from('notifications').update({ read: true }).eq('id', notifId).eq('user_id', userId); }
+      catch (e) { console.warn('[DB] markNotificationRead mirror failed:', e.message); }
+    }
     return { ok: !!n };
   },
 
   async markAllNotificationsRead(userId) {
     const list = memoryStore.notificationsByUser[userId] || [];
     list.forEach(n => { n.read = true; });
+    if (supabase) {
+      try { await supabase.from('notifications').update({ read: true }).eq('user_id', userId); }
+      catch (e) { console.warn('[DB] markAllNotificationsRead mirror failed:', e.message); }
+    }
     return { ok: true, count: list.length };
   }
 };
+
+// ---------------------------------------------------------------------------
+// Serializers for the optional Supabase mirror. The in-memory objects use
+// camelCase + epoch-millis timestamps; the SQL tables use snake_case + ISO
+// timestamps. These map between the two so the mirror writes clean rows
+// without changing the in-memory shape the app and tests rely on.
+// ---------------------------------------------------------------------------
+function toIso(ms) {
+  return typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+function serializeAnnouncement(a) {
+  return {
+    id: a.id,
+    title: a.title,
+    body: a.body,
+    severity: a.severity,
+    status: a.status,
+    created_by_id: a.createdBy?.id || null,
+    created_by_name: a.createdBy?.name || null,
+    created_at: toIso(a.createdAt),
+    updated_at: toIso(a.updatedAt),
+    published_at: toIso(a.publishedAt)
+  };
+}
+
+function serializeNotification(n) {
+  return {
+    id: n.id,
+    user_id: n.userId,
+    announcement_id: n.announcementId,
+    title: n.title,
+    body: n.body,
+    severity: n.severity,
+    created_at: toIso(n.createdAt),
+    read: !!n.read
+  };
+}
