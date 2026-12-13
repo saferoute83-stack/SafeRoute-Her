@@ -332,7 +332,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                   <strong>Automated Expiry:</strong> All live tracking links automatically terminate after 2 hours or when you tap 'Stop Sharing'.
                 </p>
                 <p>
-                  <strong>Community Reports:</strong> Anonymized safety alert pins contribute to community awareness without revealing your identity.
+                  <strong>You stay in control:</strong> location links are shared only through apps you choose (e.g. WhatsApp), and SafeHer never sends a message on your behalf — you always press Send yourself.
                 </p>
               </div>
             )}
@@ -340,8 +340,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             {activeSubModal === 'about' && (
               <div className="space-y-2 text-xs text-slate-600">
                 <p className="font-semibold text-slate-800">SafeHer Route v2.0</p>
-                <p>Empowering women with secure mobility, community-verified lighting & safety metrics, and instant SOS dispatch.</p>
-                <p className="pt-2 text-slate-400">Built with React, Vite, TypeScript, Tailwind CSS, Google Maps Platform, Node.js + Express, and Supabase.</p>
+                <p>Empowering women with secure mobility, live location sharing with trusted contacts, and quick access to emergency support. SafeHer is a safety aid, not a replacement for official emergency services.</p>
+                <p className="pt-2 text-slate-400">Built with React, Vite, TypeScript, Tailwind CSS, OpenStreetMap (Leaflet, OSRM, Nominatim), Node.js + Express, and Supabase.</p>
               </div>
             )}
 

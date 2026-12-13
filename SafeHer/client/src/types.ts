@@ -127,7 +127,6 @@ export interface UserProfile {
     voice_guidance: boolean;
     auto_share_on_sos: boolean;
     vibration_alert: boolean;
-    community_notifications: boolean;
   };
 }
 
@@ -158,6 +157,7 @@ export interface SOSEvent {
   lat: number;
   lng: number;
   location_name: string;
-  status: 'ACTIVE' | 'DISPATCHED' | 'RESOLVED' | 'CANCELLED';
-  notified_contacts_count: number;
+  status: 'ACTIVE' | 'RESOLVED' | 'CANCELLED';
+  // Count of active trusted contacts the user has (not a claim any were messaged).
+  trusted_contacts_count: number;
 }

@@ -15,8 +15,7 @@ export const initialProfile = {
     offline_maps: true,
     voice_guidance: true,
     auto_share_on_sos: true,
-    vibration_alert: true,
-    community_notifications: true
+    vibration_alert: true
   }
 };
 
@@ -357,9 +356,9 @@ export const initialActivityLogs = [
   {
     id: 'log-3',
     timestamp: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-    level: 'WARN',
-    category: 'COMMUNITY',
-    message: 'New hazard reported at Anna Nagar: Suspicious Activity (High Risk)',
+    level: 'INFO',
+    category: 'SHARING',
+    message: 'A live-location sharing link was created and later stopped by the user',
     ip: '127.0.0.1'
   },
   {

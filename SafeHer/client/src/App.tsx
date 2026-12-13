@@ -386,7 +386,7 @@ export const App: React.FC = () => {
     // Emergency SOS alert broadcast
     socket.on('sos_alert', (data: any) => {
       setIsSosDistressActive(true);
-      showToast(`🚨 ${data.message || 'Distress Alert Dispatched!'}`);
+      showToast(`🚨 ${data.message || 'Emergency SOS activated.'}`);
     });
 
     socket.on('sos_cancelled', () => {
@@ -723,8 +723,13 @@ export const App: React.FC = () => {
         isOpen={isSosModalOpen}
         onClose={() => setIsSosModalOpen(false)}
         userLocation={userPosition}
-        onAlertDispatched={() => {
+        onActivated={() => {
           setIsSosDistressActive(true);
+        }}
+        onShareLocation={() => {
+          setIsSosModalOpen(false);
+          setCurrentScreen('sos');
+          showToast('Pick a trusted contact and press Send in WhatsApp to share your live location.');
         }}
       />
     </div>

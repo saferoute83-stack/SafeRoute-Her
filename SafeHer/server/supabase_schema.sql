@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     work_address TEXT DEFAULT 'Tidel Park, Tharamani, Chennai',
     battery_level INTEGER DEFAULT 72,
     status TEXT DEFAULT 'Safe',
-    settings JSONB DEFAULT '{"night_mode": false, "offline_maps": true, "voice_guidance": true, "auto_share_on_sos": true, "vibration_alert": true, "community_notifications": true}'::jsonb,
+    settings JSONB DEFAULT '{"night_mode": false, "offline_maps": true, "voice_guidance": true, "auto_share_on_sos": true, "vibration_alert": true}'::jsonb,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -176,7 +176,7 @@ CREATE TABLE IF NOT EXISTS public.sos_events (
     lng DOUBLE PRECISION NOT NULL,
     location_name TEXT NOT NULL DEFAULT 'Current Location',
     status TEXT NOT NULL DEFAULT 'ACTIVE',
-    notified_contacts_count INTEGER DEFAULT 5,
+    trusted_contacts_count INTEGER DEFAULT 0,
     timestamp TIMESTAMPTZ DEFAULT NOW(),
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -222,13 +222,29 @@ CREATE TABLE IF NOT EXISTS public.users (
     phone TEXT,
     role TEXT DEFAULT 'user',
     status TEXT DEFAULT 'Active',
+    -- bcrypt hash of the password (never the plaintext). Nullable: Google-only
+    -- accounts have no local password. The server reads/writes this with the
+    -- SERVICE-ROLE key, which bypasses RLS; see the restrictive policy below.
+    password_hash TEXT,
+    auth_provider TEXT DEFAULT 'password',
+    google_sub TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     last_active TIMESTAMPTZ DEFAULT NOW()
 );
+-- Bring an older users table up to date.
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS auth_provider TEXT DEFAULT 'password';
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 
+-- SECURITY: the users table holds password hashes, so it must NOT be readable
+-- with the public (anon) key. The server uses the service-role key, which
+-- bypasses RLS entirely, so a policy that denies RLS-constrained access blocks
+-- the anon key while leaving the server fully functional. Never expose the
+-- service-role key in frontend code.
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "users_open_policy" ON public.users;
-CREATE POLICY "users_open_policy" ON public.users FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "users_service_only" ON public.users;
+CREATE POLICY "users_service_only" ON public.users FOR ALL USING (false) WITH CHECK (false);
 
 -- Role model: 'user' < 'admin' < 'super_admin'. super_admin is seed-only and is
 -- never grantable through the API. These seeds mirror server/src/mockData.js.

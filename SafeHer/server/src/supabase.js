@@ -117,6 +117,31 @@ export function sanitizeUser(user) {
   return safe;
 }
 
+// Persist a FULL user row to Supabase (including the bcrypt password_hash so
+// password login survives restarts). Best-effort: a failure never breaks the
+// in-memory path. The users table is service-role only (see schema), so the
+// hash is never exposed to the public anon key. Never log the hash.
+async function persistUserRow(user) {
+  if (!supabase || !user) return;
+  try {
+    await supabase.from('users').upsert({
+      id: user.id,
+      full_name: user.full_name,
+      email: (user.email || '').toLowerCase(),
+      phone: user.phone || '',
+      role: user.role || 'user',
+      status: user.status || 'Active',
+      password_hash: user.password_hash || null,
+      auth_provider: user.auth_provider || 'password',
+      google_sub: user.google_sub || null,
+      created_at: user.created_at || new Date().toISOString(),
+      last_active: user.last_active || new Date().toISOString()
+    });
+  } catch (e) {
+    console.warn('[DB] persistUser mirror failed:', e.message);
+  }
+}
+
 // SAF-018: per-user data accessors. A falsy userId falls back to the shared
 // legacy store (kept only for backward compatibility); an authenticated userId
 // always resolves to that user's own isolated records, seeded once from the
@@ -508,7 +533,9 @@ export const db = {
       user_name: prof.full_name,
       timestamp: new Date().toISOString(),
       status: 'ACTIVE',
-      notified_contacts_count: conts.filter(c => c.is_active).length,
+      // Number of active trusted contacts the user HAS available to share with —
+      // not a claim that any were messaged (SafeHer never sends on its own).
+      trusted_contacts_count: conts.filter(c => c.is_active).length,
       ...sosData
     };
     memoryStore.sosEvents.unshift(event);
@@ -574,6 +601,8 @@ export const db = {
       last_active: new Date().toISOString()
     };
     memoryStore.users.unshift(newUser);
+    // Persist so the account survives restarts/redeploys (incl. password hash).
+    await persistUserRow(newUser);
     return sanitizeUser(newUser);
   },
 
@@ -604,10 +633,7 @@ export const db = {
         last_active: new Date().toISOString()
       };
       memoryStore.users.unshift(user);
-      if (supabase) {
-        try { await supabase.from('users').upsert(sanitizeUser(user)); }
-        catch (err) { console.warn('[DB User Upsert]', err.message); }
-      }
+      await persistUserRow(user);
     } else if (!trusted) {
       const ok = user.password_hash && bcrypt.compareSync(password || '', user.password_hash);
       if (!ok) throw new Error('Invalid email or password.');
@@ -642,15 +668,13 @@ export const db = {
         last_active: new Date().toISOString()
       };
       memoryStore.users.unshift(user);
-      if (supabase) {
-        try { await supabase.from('users').upsert(sanitizeUser(user)); }
-        catch (err) { console.warn('[DB User Upsert]', err.message); }
-      }
+      await persistUserRow(user);
     } else {
       // Link Google to an existing (e.g. email+password) account on first use.
       if (!user.auth_provider) user.auth_provider = 'google';
       if (!user.google_sub && google_sub) user.google_sub = google_sub;
       if (!user.full_name && full_name) user.full_name = full_name;
+      await persistUserRow(user);
     }
 
     user.last_active = new Date().toISOString();
@@ -947,4 +971,133 @@ function serializeNotification(n) {
     created_at: toIso(n.createdAt),
     read: !!n.read
   };
+}
+
+// ISO string -> epoch millis (the in-memory shape). Null-safe.
+function toMs(iso) {
+  if (!iso) return null;
+  const t = new Date(iso).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+
+function deserializeAnnouncement(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    severity: row.severity || 'info',
+    status: row.status || 'draft',
+    createdBy: { id: row.created_by_id || null, name: row.created_by_name || 'Admin' },
+    createdAt: toMs(row.created_at) || Date.now(),
+    updatedAt: toMs(row.updated_at) || toMs(row.created_at) || Date.now(),
+    publishedAt: toMs(row.published_at)
+  };
+}
+
+function deserializeNotification(row) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    announcementId: row.announcement_id || null,
+    title: row.title,
+    body: row.body,
+    severity: row.severity || 'info',
+    createdAt: toMs(row.created_at) || Date.now(),
+    read: !!row.read
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Startup hydration. When Supabase is configured, load existing rows into the
+// in-memory store once at boot so user accounts, trusted contacts, announcements
+// and notifications SURVIVE restarts and redeployments. Entirely best-effort:
+// every table is independent and wrapped in try/catch, so a missing table or a
+// transient error never stops the server from starting on the in-memory seed.
+// ---------------------------------------------------------------------------
+export async function hydrateFromSupabase() {
+  if (!supabase) return { hydrated: false, reason: 'no_supabase' };
+  const summary = { hydrated: true };
+
+  // Users — includes password_hash so password login works after a restart.
+  try {
+    const { data, error } = await supabase.from('users').select('*');
+    if (!error && Array.isArray(data)) {
+      for (const row of data) {
+        const idx = memoryStore.users.findIndex((u) => u.id === row.id);
+        if (idx >= 0) {
+          const existing = memoryStore.users[idx];
+          memoryStore.users[idx] = {
+            ...existing,
+            ...row,
+            // Keep an in-memory hash if the DB row carries none (e.g. a seed row
+            // inserted by the SQL script, which has no password_hash).
+            password_hash: row.password_hash || existing.password_hash
+          };
+        } else {
+          memoryStore.users.push(row);
+        }
+      }
+      summary.users = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] users failed:', e.message); }
+
+  // Demo accounts must always be able to log in, even if their DB row has no
+  // password_hash — re-apply the seeded demo passwords where one is missing.
+  for (const user of memoryStore.users) {
+    const pw = DEMO_CREDENTIALS[(user.email || '').toLowerCase()];
+    if (pw && !user.password_hash) user.password_hash = bcrypt.hashSync(pw, 10);
+  }
+
+  // Trusted contacts — grouped per owner so each user's SOS circle is restored.
+  try {
+    const { data, error } = await supabase.from('trusted_contacts').select('*');
+    if (!error && Array.isArray(data) && data.length) {
+      const byUser = {};
+      for (const row of data) {
+        const uid = row.user_id || 'user-priya-01';
+        (byUser[uid] = byUser[uid] || []).push(row);
+      }
+      for (const [uid, list] of Object.entries(byUser)) {
+        memoryStore.contactsByUser[uid] = list;
+      }
+      summary.contacts = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] contacts failed:', e.message); }
+
+  // Announcements (admin broadcasts).
+  try {
+    const { data, error } = await supabase.from('announcements').select('*');
+    if (!error && Array.isArray(data)) {
+      memoryStore.announcements = data.map(deserializeAnnouncement);
+      summary.announcements = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] announcements failed:', e.message); }
+
+  // Notifications (per-user), grouped by owner.
+  try {
+    const { data, error } = await supabase.from('notifications').select('*');
+    if (!error && Array.isArray(data)) {
+      const byUser = {};
+      for (const row of data) {
+        const uid = row.user_id;
+        if (!uid) continue;
+        (byUser[uid] = byUser[uid] || []).push(deserializeNotification(row));
+      }
+      memoryStore.notificationsByUser = byUser;
+      summary.notifications = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] notifications failed:', e.message); }
+
+  // Facilities (admin-managed list) — merge by id, DB rows winning.
+  try {
+    const { data, error } = await supabase.from('nearby_facilities').select('*');
+    if (!error && Array.isArray(data) && data.length) {
+      const byId = new Map(memoryStore.facilities.map((f) => [f.id, f]));
+      for (const row of data) byId.set(row.id, { ...byId.get(row.id), ...row });
+      memoryStore.facilities = Array.from(byId.values());
+      summary.facilities = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] facilities failed:', e.message); }
+
+  return summary;
 }

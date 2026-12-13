@@ -15,18 +15,19 @@ export function createSosRouter(io) {
         note: note || 'Emergency SOS triggered by user!'
       }, req.user && req.user.sub);
 
-      // Real-time broadcast to all connected apps/recipients
+      // Real-time broadcast to any connected dashboards. This is an in-app
+      // signal only — SafeHer does not contact police or message contacts.
       if (io) {
         io.emit('sos_alert', {
           event,
-          message: 'EMERGENCY: SOS Distress alert triggered!',
+          message: 'Emergency SOS activated by a user.',
           timestamp: new Date().toISOString()
         });
       }
 
       res.status(201).json({
         success: true,
-        message: 'Emergency SOS dispatched to Police and Trusted Contacts.',
+        message: 'Emergency mode activated. Use Call 112 and share your live location with a trusted contact.',
         event
       });
     } catch (err) {

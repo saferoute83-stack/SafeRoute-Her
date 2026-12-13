@@ -27,12 +27,19 @@ import authRouter from './routes/auth.js';
 import { createAdminRouter } from './routes/admin.js';
 import { announcementsRouter, notificationsRouter } from './routes/feed.js';
 import { setupSocketIO } from './socket.js';
-import { db } from './supabase.js';
+import { db, hydrateFromSupabase } from './supabase.js';
 
 dotenv.config();
 
 const app = express();
 const server = http.createServer(app);
+
+// Behind a hosting platform's HTTPS proxy/load balancer (Render, Railway, Fly,
+// Nginx, …) the real client runs over HTTPS while this process is reached over
+// HTTP. Trusting the first proxy hop makes req.ip / req.protocol reflect the
+// real client, so express-rate-limit keys on the true IP and secure redirects
+// work. '1' = trust exactly one hop (the platform's proxy), not arbitrary ones.
+app.set('trust proxy', 1);
 
 // CORS allow-list. Set CORS_ORIGINS (comma-separated) in production; defaults to
 // local development origins. Avoids the previous wildcard that allowed any site.
@@ -268,7 +275,23 @@ if (purgeTimer.unref) purgeTimer.unref();
 
 const PORT = process.env.PORT || 5000;
 
-server.listen(PORT, () => {
-  console.log(`[SafeHer Backend] Server running on http://localhost:${PORT}`);
-  console.log(`[SafeHer Backend] Real-time WebSockets initialized.`);
-});
+// Load any existing data from Supabase (if configured) BEFORE accepting
+// traffic, so accounts, trusted contacts, announcements and notifications
+// survive restarts/redeploys. Startup never fails on a hydration error.
+async function start() {
+  try {
+    const summary = await hydrateFromSupabase();
+    if (summary && summary.hydrated) {
+      console.log('[SafeHer DB] Hydrated from Supabase:', JSON.stringify(summary));
+    }
+  } catch (e) {
+    console.warn('[SafeHer DB] Startup hydration failed (continuing on in-memory seed):', e.message);
+  }
+
+  server.listen(PORT, () => {
+    console.log(`[SafeHer Backend] Server running on http://localhost:${PORT}`);
+    console.log(`[SafeHer Backend] Real-time WebSockets initialized.`);
+  });
+}
+
+start();
