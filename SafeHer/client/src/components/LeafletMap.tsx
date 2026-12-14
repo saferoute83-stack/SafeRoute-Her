@@ -1,8 +1,9 @@
-import { GoogleMapComponent, MapMarkerItem, GoogleMapProps } from './GoogleMapComponent';
+import { MapView, MapMarkerItem, MapViewProps } from './MapView';
 
 export type { MapMarkerItem };
-export type LeafletMapProps = GoogleMapProps;
+export type LeafletMapProps = MapViewProps;
 
-// LeafletMap now points directly to Google Maps Platform JavaScript API
-export const LeafletMap = GoogleMapComponent;
-export default GoogleMapComponent;
+// The app's map. Renders with Leaflet using free OpenStreetMap tiles
+// (Esri World Imagery for the optional satellite view) — no Google tiles.
+export const LeafletMap = MapView;
+export default MapView;

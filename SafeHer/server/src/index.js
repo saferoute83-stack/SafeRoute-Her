@@ -111,11 +111,12 @@ app.use(helmet({
       imgSrc: [
         "'self'", 'data:', 'blob:',
         'https://images.unsplash.com',
-        'https://maps.googleapis.com',
         'https://*.googleapis.com',
         'https://*.gstatic.com',
-        // OpenStreetMap raster tiles for the standalone live-tracker page.
-        'https://*.tile.openstreetmap.org'
+        // OpenStreetMap raster tiles (main map + standalone live-tracker page).
+        'https://*.tile.openstreetmap.org',
+        // Esri World Imagery for the optional satellite base layer.
+        'https://server.arcgisonline.com'
       ],
       connectSrc: [
         "'self'", 'ws:', 'wss:',
