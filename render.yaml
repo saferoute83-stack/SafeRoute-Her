@@ -28,3 +28,8 @@ services:
         sync: false                  # paste from Supabase -> Project Settings -> API
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false                  # paste the service_role key (keep secret)
+      - key: GOOGLE_CLIENT_ID
+        sync: false                  # OAuth Web Client ID (NOT secret). Leave blank
+                                     # to disable the Google button; fill in after
+                                     # the site URL exists, then add that URL to the
+                                     # OAuth client's Authorized JavaScript origins.
