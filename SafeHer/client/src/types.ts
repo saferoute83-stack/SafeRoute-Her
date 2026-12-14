@@ -1,6 +1,5 @@
 export type ScreenType =
   | 'auth'
-  | 'landing'
   | 'home'
   | 'routes'
   | 'navigation'

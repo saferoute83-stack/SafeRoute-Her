@@ -19,7 +19,6 @@ import { AddContactModal } from './components/AddContactModal';
 import { EditProfileModal } from './components/EditProfileModal';
 import { SOSDistressModal } from './components/SOSDistressModal';
 
-import { LandingPage } from './screens/LandingPage';
 import { IntroScreen } from './screens/IntroScreen';
 import { HomeMap } from './screens/HomeMap';
 import { RouteOptions } from './screens/RouteOptions';
@@ -548,13 +547,6 @@ export const App: React.FC = () => {
           />
         ) : (
           <>
-            {currentScreen === 'landing' && (
-              <LandingPage
-                onNavigate={setCurrentScreen}
-                onOpenSos={() => setIsSosModalOpen(true)}
-              />
-            )}
-
             {currentScreen === 'home' && (
               <HomeMap
                 onNavigate={setCurrentScreen}
