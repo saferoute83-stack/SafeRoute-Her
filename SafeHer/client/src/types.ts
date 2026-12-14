@@ -9,6 +9,7 @@ export type ScreenType =
   | 'recipient2'
   | 'facilities'
   | 'sos'
+  | 'contacts'
   | 'profile'
   | 'admin';
 

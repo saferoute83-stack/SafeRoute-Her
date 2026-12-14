@@ -42,15 +42,16 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [notifOpen, setNotifOpen] = useState(false);
   return (
     <header className="w-full bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-50 shadow-xs">
-      {/* SOS Alert Bar if active */}
+      {/* Emergency-mode bar if active. Honest: SafeHer does not contact anyone on
+          its own — this only means the user opened emergency mode. */}
       {isSosActive && (
         <div className="bg-red-600 text-white px-4 py-2 text-center text-xs sm:text-sm font-bold flex items-center justify-center gap-2 animate-pulse">
-          <span>🚨 SOS EMERGENCY DISPATCH ACTIVE: Help requested!</span>
+          <span>🚨 Emergency mode is on — call 112 or share your live location.</span>
           <button
             onClick={onOpenSos}
             className="underline ml-2 bg-red-800 px-2 py-0.5 rounded text-xs hover:bg-red-900"
           >
-            View Status
+            Open actions
           </button>
         </div>
       )}
@@ -58,7 +59,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between">
         {/* Brand Logo & Name */}
         <div
-          onClick={() => onNavigate('landing')}
+          onClick={() => onNavigate('home')}
           className="flex items-center gap-3 cursor-pointer group select-none"
           data-purpose="site-logo"
         >
@@ -82,8 +83,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           </span>
         </div>
 
-        {/* Center Desktop Navigation */}
-        <nav className="hidden md:flex items-center gap-6 lg:gap-8 text-sm sm:text-[15px] font-medium text-slate-600">
+        {/* Center Navigation — tablet only; on lg+ the Sidebar replaces this */}
+        <nav className="hidden md:flex lg:hidden items-center gap-6 text-sm font-medium text-slate-600">
           <button
             type="button"
             onClick={() => onNavigate('home')}
@@ -242,21 +243,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </>
             )}
           </div>
-
-          {/* Account / Sign-in Button */}
-          <button
-            type="button"
-            onClick={() => onNavigate('auth')}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-              currentScreen === 'auth'
-                ? 'bg-emerald-700 text-white shadow-xs font-bold'
-                : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
-            }`}
-            title="Account / Sign in"
-          >
-            <span>👤</span>
-            <span className="hidden sm:inline">Account</span>
-          </button>
 
           {/* Quick SOS Trigger Button in Header */}
           <button

@@ -17,8 +17,8 @@ export const IntroScreen: React.FC<IntroScreenProps> = ({ onGetStarted }) => {
           <svg width="88" height="96" viewBox="0 0 88 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <defs>
               <linearGradient id="shieldGrad" x1="44" y1="4" x2="44" y2="92" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#10b981" />
-                <stop offset="1" stopColor="#047857" />
+                <stop stopColor="#22c55e" />
+                <stop offset="1" stopColor="#15803d" />
               </linearGradient>
             </defs>
             <path
@@ -40,7 +40,7 @@ export const IntroScreen: React.FC<IntroScreenProps> = ({ onGetStarted }) => {
         </h1>
         <p className="mt-1.5 text-sm font-bold text-slate-700">Safer Journeys. Smarter Choices.</p>
         <p className="mt-2 text-xs leading-relaxed text-slate-500 px-4">
-          AI-powered navigation and emergency support for a safer tomorrow.
+          Safer routes and emergency support, so you can travel with confidence.
         </p>
 
         {/* Hero illustration */}

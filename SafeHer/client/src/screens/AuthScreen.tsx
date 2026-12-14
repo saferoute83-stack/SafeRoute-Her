@@ -18,7 +18,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
 
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [googleClientId, setGoogleClientId] = useState('');
@@ -143,7 +142,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
       const res = await api.register({
         full_name: fullName.trim(),
         email: email.trim().toLowerCase(),
-        phone: phone.trim(),
         password
       });
       showToast(`🎉 Account created. Welcome, ${res.user.full_name || res.user.name || 'User'}!`);
@@ -164,7 +162,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
     <div className="flex-1 flex items-center justify-center p-4 sm:p-6 min-h-[calc(100vh-5rem)] bg-radial from-emerald-50/50 via-slate-50 to-white">
       <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
         {/* Header Banner */}
-        <div className="bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-800 p-6 sm:p-8 text-white text-center">
+        <div className="bg-gradient-to-r from-emerald-900 via-emerald-800 to-emerald-700 p-6 sm:p-8 text-white text-center">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 shadow-inner mb-3">
             <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
@@ -247,18 +245,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="e.g. Priya Sharma"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Phone Number <span className="text-slate-400 font-medium normal-case">(optional)</span>
-                </label>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+91 98765 43210"
                   className={inputClass}
                 />
               </div>

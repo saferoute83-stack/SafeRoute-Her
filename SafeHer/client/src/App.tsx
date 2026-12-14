@@ -13,6 +13,8 @@ import { api } from './services/api';
 import { socket } from './services/socket';
 
 import { Navbar } from './components/Navbar';
+import { Sidebar } from './components/Sidebar';
+import { BottomNav } from './components/BottomNav';
 import { SimulationBar } from './components/SimulationBar';
 import { AddContactModal } from './components/AddContactModal';
 import { EditProfileModal } from './components/EditProfileModal';
@@ -27,6 +29,7 @@ import { ShareLiveLocation } from './screens/ShareLiveLocation';
 import { NearbyFacilities } from './screens/NearbyFacilities';
 import { SOSCenter } from './screens/SOSCenter';
 import { ProfileSettings } from './screens/ProfileSettings';
+import { ContactsScreen } from './screens/ContactsScreen';
 import { AdminDashboard } from './screens/AdminDashboard';
 import { AuthScreen } from './screens/AuthScreen';
 
@@ -487,7 +490,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#fcfdfd] text-slate-800 font-sans antialiased relative selection:bg-brand-500 selection:text-white">
+    <div className="min-h-screen bg-[#fcfdfd] text-slate-800 font-sans antialiased relative selection:bg-brand-500 selection:text-white">
       {/* Toast Notification Banner */}
       {!showIntro && notificationToast && (
         <div className="fixed top-20 right-4 z-50 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-3 rounded-xl shadow-2xl border border-slate-700 animate-in fade-in slide-in-from-top-3 duration-200 flex items-center gap-2 max-w-md">
@@ -502,8 +505,16 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Top Navbar (hidden on the pre-auth welcome splash) */}
-      {!showIntro && (
+      {/* Desktop left sidebar (lg+), authenticated app only */}
+      {!showIntro && isAuthenticated && currentScreen !== 'auth' && (
+        <Sidebar currentScreen={currentScreen} onNavigate={setCurrentScreen} role={role} />
+      )}
+
+      {/* Content column — offset for the fixed sidebar on desktop */}
+      <div className={`flex flex-col min-h-screen ${!showIntro && isAuthenticated && currentScreen !== 'auth' ? 'lg:pl-64' : ''}`}>
+
+      {/* Top bar (authenticated app only) */}
+      {!showIntro && isAuthenticated && currentScreen !== 'auth' && (
         <Navbar
           currentScreen={currentScreen}
           onNavigate={setCurrentScreen}
@@ -522,7 +533,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Dynamic Screen View based on currentScreen */}
-      <main className="flex-1 flex flex-col">
+      <main className="flex-1 flex flex-col pb-24 lg:pb-0">
         {!isAuthenticated && showIntro ? (
           <IntroScreen onGetStarted={() => setShowIntro(false)} />
         ) : !isAuthenticated || currentScreen === 'auth' ? (
@@ -652,6 +663,15 @@ export const App: React.FC = () => {
               />
             )}
 
+            {currentScreen === 'contacts' && (
+              <ContactsScreen
+                contacts={contacts}
+                onOpenAddContactModal={() => setIsAddContactModalOpen(true)}
+                onRefreshContacts={handleRefreshContacts}
+                showToast={showToast}
+              />
+            )}
+
             {currentScreen === 'profile' && profile && (
               <ProfileSettings
                 profile={profile}
@@ -684,6 +704,12 @@ export const App: React.FC = () => {
           </>
         )}
       </main>
+
+      {/* Mobile bottom tab bar (authenticated app only; hidden on lg+) */}
+      {!showIntro && isAuthenticated && currentScreen !== 'auth' && (
+        <BottomNav currentScreen={currentScreen} onNavigate={setCurrentScreen} />
+      )}
+      </div>{/* /content column */}
 
       {/* Floating Simulation & Screen Switching Bar (hidden on the pre-auth welcome splash) */}
       {!showIntro && (
