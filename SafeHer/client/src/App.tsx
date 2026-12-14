@@ -533,7 +533,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Dynamic Screen View based on currentScreen */}
-      <main className="flex-1 flex flex-col pb-24 lg:pb-0">
+      <main className={`flex-1 flex flex-col ${showIntro ? '' : 'pb-24 lg:pb-0'}`}>
         {!isAuthenticated && showIntro ? (
           <IntroScreen onGetStarted={() => setShowIntro(false)} />
         ) : !isAuthenticated || currentScreen === 'auth' ? (
