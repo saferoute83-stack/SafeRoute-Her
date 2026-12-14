@@ -50,6 +50,14 @@ const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS ||
   'http://localhost:5000,http://127.0.0.1:5000,http://localhost:5173,http://127.0.0.1:5173')
   .split(',').map(o => o.trim()).filter(Boolean);
 
+// The app is served same-origin, so its own public URL must be allowed. Render
+// injects RENDER_EXTERNAL_URL (e.g. https://safeher-route.onrender.com); add it
+// automatically so production CORS works without hand-setting CORS_ORIGINS.
+if (process.env.RENDER_EXTERNAL_URL) {
+  const self = process.env.RENDER_EXTERNAL_URL.trim().replace(/\/+$/, '');
+  if (self && !ALLOWED_ORIGINS.includes(self)) ALLOWED_ORIGINS.push(self);
+}
+
 // A local dev origin is any http://localhost:<port> / http://127.0.0.1:<port>.
 // Vite may pick 5173, 5174, 5175… (whichever is free), so in development we
 // accept any localhost port instead of a fixed list. Production stays strict

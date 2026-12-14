@@ -1,0 +1,30 @@
+# Render Blueprint — one-click deploy for SafeHer Route.
+#
+# The application lives in the SafeHer/ subdirectory of this repository, so
+# rootDir points there and the Dockerfile builds the React client and runs the
+# Node/Express server (which serves both the built client and the API).
+#
+# To deploy: Render Dashboard -> New -> Blueprint -> pick this repo. Render reads
+# this file, generates JWT_SECRET automatically, and prompts you for the two
+# Supabase secrets below. No CORS_ORIGINS needed: the server auto-allows its own
+# RENDER_EXTERNAL_URL.
+services:
+  - type: web
+    name: safeher-route
+    runtime: docker
+    branch: main
+    rootDir: SafeHer
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true          # Render generates a strong secret once
+      - key: SUPABASE_URL
+        sync: false                  # paste from Supabase -> Project Settings -> API
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false                  # paste the service_role key (keep secret)
