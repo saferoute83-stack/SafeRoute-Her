@@ -15,7 +15,6 @@ import { socket } from './services/socket';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { BottomNav } from './components/BottomNav';
-import { SimulationBar } from './components/SimulationBar';
 import { AddContactModal } from './components/AddContactModal';
 import { EditProfileModal } from './components/EditProfileModal';
 import { SOSDistressModal } from './components/SOSDistressModal';
@@ -710,18 +709,6 @@ export const App: React.FC = () => {
         <BottomNav currentScreen={currentScreen} onNavigate={setCurrentScreen} />
       )}
       </div>{/* /content column */}
-
-      {/* Floating Simulation & Screen Switching Bar (hidden on the pre-auth welcome splash) */}
-      {!showIntro && (
-        <SimulationBar
-          currentScreen={currentScreen}
-          onSelectScreen={setCurrentScreen}
-          isSimulatingGps={isSimulatingGps}
-          onToggleGpsSimulation={handleToggleGps}
-          batteryLevel={batteryLevel}
-          onTriggerSosModal={() => setIsSosModalOpen(true)}
-        />
-      )}
 
       {/* Modals */}
       <AddContactModal

@@ -45,19 +45,33 @@ app.set('trust proxy', 1);
 // local development origins. Avoids the previous wildcard that allowed any site.
 // The Vite dev server runs on :5173, so it is included by default — otherwise a
 // same-origin POST from the dev client is rejected (GETs send no Origin header).
+const IS_PROD = process.env.NODE_ENV === 'production';
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS ||
   'http://localhost:5000,http://127.0.0.1:5000,http://localhost:5173,http://127.0.0.1:5173')
   .split(',').map(o => o.trim()).filter(Boolean);
 
+// A local dev origin is any http://localhost:<port> / http://127.0.0.1:<port>.
+// Vite may pick 5173, 5174, 5175… (whichever is free), so in development we
+// accept any localhost port instead of a fixed list. Production stays strict
+// and uses only CORS_ORIGINS / the defaults above.
+const LOCAL_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true;                      // same-origin / server-to-server
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  if (!IS_PROD && LOCAL_ORIGIN_RE.test(origin)) return true;
+  return false;
+}
+
 function corsOrigin(origin, cb) {
-  // Allow same-origin / server-to-server (no Origin header) and listed origins.
-  if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
-  return cb(new Error('Origin not allowed by CORS'));
+  // Never throw: a disallowed origin resolves to `false` (the browser blocks the
+  // response) instead of bubbling up as a 500 Internal Server Error.
+  cb(null, isAllowedOrigin(origin));
 }
 
 const io = new Server(server, {
   cors: {
-    origin: ALLOWED_ORIGINS,
+    origin: (origin, cb) => cb(null, isAllowedOrigin(origin)),
     methods: ['GET', 'POST', 'PUT', 'DELETE']
   }
 });
