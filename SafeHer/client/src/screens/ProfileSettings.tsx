@@ -15,10 +15,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   onOpenEditModal,
   onUpdateProfile
 }) => {
-  const [activeSubModal, setActiveSubModal] = useState<'privacy' | 'appSettings' | 'about' | 'routes' | null>(null);
-  const [nightMode, setNightMode] = useState(false);
-  const [offlineMaps, setOfflineMaps] = useState(true);
-  const [voiceGuidance, setVoiceGuidance] = useState(true);
+  const [activeSubModal, setActiveSubModal] = useState<'privacy' | 'about' | 'routes' | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleAvatarChange = (file: File) => {
@@ -207,26 +204,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               </svg>
             </button>
 
-            {/* App Settings */}
-            <button
-              type="button"
-              onClick={() => setActiveSubModal('appSettings')}
-              className="w-full text-left menu-item-card flex items-center justify-between p-3.5 sm:p-4 rounded-xl border border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/50 group transition"
-            >
-              <div className="flex items-center space-x-3.5">
-                <span className="text-slate-500 group-hover:text-[#047857] transition-colors">
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
-                    <path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z" strokeLinecap="round" strokeLinejoin="round"></path>
-                    <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" strokeLinecap="round" strokeLinejoin="round"></path>
-                  </svg>
-                </span>
-                <span className="text-sm sm:text-base font-medium text-slate-800 group-hover:text-slate-900">App Settings</span>
-              </div>
-              <svg className="w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-colors" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                <path d="M9 5l7 7-7 7" strokeLinecap="round" strokeLinejoin="round"></path>
-              </svg>
-            </button>
-
             {/* About SafeHer Route */}
             <button
               type="button"
@@ -269,7 +246,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
             <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-lg">
-                {activeSubModal === 'appSettings' && 'App Preferences'}
                 {activeSubModal === 'privacy' && 'Privacy & Permissions'}
                 {activeSubModal === 'about' && 'About SafeHer Route'}
                 {activeSubModal === 'routes' && 'My Saved Routes'}
@@ -281,47 +257,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 &times;
               </button>
             </div>
-
-            {activeSubModal === 'appSettings' && (
-              <div className="space-y-4 text-sm">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-semibold text-slate-800">Voice Navigation</div>
-                    <div className="text-xs text-slate-500">Audio spoken maneuver instructions</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={voiceGuidance}
-                    onChange={(e) => setVoiceGuidance(e.target.checked)}
-                    className="w-5 h-5 text-brand-600 rounded"
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-semibold text-slate-800">Google Maps Platform Offline Cache</div>
-                    <div className="text-xs text-slate-500">Cache local map tiles for low network</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={offlineMaps}
-                    onChange={(e) => setOfflineMaps(e.target.checked)}
-                    className="w-5 h-5 text-brand-600 rounded"
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-semibold text-slate-800">Night Safe Route Optimization</div>
-                    <div className="text-xs text-slate-500">Prioritize street lighting above all</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={nightMode}
-                    onChange={(e) => setNightMode(e.target.checked)}
-                    className="w-5 h-5 text-brand-600 rounded"
-                  />
-                </div>
-              </div>
-            )}
 
             {activeSubModal === 'privacy' && (
               <div className="space-y-3 text-xs text-slate-600">

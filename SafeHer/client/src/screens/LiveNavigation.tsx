@@ -126,7 +126,7 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
 
       {/* Simulation Banner if GPS walking is on */}
       {isSimulating && (
-        <div className="absolute top-4 right-4 z-20 bg-blue-600 text-white text-xs font-semibold px-3 py-1.5 rounded-full shadow-lg flex items-center gap-2 animate-pulse">
+        <div className="absolute top-4 right-4 z-20 bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 rounded-full shadow-lg flex items-center gap-2 animate-pulse">
           <span className="w-2 h-2 rounded-full bg-white"></span>
           Simulating Live Walk (broadcasting to recipients)
         </div>

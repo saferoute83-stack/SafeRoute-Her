@@ -493,7 +493,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${isPolice(f) ? 'bg-blue-100 text-blue-700' : 'bg-rose-100 text-rose-700'}`}>
+                        <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${isPolice(f) ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
                           {isPolice(f) ? 'Police' : 'Hospital'}
                         </span>
                         {typeof f.distance_km === 'number' && (
@@ -509,7 +509,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                     {f.phone && (
                       <a
                         href={`tel:${f.phone}`}
-                        className={`flex-1 py-2 rounded-lg text-white text-xs font-bold text-center transition ${isPolice(f) ? 'bg-blue-600 hover:bg-blue-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+                        className={`flex-1 py-2 rounded-lg text-white text-xs font-bold text-center transition ${isPolice(f) ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
                       >
                         {isPolice(f) ? '📞 Call Police' : '📞 Call Hospital'}
                       </a>
