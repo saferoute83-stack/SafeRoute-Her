@@ -3,7 +3,7 @@
 # Stage 1 builds the React client; stage 2 runs the server with that build.
 
 # ---- Stage 1: build the React client (client/dist) --------------------------
-FROM node:20-alpine AS client
+FROM node:22-alpine AS client
 WORKDIR /app/client
 # Install client deps (incl. dev deps: Vite + TypeScript are needed to build).
 COPY client/package*.json ./
@@ -14,7 +14,9 @@ COPY client/ ./
 RUN npm run build
 
 # ---- Stage 2: runtime (server + built client) -------------------------------
-FROM node:20-alpine
+# Node 22+ is required: @supabase/supabase-js needs a global WebSocket at client
+# creation, which Node 20 lacks (startup falls back to in-memory otherwise).
+FROM node:22-alpine
 WORKDIR /app
 
 # Server production dependencies only.
