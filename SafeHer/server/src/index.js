@@ -289,23 +289,27 @@ if (purgeTimer.unref) purgeTimer.unref();
 
 const PORT = process.env.PORT || 5000;
 
-// Load any existing data from Supabase (if configured) BEFORE accepting
-// traffic, so accounts, trusted contacts, announcements and notifications
-// survive restarts/redeploys. Startup never fails on a hydration error.
-async function start() {
-  try {
-    const summary = await hydrateFromSupabase();
-    if (summary && summary.hydrated) {
-      console.log('[SafeHer DB] Hydrated from Supabase:', JSON.stringify(summary));
-    }
-  } catch (e) {
-    console.warn('[SafeHer DB] Startup hydration failed (continuing on in-memory seed):', e.message);
-  }
-
+// Start listening immediately so the service is ALWAYS reachable — even if
+// Supabase is slow or unreachable (a hanging hydration must never stop the
+// server from booting). Persisted data (accounts, trusted contacts,
+// announcements, notifications) is then hydrated in the background and merged
+// into the in-memory store as soon as it loads; demo/seed data is available
+// in the meantime. Hydration errors are logged and never crash startup.
+function start() {
   server.listen(PORT, () => {
     console.log(`[SafeHer Backend] Server running on http://localhost:${PORT}`);
     console.log(`[SafeHer Backend] Real-time WebSockets initialized.`);
   });
+
+  hydrateFromSupabase()
+    .then((summary) => {
+      if (summary && summary.hydrated) {
+        console.log('[SafeHer DB] Hydrated from Supabase:', JSON.stringify(summary));
+      }
+    })
+    .catch((e) => {
+      console.warn('[SafeHer DB] Startup hydration failed (continuing on in-memory seed):', e.message);
+    });
 }
 
 start();
