@@ -164,12 +164,6 @@ app.use('/api/live', createLiveRouter(io));              // GET public (share li
 app.use('/api/sos', authenticate, createSosRouter(io));  // authenticated
 app.use('/api/share', createShareRouter(io));            // GET public (token), writes authenticated+owner (in-router)
 
-// Public browser-safe Maps config. Returns ONLY the restricted browser key
-// (safe to expose); server-only keys must never be sent to the client.
-app.get('/api/maps-config', (req, res) => {
-  res.json({ googleMapsKey: (process.env.GOOGLE_MAPS_BROWSER_KEY || '').trim() });
-});
-
 // Standalone live-tracker page for recipients of a share link. Served from its
 // own route (NOT the SafeHer dashboard / main site) so a trusted contact who
 // opens /t/<token> sees only the minimal live map.
