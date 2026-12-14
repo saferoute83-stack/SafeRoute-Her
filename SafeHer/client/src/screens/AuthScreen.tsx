@@ -66,41 +66,64 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
   useEffect(() => {
     if (!googleEnabled || !googleClientId) return;
 
-    const init = () => {
-      if (!window.google || !googleBtnRef.current) return;
+    let initialized = false;
+
+    const renderBtn = () => {
+      const host = googleBtnRef.current;
+      if (!window.google?.accounts?.id || !host) return;
       try {
-        window.google.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: handleGoogleCredential
-        });
-        googleBtnRef.current.innerHTML = '';
-        window.google.accounts.id.renderButton(googleBtnRef.current, {
+        if (!initialized) {
+          window.google.accounts.id.initialize({
+            client_id: googleClientId,
+            callback: handleGoogleCredential
+          });
+          initialized = true;
+        }
+        // GSI needs a fixed pixel width; size it to the container (max 400) so
+        // the button never overflows on a phone and fills the card on desktop.
+        const w = Math.max(240, Math.min(400, host.clientWidth || 320));
+        host.innerHTML = '';
+        window.google.accounts.id.renderButton(host, {
           type: 'standard',
           theme: 'outline',
           size: 'large',
           shape: 'pill',
           text: 'continue_with',
-          width: 320
+          logo_alignment: 'center',
+          width: w
         });
       } catch (e) {
         /* GSI not ready yet */
       }
     };
 
-    // Load the GSI library once.
+    // Re-render on resize so the width stays correct across breakpoints.
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const onResize = () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(renderBtn, 150);
+    };
+    window.addEventListener('resize', onResize);
+
+    // Load the GSI library once, then render.
     const existing = document.querySelector(`script[src="${GSI_SRC}"]`) as HTMLScriptElement | null;
     if (window.google?.accounts?.id) {
-      init();
+      renderBtn();
     } else if (existing) {
-      existing.addEventListener('load', init, { once: true });
+      existing.addEventListener('load', renderBtn, { once: true });
     } else {
       const script = document.createElement('script');
       script.src = GSI_SRC;
       script.async = true;
       script.defer = true;
-      script.addEventListener('load', init, { once: true });
+      script.addEventListener('load', renderBtn, { once: true });
       document.head.appendChild(script);
     }
+
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (resizeTimer) clearTimeout(resizeTimer);
+    };
   }, [googleEnabled, googleClientId, handleGoogleCredential, activeTab]);
 
   // --- Email + password sign in ---
