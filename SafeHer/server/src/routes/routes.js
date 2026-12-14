@@ -95,6 +95,7 @@ router.get('/calculate', async (req, res) => {
       time: fmtMin(r.durationMin),
       durationMin: r.durationMin,
       score: r.score,                       // null when safety data unavailable
+      coveragePct: r.coveragePct ?? null,   // % of route with support nearby (null if unknown)
       safetyAvailable,
       color: pal.color,
       glowColor: pal.glowColor,

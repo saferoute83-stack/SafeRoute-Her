@@ -22,6 +22,7 @@ function mapRoute(r: any): RouteOption {
     distance_km: Number(r.distanceKm),
     duration_min: Number(r.durationMin),
     safety_score: r.score === null || r.score === undefined ? null : Number(r.score),
+    coverage_pct: r.coveragePct === null || r.coveragePct === undefined ? null : Number(r.coveragePct),
     safety_available: !!r.safetyAvailable,
     facilities_count: {
       police: r.policeCount || 0,

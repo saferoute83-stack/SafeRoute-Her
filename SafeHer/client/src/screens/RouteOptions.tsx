@@ -236,27 +236,46 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
                 {/* Tagline */}
                 <p className="text-xs text-slate-500 mb-5 pl-10.5">{route.tagline}</p>
 
-                {/* Safety score (real, or honest "unavailable") */}
-                <div className="mb-5 flex items-center justify-between rounded-xl bg-slate-50 border border-slate-100 px-4 py-3">
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Safety score</div>
-                    {scoreKnown ? (
-                      <div className="text-2xl font-extrabold text-slate-900 leading-none mt-0.5">
-                        {route.safety_score}
-                        <span className="text-sm font-semibold text-slate-400">/100</span>
+                {/* Support coverage (real score + real map coverage %, or honest "unavailable") */}
+                <div className="mb-5 rounded-xl bg-slate-50 border border-slate-100 px-4 py-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Support coverage</div>
+                      {scoreKnown ? (
+                        <div className="text-2xl font-extrabold text-slate-900 leading-none mt-0.5">
+                          {route.safety_score}
+                          <span className="text-sm font-semibold text-slate-400">/100</span>
+                        </div>
+                      ) : (
+                        <div className="text-sm font-semibold text-amber-600 mt-1">Unavailable</div>
+                      )}
+                    </div>
+                    {scoreKnown && (route.nearest_police_m !== null || route.nearest_hospital_m !== null) && (
+                      <div className="text-right text-[11px] text-slate-500 leading-tight">
+                        {route.nearest_police_m !== null && (
+                          <div>Nearest police: <strong>{Math.round(route.nearest_police_m)} m</strong></div>
+                        )}
+                        {route.nearest_hospital_m !== null && (
+                          <div>Nearest hospital: <strong>{Math.round(route.nearest_hospital_m)} m</strong></div>
+                        )}
                       </div>
-                    ) : (
-                      <div className="text-sm font-semibold text-amber-600 mt-1">Unavailable</div>
                     )}
                   </div>
-                  {scoreKnown && (route.nearest_police_m !== null || route.nearest_hospital_m !== null) && (
-                    <div className="text-right text-[11px] text-slate-500 leading-tight">
-                      {route.nearest_police_m !== null && (
-                        <div>Nearest police: <strong>{Math.round(route.nearest_police_m)} m</strong></div>
-                      )}
-                      {route.nearest_hospital_m !== null && (
-                        <div>Nearest hospital: <strong>{Math.round(route.nearest_hospital_m)} m</strong></div>
-                      )}
+
+                  {/* Map coverage: real % of the route with a support facility within ~400 m */}
+                  {scoreKnown && route.coverage_pct !== null && (
+                    <div className="mt-3">
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
+                        <span>Map coverage</span>
+                        <span className="font-bold text-slate-700">{route.coverage_pct}%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-emerald-500"
+                          style={{ width: `${Math.max(0, Math.min(100, route.coverage_pct))}%` }}
+                        />
+                      </div>
+                      <p className="text-[9px] text-slate-400 mt-1">Share of the route with support nearby (OSM)</p>
                     </div>
                   )}
                 </div>

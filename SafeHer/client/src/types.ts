@@ -25,6 +25,7 @@ export interface RouteOption {
   distance_km: number;
   duration_min: number;
   safety_score: number | null;       // null = safety data unavailable for this route
+  coverage_pct: number | null;       // % of route with a support facility nearby (null = unknown)
   safety_available: boolean;         // true only when every route could be scored
   facilities_count: {
     police: number;

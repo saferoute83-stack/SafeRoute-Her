@@ -23,6 +23,10 @@ const DEFAULT_WEIGHTS = {
 // Saturation constant: weighted-count at which a route scores 50/100.
 const SCORE_MIDPOINT = Number(process.env.SAFETY_SCORE_MIDPOINT || 28);
 
+// Coverage radius: a point on the route is "covered" when a real support
+// facility sits within this many metres of it.
+const COVERAGE_RADIUS_M = Number(process.env.SAFETY_COVERAGE_RADIUS_M || 400);
+
 export function getWeights() {
   if (process.env.SAFETY_WEIGHTS) {
     try { return { ...DEFAULT_WEIGHTS, ...JSON.parse(process.env.SAFETY_WEIGHTS) }; }
@@ -52,6 +56,27 @@ export function countByCategory(facilities) {
   return counts;
 }
 
+// Real "map coverage": the share of sampled points along the route that have at
+// least one support facility within COVERAGE_RADIUS_M. 0-100, never fabricated —
+// it is 0 only when genuinely no facility is near any sampled point.
+export function routeCoveragePct(polyline, inCorridor, radiusM = COVERAGE_RADIUS_M) {
+  if (!Array.isArray(polyline) || polyline.length === 0 || !inCorridor || inCorridor.length === 0) {
+    return 0;
+  }
+  const MAX_SAMPLES = 24;
+  const step = Math.max(1, Math.floor(polyline.length / MAX_SAMPLES));
+  let total = 0;
+  let covered = 0;
+  for (let i = 0; i < polyline.length; i += step) {
+    const [lat, lng] = polyline[i];
+    total++;
+    for (const f of inCorridor) {
+      if (haversineMeters(lat, lng, f.lat, f.lng) <= radiusM) { covered++; break; }
+    }
+  }
+  return total === 0 ? 0 : Math.round((100 * covered) / total);
+}
+
 // Compute the 0-100 safety score and a breakdown for a route.
 export function scoreRoute({ polyline, facilities, corridorM = 500, weights = getWeights() }) {
   const inCorridor = facilitiesInCorridor(polyline, facilities, corridorM);
@@ -62,6 +87,7 @@ export function scoreRoute({ polyline, facilities, corridorM = 500, weights = ge
     weighted += (weights[cat] || 0) * n;
   }
   const score = Math.round((100 * weighted) / (weighted + SCORE_MIDPOINT));
+  const coveragePct = routeCoveragePct(polyline, inCorridor);
 
   const nearest = (cat) => {
     let best = null;
@@ -74,6 +100,7 @@ export function scoreRoute({ polyline, facilities, corridorM = 500, weights = ge
 
   return {
     score,
+    coveragePct,
     weightedPoints: Number(weighted.toFixed(1)),
     counts,
     policeCount: counts['Police'] || 0,
