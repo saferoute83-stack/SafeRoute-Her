@@ -56,7 +56,7 @@ router.post('/google', async (req, res) => {
 // (db.registerUser hard-codes it); a role in the request body is ignored.
 router.post('/register', async (req, res) => {
   try {
-    const { full_name, email, phone, password } = req.body || {};
+    const { full_name, email, phone, password, date_of_birth, gender } = req.body || {};
     if (!full_name || !full_name.trim()) {
       return res.status(400).json({ success: false, error: 'Full name is required.' });
     }
@@ -67,7 +67,7 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Password must be at least 6 characters.' });
     }
 
-    const user = await db.registerUser({ full_name: full_name.trim(), email, phone, password });
+    const user = await db.registerUser({ full_name: full_name.trim(), email, phone, password, date_of_birth, gender });
     await db.addActivityLog({
       level: 'INFO',
       category: 'AUTH',

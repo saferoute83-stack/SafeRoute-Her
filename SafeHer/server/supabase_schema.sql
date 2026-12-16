@@ -220,6 +220,10 @@ CREATE TABLE IF NOT EXISTS public.users (
     full_name TEXT NOT NULL,
     email TEXT UNIQUE NOT NULL,
     phone TEXT,
+    -- Optional registration details. Both nullable: a user may skip them, and
+    -- Google sign-ins never supply them.
+    date_of_birth DATE,
+    gender TEXT,
     role TEXT DEFAULT 'user',
     status TEXT DEFAULT 'Active',
     -- bcrypt hash of the password (never the plaintext). Nullable: Google-only
@@ -235,6 +239,8 @@ CREATE TABLE IF NOT EXISTS public.users (
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS password_hash TEXT;
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS auth_provider TEXT DEFAULT 'password';
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS google_sub TEXT;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS date_of_birth DATE;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS gender TEXT;
 
 -- SECURITY: the users table holds password hashes, so it must NOT be readable
 -- with the public (anon) key. The server uses the service-role key, which

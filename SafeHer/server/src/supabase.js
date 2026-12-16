@@ -155,6 +155,30 @@ export function sanitizeUser(user) {
   return safe;
 }
 
+// Registration collects an optional gender; accept only known values so the
+// column can never hold free-text junk. Anything else (including empty) → null.
+const ALLOWED_GENDERS = ['woman', 'man', 'non_binary', 'other', 'prefer_not_to_say'];
+export function normalizeGender(value) {
+  const g = (value == null ? '' : String(value)).trim().toLowerCase();
+  return ALLOWED_GENDERS.includes(g) ? g : null;
+}
+
+// Registration collects an optional date of birth (YYYY-MM-DD from the <input
+// type="date">). Store it only if it is a real calendar date that is not in the
+// future and within a sane range; otherwise null. Returned as YYYY-MM-DD.
+export function normalizeDob(value) {
+  const s = (value == null ? '' : String(value)).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(`${s}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  // Guard against overflow dates like 2026-02-31 that Date silently rolls over.
+  if (d.toISOString().slice(0, 10) !== s) return null;
+  const year = d.getUTCFullYear();
+  if (year < 1900) return null;
+  if (d.getTime() > Date.now()) return null; // no future birth dates
+  return s;
+}
+
 // Persist a FULL user row to Supabase (including the bcrypt password_hash so
 // password login survives restarts). Best-effort: a failure never breaks the
 // in-memory path. The users table is service-role only (see schema), so the
@@ -166,6 +190,8 @@ async function persistUserRow(user) {
     full_name: user.full_name,
     email: (user.email || '').toLowerCase(),
     phone: user.phone || '',
+    date_of_birth: user.date_of_birth || null,
+    gender: user.gender || null,
     role: user.role || 'user',
     status: user.status || 'Active',
     password_hash: user.password_hash || null,
@@ -608,7 +634,7 @@ export const db = {
     return { success: true };
   },
 
-  async registerUser({ full_name, email, phone, password }) {
+  async registerUser({ full_name, email, phone, password, date_of_birth, gender }) {
     const normEmail = (email || '').toLowerCase().trim();
     const existing = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
     if (existing) {
@@ -619,6 +645,8 @@ export const db = {
       full_name,
       email: normEmail,
       phone: phone || '',
+      date_of_birth: normalizeDob(date_of_birth),
+      gender: normalizeGender(gender),
       role: 'user',
       status: 'Active',
       auth_provider: 'password',
