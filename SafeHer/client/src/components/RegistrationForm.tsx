@@ -74,8 +74,8 @@ export function RegistrationForm({ loading, onRegister }: {
       full_name: field('full_name'),
       email: field('email').toLowerCase(),
       phone: mobile,
-      date_of_birth: field('date_of_birth') || undefined,
-      gender: field('gender') || undefined,
+      date_of_birth: field('date_of_birth'),
+      gender: field('gender'),
       password
     });
   }
@@ -110,16 +110,16 @@ export function RegistrationForm({ loading, onRegister }: {
       </label>
       <div className="grid grid-cols-2 gap-3 max-[400px]:grid-cols-1">
         <label className="min-w-0">
-          <span className="field-title">Date of birth <small>Optional</small></span>
+          <span className="field-title">Date of birth<span aria-hidden="true">*</span></span>
           <span className="auth-field">
-            <input name="date_of_birth" type="date" autoComplete="bday" max={maxDate} />
+            <input name="date_of_birth" type="date" autoComplete="bday" max={maxDate} required />
           </span>
         </label>
         <label className="min-w-0">
-          <span className="field-title">Gender <small>Optional</small></span>
+          <span className="field-title">Gender<span aria-hidden="true">*</span></span>
           <span className="auth-field">
-            <select name="gender" defaultValue="" autoComplete="sex">
-              <option value="">Select gender</option>
+            <select name="gender" defaultValue="" autoComplete="sex" required>
+              <option value="" disabled>Select gender</option>
               <option value="woman">Woman</option>
               <option value="man">Man</option>
               <option value="non_binary">Non-binary</option>

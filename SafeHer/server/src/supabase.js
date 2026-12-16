@@ -653,13 +653,19 @@ export const db = {
     if (existing) {
       throw new Error('An account with this email already exists.');
     }
+    // Date of birth and gender are REQUIRED at registration. Validated here so
+    // the rule holds for every caller, not just the browser form.
+    const dob = normalizeDob(date_of_birth);
+    const gen = normalizeGender(gender);
+    if (!dob) throw new Error('A valid date of birth is required.');
+    if (!gen) throw new Error('Please select your gender.');
     const newUser = {
       id: `user-${Date.now()}`,
       full_name,
       email: normEmail,
       phone: phone || '',
-      date_of_birth: normalizeDob(date_of_birth),
-      gender: normalizeGender(gender),
+      date_of_birth: dob,
+      gender: gen,
       role: 'user',
       status: 'Active',
       auth_provider: 'password',
