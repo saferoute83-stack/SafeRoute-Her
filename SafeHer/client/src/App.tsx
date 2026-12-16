@@ -384,6 +384,18 @@ export const App: React.FC = () => {
     return () => { cancelled = true; };
   }, [userPosition[0], userPosition[1]]);
 
+  // Central logout. Fully clears the session (localStorage + all derived state)
+  // and returns to the auth screen. Reachable even when the profile fails to
+  // load, so a stale/invalid session can never trap the user on a dead screen.
+  const handleLogout = () => {
+    localStorage.removeItem('safeher_user_session');
+    setSessionUser(null);
+    setIsAuthenticated(false);
+    setProfile(null);
+    setContacts([]);
+    setCurrentScreen('auth');
+  };
+
   // Real-time Socket.IO Listeners
   useEffect(() => {
     // Real-time location stream from active traveler
@@ -683,9 +695,22 @@ export const App: React.FC = () => {
             )}
 
             {currentScreen === 'profile' && !profile && (
-              <p role="status" className="p-8 text-center text-slate-600">
-                {loadingProfile ? 'Loading your profile…' : 'Your profile could not be loaded. Refresh the page to try again.'}
-              </p>
+              <div role="status" className="p-8 text-center text-slate-600">
+                {loadingProfile ? (
+                  <p>Loading your profile…</p>
+                ) : (
+                  <div className="mx-auto max-w-sm space-y-4">
+                    <p>Your profile could not be loaded. Refresh the page to try again, or log out and sign back in.</p>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="inline-flex items-center justify-center rounded-xl bg-brand-700 px-5 py-2.5 font-semibold text-white shadow-sm hover:bg-brand-800"
+                    >
+                      Log out
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
 
             {currentScreen === 'profile' && profile && (
