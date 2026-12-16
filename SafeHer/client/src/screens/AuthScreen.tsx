@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { api } from '../services/api';
 
-// window.google is declared globally in google-maps.d.ts (Google Maps JS SDK);
-// the Google Identity Services library attaches google.accounts.id to the same object.
+// window.google is declared globally in gsi.d.ts;
+// the Google Identity Services library attaches google.accounts.id to that object.
 
 interface AuthScreenProps {
   onSuccess: (user: any) => void;
