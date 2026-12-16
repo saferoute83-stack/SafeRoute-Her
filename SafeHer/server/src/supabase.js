@@ -144,12 +144,40 @@ async function persistUserRow(user) {
 
 // SAF-018: per-user data accessors. A falsy userId falls back to the shared
 // legacy store (kept only for backward compatibility); an authenticated userId
-// always resolves to that user's own isolated records, seeded once from the
-// demo data.
+// always resolves to that user's own isolated records (see the seeding rule
+// below — only the Priya demo account starts with sample data).
+// The demo sample data (profile + 5 contacts) belongs to the Priya demo
+// account (initialProfile.id). ONLY that account is seeded with it. Every other
+// account — real registrations, Google sign-ins and the other demo logins —
+// starts with a clean slate: zero trusted contacts and a profile built from
+// their own account details. This keeps fabricated names/numbers out of real
+// users' accounts, and leaves them free to add their own 5 contacts.
+const DEMO_SEED_USER_ID = initialProfile.id;
+
+function blankProfileFor(userId) {
+  const u = memoryStore.users.find((x) => x.id === userId);
+  return {
+    ...initialProfile,          // preserve shape + neutral settings defaults
+    id: userId,
+    user_id: userId,
+    full_name: u?.full_name || '',
+    email: u?.email || '',
+    phone: u?.phone || '',
+    avatar_url: '',
+    emergency_notes: '',        // never inherit the demo's fabricated note/number
+    home_address: '',
+    work_address: '',
+    status: 'Safe'
+  };
+}
+
 function userProfileStore(userId) {
   if (!userId) return memoryStore.profile;
   if (!memoryStore.profilesByUser[userId]) {
-    memoryStore.profilesByUser[userId] = { ...initialProfile, user_id: userId };
+    memoryStore.profilesByUser[userId] =
+      userId === DEMO_SEED_USER_ID
+        ? { ...initialProfile, user_id: userId }
+        : blankProfileFor(userId);
   }
   return memoryStore.profilesByUser[userId];
 }
@@ -157,7 +185,10 @@ function userProfileStore(userId) {
 function userContactsStore(userId) {
   if (!userId) return memoryStore.contacts;
   if (!memoryStore.contactsByUser[userId]) {
-    memoryStore.contactsByUser[userId] = initialContacts.map((c) => ({ ...c, user_id: userId }));
+    memoryStore.contactsByUser[userId] =
+      userId === DEMO_SEED_USER_ID
+        ? initialContacts.map((c) => ({ ...c, user_id: userId }))
+        : [];
   }
   return memoryStore.contactsByUser[userId];
 }
