@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import { api, http } from '../helpers/http.js';
 import { API_ENDPOINTS } from '../helpers/config.js';
 
-// Security headers that helmet sets on every response.
+// Security headers expected on API responses.
 const EXPECTED_HEADERS = [
   { name: 'x-content-type-options', assert: (v) => v === 'nosniff' },
   { name: 'x-frame-options', assert: (v) => v === 'SAMEORIGIN' },
@@ -10,7 +10,7 @@ const EXPECTED_HEADERS = [
   { name: 'x-dns-prefetch-control', assert: (v) => v === 'off' },
   { name: 'x-download-options', assert: (v) => v === 'noopen' },
   { name: 'x-permitted-cross-domain-policies', assert: (v) => v === 'none' },
-  { name: 'referrer-policy', assert: (v) => v === 'no-referrer' },
+  { name: 'referrer-policy', assert: (v) => v === 'strict-origin-when-cross-origin' },
   { name: 'cross-origin-opener-policy', assert: (v) => v === 'same-origin' },
   { name: 'origin-agent-cluster', assert: (v) => v === '?1' }
 ];
@@ -39,6 +39,24 @@ describe('Security :: HTTP response headers', () => {
     const res = await http.get('/');
     expect(res.headers['x-content-type-options']).to.equal('nosniff');
     expect(res.headers['x-frame-options']).to.equal('SAMEORIGIN');
+  });
+
+  for (const path of ['/', '/index.html', '/login']) {
+    it(`allows Google sign-in popups on the React document at ${path}`, async () => {
+      const res = await http.get(path);
+      expect(res.status).to.equal(200);
+      expect(res.headers['content-type']).to.include('text/html');
+      expect(res.headers['cross-origin-opener-policy']).to.equal('same-origin-allow-popups');
+      expect(res.headers['content-security-policy']).to.match(
+        /(?:^|;\s*)style-src [^;]*https:\/\/accounts\.google\.com\/gsi\/style(?:\s|;|$)/
+      );
+    });
+  }
+
+  it('keeps the standalone tracking page isolated from cross-origin popups', async () => {
+    const res = await http.get('/t/header-test');
+    expect(res.status).to.equal(200);
+    expect(res.headers['cross-origin-opener-policy']).to.equal('same-origin');
   });
 
   it('serves the API as JSON content type', async () => {

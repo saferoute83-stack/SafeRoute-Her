@@ -14,6 +14,7 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '../../');
 // The React build is the single canonical web app (same bundle Android ships).
 const clientDist = path.resolve(rootDir, 'client/dist');
+const appShell = path.join(clientDist, 'index.html');
 
 import profileRouter from './routes/profile.js';
 import contactsRouter from './routes/contacts.js';
@@ -111,6 +112,7 @@ app.use(helmet({
       frameSrc: ["'self'", 'https://accounts.google.com'],
       styleSrc: [
         "'self'", "'unsafe-inline'",
+        'https://accounts.google.com/gsi/style',
         'https://fonts.googleapis.com',
         'https://cdn.jsdelivr.net',
         'https://unpkg.com'
@@ -183,8 +185,14 @@ app.get('/t/:token', (req, res) => {
   res.sendFile(path.resolve(__dirname, '../public/tracker.html'));
 });
 
-// Serve the React build (the single canonical web app).
-app.use(express.static(clientDist));
+// Google Sign-In needs the popup to retain window.opener in browsers without
+// FedCM. Only the React document opens it. Keep Helmet's default elsewhere.
+const appShellHeaders = { 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups' };
+app.use(express.static(clientDist, {
+  setHeaders(res, file) {
+    if (file === appShell) res.set(appShellHeaders);
+  }
+}));
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -266,7 +274,7 @@ app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/') || req.path === '/api') {
     return res.status(404).json({ success: false, error: 'Not found' });
   }
-  res.sendFile(path.resolve(clientDist, 'index.html'));
+  res.sendFile(appShell, { headers: appShellHeaders });
 });
 
 // Centralized error handler — never leak stack traces or internal paths to clients.
