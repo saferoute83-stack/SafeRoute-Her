@@ -36,15 +36,53 @@ export let supabase = null;
 
 if (supabaseUrl && supabaseKey && !supabaseUrl.includes('placeholder')) {
   try {
-    supabase = createClient(supabaseUrl, supabaseKey);
+    // Server-side service client: no browser session to persist or refresh.
+    // Passing the service/secret key here makes every request run with
+    // service-role privileges, which bypasses row-level security — that is
+    // required for the restrictive `users_service_only` policy to allow writes.
+    supabase = createClient(supabaseUrl, supabaseKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
     console.log('[SafeHer DB] Successfully connected to Supabase at:', supabaseUrl);
     console.log('[SafeHer DB] Using key prefix:', supabaseKey.substring(0, 12) + '...');
+    // A quick note on the key type so misconfiguration is obvious in the logs.
+    // Writes need a service-role key: the new `sb_secret_...` secret key, or the
+    // legacy `service_role` JWT (starts with `eyJ`). A publishable/anon key
+    // (`sb_publishable_...` or an anon JWT) can READ but RLS will BLOCK writes.
+    if (/^sb_publishable_/.test(supabaseKey)) {
+      console.warn('[SafeHer DB] WARNING: SUPABASE key looks like a PUBLISHABLE key. Writes will be blocked by RLS. Use the SECRET key (sb_secret_...) or the legacy service_role key.');
+    }
   } catch (err) {
     console.warn('[SafeHer DB] Supabase initialization failed, falling back to local memory store:', err.message);
     supabase = null;
   }
 } else {
   console.log('[SafeHer DB] No Supabase credentials provided in .env - running with live in-memory reactive store.');
+}
+
+// ---------------------------------------------------------------------------
+// Best-effort Supabase mirror write that SURFACES its error.
+//
+// supabase-js v2 resolves (it does NOT throw) when the database rejects a
+// write: the promise fulfils with { data: null, error: {...} }. The original
+// code only `await`ed the builder and relied on try/catch, so an RLS rejection,
+// a wrong key, or a missing column failed SILENTLY — no row written, nothing in
+// the logs. This helper reads `.error` and logs the real reason, while never
+// throwing into (or breaking) the authoritative in-memory path.
+// ---------------------------------------------------------------------------
+async function mirror(label, build) {
+  if (!supabase) return { ok: true, skipped: true };
+  try {
+    const { error } = await build(supabase);
+    if (error) {
+      console.warn(`[DB] ${label} mirror failed:`, error.message || JSON.stringify(error));
+      return { ok: false, error };
+    }
+    return { ok: true };
+  } catch (e) {
+    console.warn(`[DB] ${label} mirror threw:`, e.message);
+    return { ok: false, error: e };
+  }
 }
 
 // In-Memory store as real-time backing store & Supabase fallback
@@ -123,23 +161,19 @@ export function sanitizeUser(user) {
 // hash is never exposed to the public anon key. Never log the hash.
 async function persistUserRow(user) {
   if (!supabase || !user) return;
-  try {
-    await supabase.from('users').upsert({
-      id: user.id,
-      full_name: user.full_name,
-      email: (user.email || '').toLowerCase(),
-      phone: user.phone || '',
-      role: user.role || 'user',
-      status: user.status || 'Active',
-      password_hash: user.password_hash || null,
-      auth_provider: user.auth_provider || 'password',
-      google_sub: user.google_sub || null,
-      created_at: user.created_at || new Date().toISOString(),
-      last_active: user.last_active || new Date().toISOString()
-    });
-  } catch (e) {
-    console.warn('[DB] persistUser mirror failed:', e.message);
-  }
+  await mirror('persistUser', (s) => s.from('users').upsert({
+    id: user.id,
+    full_name: user.full_name,
+    email: (user.email || '').toLowerCase(),
+    phone: user.phone || '',
+    role: user.role || 'user',
+    status: user.status || 'Active',
+    password_hash: user.password_hash || null,
+    auth_provider: user.auth_provider || 'password',
+    google_sub: user.google_sub || null,
+    created_at: user.created_at || new Date().toISOString(),
+    last_active: user.last_active || new Date().toISOString()
+  }));
 }
 
 // SAF-018: per-user data accessors. A falsy userId falls back to the shared
@@ -223,13 +257,7 @@ export const db = {
     };
     if (userId) memoryStore.profilesByUser[userId] = next;
     else memoryStore.profile = next;
-    if (supabase) {
-      try {
-        await supabase.from('profiles').upsert(next);
-      } catch (e) {
-        console.warn('[DB Fallback] updateProfile failed on Supabase:', e.message);
-      }
-    }
+    await mirror('updateProfile', (s) => s.from('profiles').upsert(next));
     return next;
   },
 
@@ -265,13 +293,7 @@ export const db = {
       ...contact
     };
     existing.unshift(newContact);
-    if (supabase) {
-      try {
-        await supabase.from('trusted_contacts').insert(newContact);
-      } catch (e) {
-        console.warn('[DB Fallback] addContact failed on Supabase:', e.message);
-      }
-    }
+    await mirror('addContact', (s) => s.from('trusted_contacts').insert(newContact));
     return newContact;
   },
 
@@ -296,15 +318,11 @@ export const db = {
       updated_at: new Date().toISOString()
     };
     list[idx] = next;
-    if (supabase) {
-      try {
-        let q = supabase.from('trusted_contacts').update(next).eq('id', id);
-        if (userId) q = q.eq('user_id', userId);
-        await q;
-      } catch (e) {
-        console.warn('[DB Fallback] updateContact failed on Supabase:', e.message);
-      }
-    }
+    await mirror('updateContact', (s) => {
+      let q = s.from('trusted_contacts').update(next).eq('id', id);
+      if (userId) q = q.eq('user_id', userId);
+      return q;
+    });
     return next;
   },
 
@@ -312,16 +330,12 @@ export const db = {
     const next = userContactsStore(userId).filter(c => c.id !== id);
     if (userId) memoryStore.contactsByUser[userId] = next;
     else memoryStore.contacts = next;
-    if (supabase) {
-      try {
-        // Only delete a row that belongs to this user (ownership check).
-        let q = supabase.from('trusted_contacts').delete().eq('id', id);
-        if (userId) q = q.eq('user_id', userId);
-        await q;
-      } catch (e) {
-        console.warn('[DB Fallback] deleteContact failed on Supabase:', e.message);
-      }
-    }
+    // Only delete a row that belongs to this user (ownership check).
+    await mirror('deleteContact', (s) => {
+      let q = s.from('trusted_contacts').delete().eq('id', id);
+      if (userId) q = q.eq('user_id', userId);
+      return q;
+    });
     return { success: true };
   },
 
@@ -370,13 +384,7 @@ export const db = {
       ...sessionData
     };
     memoryStore.liveSessions[id] = newSession;
-    if (supabase) {
-      try {
-        await supabase.from('live_sessions').upsert(newSession);
-      } catch (e) {
-        console.warn('[DB Fallback] createLiveSession failed on Supabase:', e.message);
-      }
-    }
+    await mirror('createLiveSession', (s) => s.from('live_sessions').upsert(newSession));
     return newSession;
   },
 
@@ -570,13 +578,7 @@ export const db = {
       ...sosData
     };
     memoryStore.sosEvents.unshift(event);
-    if (supabase) {
-      try {
-        await supabase.from('sos_events').insert(event);
-      } catch (e) {
-        console.warn('[DB Fallback] triggerSOS failed on Supabase:', e.message);
-      }
-    }
+    await mirror('triggerSOS', (s) => s.from('sos_events').insert(event));
     return event;
   },
 
@@ -594,10 +596,7 @@ export const db = {
     const user = memoryStore.users.find(u => u.id === userId);
     if (user) {
       user.status = status;
-      if (supabase) {
-        try { await supabase.from('users').update({ status }).eq('id', userId); }
-        catch (e) { console.warn('[DB] updateUserStatus mirror failed:', e.message); }
-      }
+      await mirror('updateUserStatus', (s) => s.from('users').update({ status }).eq('id', userId));
       return user;
     }
     return null;
@@ -605,10 +604,7 @@ export const db = {
 
   async deleteUser(userId) {
     memoryStore.users = memoryStore.users.filter(u => u.id !== userId);
-    if (supabase) {
-      try { await supabase.from('users').delete().eq('id', userId); }
-      catch (e) { console.warn('[DB] deleteUser mirror failed:', e.message); }
-    }
+    await mirror('deleteUser', (s) => s.from('users').delete().eq('id', userId));
     return { success: true };
   },
 
@@ -741,25 +737,13 @@ export const db = {
       ...facilityData
     };
     memoryStore.facilities.unshift(newFacility);
-    if (supabase) {
-      try {
-        await supabase.from('nearby_facilities').insert(newFacility);
-      } catch (err) {
-        console.warn('[DB Fallback] addFacility failed on Supabase:', err.message);
-      }
-    }
+    await mirror('addFacility', (s) => s.from('nearby_facilities').insert(newFacility));
     return newFacility;
   },
 
   async deleteFacility(id) {
     memoryStore.facilities = memoryStore.facilities.filter(f => f.id !== id);
-    if (supabase) {
-      try {
-        await supabase.from('nearby_facilities').delete().eq('id', id);
-      } catch (err) {
-        console.warn('[DB Fallback] deleteFacility failed on Supabase:', err.message);
-      }
-    }
+    await mirror('deleteFacility', (s) => s.from('nearby_facilities').delete().eq('id', id));
     return { success: true };
   },
 
@@ -776,10 +760,7 @@ export const db = {
       ...log
     };
     memoryStore.activityLogs.unshift(newLog);
-    if (supabase) {
-      try { await supabase.from('activity_logs').insert(newLog); }
-      catch (e) { console.warn('[DB] addActivityLog mirror failed:', e.message); }
-    }
+    await mirror('addActivityLog', (s) => s.from('activity_logs').insert(newLog));
     return newLog;
   },
 
@@ -795,10 +776,7 @@ export const db = {
       ...entry
     };
     memoryStore.auditLogs.unshift(newAudit);
-    if (supabase) {
-      try { await supabase.from('audit_logs').insert(newAudit); }
-      catch (e) { console.warn('[DB] addAuditLog mirror failed:', e.message); }
-    }
+    await mirror('addAuditLog', (s) => s.from('audit_logs').insert(newAudit));
     return newAudit;
   },
 
@@ -823,10 +801,7 @@ export const db = {
       return { ok: false, status: 'forbidden', error: 'You cannot change your own role.' };
     }
     user.role = newRole;
-    if (supabase) {
-      try { await supabase.from('users').update({ role: newRole }).eq('id', targetId); }
-      catch (e) { console.warn('[DB] updateUserRole mirror failed:', e.message); }
-    }
+    await mirror('updateUserRole', (s) => s.from('users').update({ role: newRole }).eq('id', targetId));
     return { ok: true, status: 'ok', user: sanitizeUser(user) };
   },
 
@@ -862,10 +837,7 @@ export const db = {
       publishedAt: null
     };
     memoryStore.announcements.unshift(ann);
-    if (supabase) {
-      try { await supabase.from('announcements').insert(serializeAnnouncement(ann)); }
-      catch (e) { console.warn('[DB] createAnnouncement mirror failed:', e.message); }
-    }
+    await mirror('createAnnouncement', (s) => s.from('announcements').insert(serializeAnnouncement(ann)));
     return { ok: true, status: 'ok', announcement: ann };
   },
 
@@ -876,10 +848,7 @@ export const db = {
     if (body != null) ann.body = String(body).trim().slice(0, 4000) || ann.body;
     if (severity != null && ['info', 'warning', 'critical'].includes(severity)) ann.severity = severity;
     ann.updatedAt = Date.now();
-    if (supabase) {
-      try { await supabase.from('announcements').update(serializeAnnouncement(ann)).eq('id', id); }
-      catch (e) { console.warn('[DB] updateAnnouncement mirror failed:', e.message); }
-    }
+    await mirror('updateAnnouncement', (s) => s.from('announcements').update(serializeAnnouncement(ann)).eq('id', id));
     return { ok: true, status: 'ok', announcement: ann };
   },
 
@@ -887,10 +856,7 @@ export const db = {
     const before = memoryStore.announcements.length;
     memoryStore.announcements = memoryStore.announcements.filter(a => a.id !== id);
     const removed = before !== memoryStore.announcements.length;
-    if (removed && supabase) {
-      try { await supabase.from('announcements').delete().eq('id', id); }
-      catch (e) { console.warn('[DB] deleteAnnouncement mirror failed:', e.message); }
-    }
+    if (removed) await mirror('deleteAnnouncement', (s) => s.from('announcements').delete().eq('id', id));
     return { ok: removed, status: 'ok' };
   },
 
@@ -924,11 +890,9 @@ export const db = {
       fanned.push(notif);
       notified++;
     }
-    if (supabase) {
-      try {
-        await supabase.from('announcements').update(serializeAnnouncement(ann)).eq('id', ann.id);
-        if (fanned.length) await supabase.from('notifications').insert(fanned.map(serializeNotification));
-      } catch (e) { console.warn('[DB] publishAnnouncement mirror failed:', e.message); }
+    await mirror('publishAnnouncement', (s) => s.from('announcements').update(serializeAnnouncement(ann)).eq('id', ann.id));
+    if (fanned.length) {
+      await mirror('publishAnnouncement:notifications', (s) => s.from('notifications').insert(fanned.map(serializeNotification)));
     }
     return { ok: true, status: 'ok', announcement: ann, notified };
   },
@@ -948,20 +912,14 @@ export const db = {
     const list = memoryStore.notificationsByUser[userId] || [];
     const n = list.find(x => x.id === notifId);
     if (n) n.read = true;
-    if (n && supabase) {
-      try { await supabase.from('notifications').update({ read: true }).eq('id', notifId).eq('user_id', userId); }
-      catch (e) { console.warn('[DB] markNotificationRead mirror failed:', e.message); }
-    }
+    if (n) await mirror('markNotificationRead', (s) => s.from('notifications').update({ read: true }).eq('id', notifId).eq('user_id', userId));
     return { ok: !!n };
   },
 
   async markAllNotificationsRead(userId) {
     const list = memoryStore.notificationsByUser[userId] || [];
     list.forEach(n => { n.read = true; });
-    if (supabase) {
-      try { await supabase.from('notifications').update({ read: true }).eq('user_id', userId); }
-      catch (e) { console.warn('[DB] markAllNotificationsRead mirror failed:', e.message); }
-    }
+    await mirror('markAllNotificationsRead', (s) => s.from('notifications').update({ read: true }).eq('user_id', userId));
     return { ok: true, count: list.length };
   }
 };
