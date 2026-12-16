@@ -72,11 +72,14 @@ export const MapView: React.FC<MapViewProps> = ({
         doubleClickZoom: interactive
       });
 
-      // Standard OpenStreetMap raster tiles (free, no API key).
-      const standard = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        subdomains: ['a', 'b', 'c'],
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+      // Standard base map: CARTO "Voyager" raster tiles. These render
+      // OpenStreetMap data but are served on a CDN that permits application
+      // use — unlike openstreetmap.org's raw tiles, whose usage policy blocks
+      // apps (they return a "403 / Access blocked" tile). Free, no API key.
+      const standard = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', {
+        maxZoom: 20,
+        subdomains: ['a', 'b', 'c', 'd'],
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'
       });
 
       // Esri World Imagery for an optional satellite view (free, attribution required).

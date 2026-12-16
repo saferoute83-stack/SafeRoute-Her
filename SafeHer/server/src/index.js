@@ -121,8 +121,8 @@ app.use(helmet({
         'https://images.unsplash.com',
         'https://*.googleapis.com',
         'https://*.gstatic.com',
-        // OpenStreetMap raster tiles (main map + standalone live-tracker page).
-        'https://*.tile.openstreetmap.org',
+        // CARTO basemap raster tiles (OpenStreetMap data, app-permitted CDN).
+        'https://*.basemaps.cartocdn.com',
         // Esri World Imagery for the optional satellite base layer.
         'https://server.arcgisonline.com'
       ],
@@ -136,7 +136,11 @@ app.use(helmet({
     }
   },
   crossOriginEmbedderPolicy: false,
-  crossOriginResourcePolicy: false
+  crossOriginResourcePolicy: false,
+  // Helmet defaults to "no-referrer", which strips the Referer on tile
+  // requests; some map-tile CDNs rate-limit or block referrer-less traffic.
+  // Send only the origin cross-origin (no path/query — no PII leaks).
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
 app.disable('x-powered-by');
 
