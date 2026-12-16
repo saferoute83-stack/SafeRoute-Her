@@ -185,7 +185,7 @@ export function normalizeDob(value) {
 // hash is never exposed to the public anon key. Never log the hash.
 async function persistUserRow(user) {
   if (!supabase || !user) return;
-  await mirror('persistUser', (s) => s.from('users').upsert({
+  const r = await mirror('persistUser', (s) => s.from('users').upsert({
     id: user.id,
     full_name: user.full_name,
     email: (user.email || '').toLowerCase(),
@@ -200,6 +200,7 @@ async function persistUserRow(user) {
     created_at: user.created_at || new Date().toISOString(),
     last_active: user.last_active || new Date().toISOString()
   }));
+  if (r && r.ok && !r.skipped) console.log('[DB] persistUser OK →', (user.email || '').toLowerCase());
 }
 
 // SAF-018: per-user data accessors. A falsy userId falls back to the shared
@@ -1035,9 +1036,26 @@ export async function hydrateFromSupabase() {
   if (!supabase) return { hydrated: false, reason: 'no_supabase' };
   const summary = { hydrated: true };
 
+  // Diagnostic probe. A read of the service-only `users` table distinguishes the
+  // two failure modes that otherwise look identical: an UNAUTHORIZED key (the
+  // gateway rejects it → error, usually code 401/PGRST301 or "Invalid API key"),
+  // vs a key that is simply NOT service-role (RLS USING(false) hides every row →
+  // no error, empty set). A working service key returns the seed rows.
+  try {
+    const probe = await supabase.from('users').select('id', { count: 'exact', head: true });
+    if (probe.error) {
+      console.warn('[DB Probe] users read FAILED — code:', probe.error.code || 'n/a', '| message:', probe.error.message);
+    } else {
+      console.log('[DB Probe] users read OK — rows visible to this key:', probe.count);
+    }
+  } catch (e) {
+    console.warn('[DB Probe] users read threw:', e.message);
+  }
+
   // Users — includes password_hash so password login works after a restart.
   try {
     const { data, error } = await supabase.from('users').select('*');
+    if (error) console.warn('[DB Hydrate] users select error:', error.code || '', error.message);
     if (!error && Array.isArray(data)) {
       for (const row of data) {
         const idx = memoryStore.users.findIndex((u) => u.id === row.id);

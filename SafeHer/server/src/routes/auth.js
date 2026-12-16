@@ -48,6 +48,7 @@ router.post('/google', async (req, res) => {
       message: `Welcome to SafeHer Route, ${user.full_name || 'User'}!`
     });
   } catch (err) {
+    console.warn('[AUTH] Google sign-in failed:', err.message);
     res.status(401).json({ success: false, error: err.message || 'Google sign-in failed.' });
   }
 });
@@ -80,6 +81,7 @@ router.post('/register', async (req, res) => {
       message: 'Registration successful! Welcome to SafeHer Route.'
     });
   } catch (err) {
+    console.warn('[AUTH] Registration failed:', err.message);
     res.status(400).json({ success: false, error: err.message });
   }
 });
