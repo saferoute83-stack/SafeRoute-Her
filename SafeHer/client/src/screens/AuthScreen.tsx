@@ -14,6 +14,12 @@ interface AuthScreenProps {
 }
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client';
+type GoogleCredential = { credential?: string };
+
+// Google keeps its configuration for the lifetime of the page. Forward results
+// to the current form, including when it mounts again after logout.
+let initializedClientId: string | undefined;
+let receiveCredential: ((response: GoogleCredential) => void) | undefined;
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSuccess, showToast }) => {
   const [activeTab, setActiveTab] = useState<'login' | 'register'>('login');
@@ -41,7 +47,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
   };
 
   // --- Google Sign-In ---
-  const handleGoogleCredential = useCallback(async (response: any) => {
+  const handleGoogleCredential = useCallback(async (response: GoogleCredential) => {
     const credential = response?.credential;
     if (!credential) return;
     setLoading(true);
@@ -75,22 +81,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
   useEffect(() => {
     if (!googleEnabled || !googleClientId) return;
 
-    let initialized = false;
+    receiveCredential = handleGoogleCredential;
+    let renderedWidth = 0;
 
     const renderBtn = () => {
       const host = googleBtnRef.current;
       if (!window.google?.accounts?.id || !host) return;
       try {
-        if (!initialized) {
+        if (initializedClientId !== googleClientId) {
           window.google.accounts.id.initialize({
             client_id: googleClientId,
-            callback: handleGoogleCredential
+            callback: (response: GoogleCredential) => receiveCredential?.(response)
           });
-          initialized = true;
+          initializedClientId = googleClientId;
         }
         // GSI needs a fixed pixel width; size it to the container (max 400) so
         // the button never overflows on a phone and fills the card on desktop.
         const w = Math.max(240, Math.min(400, host.clientWidth || 320));
+        if (w === renderedWidth && host.childElementCount) return;
         host.innerHTML = '';
         window.google.accounts.id.renderButton(host, {
           type: 'standard',
@@ -101,6 +109,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
           logo_alignment: 'center',
           width: w
         });
+        renderedWidth = w;
       } catch (e) {
         /* GSI not ready yet */
       }
@@ -115,13 +124,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
     window.addEventListener('resize', onResize);
 
     // Load the GSI library once, then render.
-    const existing = document.querySelector(`script[src="${GSI_SRC}"]`) as HTMLScriptElement | null;
+    let script = document.querySelector<HTMLScriptElement>(`script[src="${GSI_SRC}"]`);
     if (window.google?.accounts?.id) {
       renderBtn();
-    } else if (existing) {
-      existing.addEventListener('load', renderBtn, { once: true });
+    } else if (script) {
+      script.addEventListener('load', renderBtn, { once: true });
     } else {
-      const script = document.createElement('script');
+      script = document.createElement('script');
       script.src = GSI_SRC;
       script.async = true;
       script.defer = true;
@@ -130,10 +139,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
     }
 
     return () => {
+      receiveCredential = undefined;
+      script?.removeEventListener('load', renderBtn);
       window.removeEventListener('resize', onResize);
       if (resizeTimer) clearTimeout(resizeTimer);
     };
-  }, [googleEnabled, googleClientId, handleGoogleCredential, activeTab]);
+  }, [googleEnabled, googleClientId, handleGoogleCredential]);
 
   // --- Email + password sign in ---
   const handlePasswordLogin = async (e: React.FormEvent) => {
