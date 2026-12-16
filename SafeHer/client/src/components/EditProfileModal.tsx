@@ -1,10 +1,11 @@
 import React, { useState, useRef } from 'react';
-import { api } from '../services/api';
+import { api, SessionExpiredError } from '../services/api';
 import { UserProfile } from '../types';
 
 interface EditProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onSessionExpired: () => void;
   profile: UserProfile;
   onSuccess: (updated: UserProfile) => void;
 }
@@ -12,6 +13,7 @@ interface EditProfileModalProps {
 export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   isOpen,
   onClose,
+  onSessionExpired,
   profile,
   onSuccess
 }) => {
@@ -62,10 +64,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         home_address: homeAddress,
         work_address: workAddress
       });
-      localStorage.setItem('safeher_profile_avatar', avatarUrl);
       onSuccess(updated);
       onClose();
     } catch (err: any) {
+      if (err instanceof SessionExpiredError) return onSessionExpired();
       alert(err.message || 'Failed to update profile');
     } finally {
       setIsSubmitting(false);

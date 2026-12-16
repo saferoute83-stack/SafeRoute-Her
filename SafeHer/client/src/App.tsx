@@ -1,5 +1,5 @@
 import './theme.css';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ScreenType,
   RouteOption,
@@ -10,7 +10,7 @@ import {
   UserRole,
   AppNotification
 } from './types';
-import { api } from './services/api';
+import { api, clearStoredSession, getAuthToken, SESSION_KEY, TOKEN_KEY, SessionExpiredError } from './services/api';
 import { socket } from './services/socket';
 
 import { Navbar } from './components/Navbar';
@@ -37,26 +37,20 @@ export const App: React.FC = () => {
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const openSettings = () => settingsDialog.current?.showModal();
 
-  // Authentication State (App opens after login)
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    return Boolean(localStorage.getItem('safeher_user_session'));
+  const [sessionUser, setSessionUser] = useState(() => {
+    try {
+      const user = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+      return user?.id && getAuthToken() ? user : null;
+    } catch { return null; }
   });
-
-  // Navigation State
-  const [currentScreen, setCurrentScreen] = useState<ScreenType>(() => {
-    return localStorage.getItem('safeher_user_session') ? 'home' : 'auth';
+  const isAuthenticated = Boolean(sessionUser);
+  const [sessionExpired, setSessionExpired] = useState(() => {
+    try { return !isAuthenticated && Boolean(localStorage.getItem(SESSION_KEY)); }
+    catch { return false; }
   });
-
-  // Pre-auth welcome splash — shown once to visitors who are not signed in.
-  const [showIntro, setShowIntro] = useState<boolean>(() => {
-    return !localStorage.getItem('safeher_user_session');
-  });
-
-  // Signed-in session user (carries the authoritative role from the server).
-  const [sessionUser, setSessionUser] = useState<any>(() => {
-    try { return JSON.parse(localStorage.getItem('safeher_user_session') || 'null'); } catch { return null; }
-  });
-  const role: UserRole = (sessionUser?.role as UserRole) || 'user';
+  const [showIntro, setShowIntro] = useState(!isAuthenticated && !sessionExpired);
+  const [currentScreen, setCurrentScreen] = useState<ScreenType>(isAuthenticated ? 'home' : 'auth');
+  const role: UserRole = sessionUser?.role || 'user';
 
   // Notifications (published announcements only).
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -65,6 +59,7 @@ export const App: React.FC = () => {
   // Application Data States
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
+  const [profileAttempt, setProfileAttempt] = useState(0);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [activeRoute, setActiveRoute] = useState<RouteOption | null>(null);
   const [routeStatus, setRouteStatus] = useState<{
@@ -342,29 +337,64 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Initial Data Fetch. Routes are NOT prefetched — they are computed live only
-  // once a destination is chosen. Facilities load from the user's real position
-  // in a separate effect below.
-  useEffect(() => {
-    // The welcome screen mounts before credentials are available.
-    if (!sessionUser) return;
-    let cancelled = false;
-    setLoadingProfile(true);
+  const endSession = useCallback((expired: boolean) => {
+    clearStoredSession();
+    setSessionUser(null);
+    setSessionExpired(expired);
+    setShowIntro(false);
+    setCurrentScreen('auth');
+    setIsEditProfileModalOpen(false);
+    setIsAddContactModalOpen(false);
+    setIsSosModalOpen(false);
+    settingsDialog.current?.close();
     setProfile(null);
     setContacts([]);
-    const initData = async () => {
-      const [profData, contactsData, sessionData] = await Promise.all([
-        api.getProfile(),
-        api.getContacts(),
-        api.getLiveSession('7f3a9d24')
-      ]);
-      if (cancelled) return;
-      setProfile(profData);
-      setLoadingProfile(false);
-      setContacts(contactsData);
-      setLiveSession(sessionData);
+    setLiveSession(null);
+    setActiveRoute(null);
+    setRoutes([]);
+    setNotificationToast(null);
+  }, []);
+
+  // Clear incomplete sessions left by older versions. If another tab changes
+  // accounts, reload from the new session before making more owner-specific calls.
+  useEffect(() => {
+    if (!sessionUser) clearStoredSession();
+    const syncSession = (event: StorageEvent) => {
+      if (event.key === TOKEN_KEY || event.key === SESSION_KEY || event.key === null) window.location.reload();
     };
-    initData();
+    window.addEventListener('storage', syncSession);
+    return () => window.removeEventListener('storage', syncSession);
+  }, [sessionUser]);
+
+  useEffect(() => {
+    if (!sessionUser) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    setLoadingProfile(true);
+    api.getProfile(controller.signal).then((loaded) => {
+      if (cancelled) return;
+      if (loaded.id !== sessionUser.id) return endSession(true);
+      setProfile(loaded);
+    }).catch((error) => {
+      if (!cancelled && error instanceof SessionExpiredError) endSession(true);
+    }).finally(() => {
+      clearTimeout(timeout);
+      if (!cancelled) setLoadingProfile(false);
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [sessionUser, profileAttempt, endSession]);
+
+  // Neither request should delay the profile or repeat on a profile retry.
+  useEffect(() => {
+    if (!sessionUser) return;
+    let cancelled = false;
+    api.getContacts().then((data) => { if (!cancelled) setContacts(data); });
+    api.getLiveSession('7f3a9d24').then((data) => { if (!cancelled) setLiveSession(data); });
     return () => { cancelled = true; };
   }, [sessionUser]);
 
@@ -383,18 +413,6 @@ export const App: React.FC = () => {
     })();
     return () => { cancelled = true; };
   }, [userPosition[0], userPosition[1]]);
-
-  // Central logout. Fully clears the session (localStorage + all derived state)
-  // and returns to the auth screen. Reachable even when the profile fails to
-  // load, so a stale/invalid session can never trap the user on a dead screen.
-  const handleLogout = () => {
-    localStorage.removeItem('safeher_user_session');
-    setSessionUser(null);
-    setIsAuthenticated(false);
-    setProfile(null);
-    setContacts([]);
-    setCurrentScreen('auth');
-  };
 
   // Real-time Socket.IO Listeners
   useEffect(() => {
@@ -439,7 +457,7 @@ export const App: React.FC = () => {
 
   // Pull the signed-in user's notifications (published announcements).
   const refreshNotifications = async () => {
-    if (!localStorage.getItem('safeher_token')) return;
+    if (!getAuthToken()) return;
     const { notifications: list, unread } = await api.getNotifications();
     setNotifications(list);
     setNotifUnread(unread);
@@ -566,10 +584,11 @@ export const App: React.FC = () => {
           <IntroScreen onGetStarted={() => setShowIntro(false)} />
         ) : !isAuthenticated || currentScreen === 'auth' ? (
           <AuthScreen
+            sessionExpired={sessionExpired}
             onSuccess={(u) => {
-              localStorage.setItem('safeher_user_session', JSON.stringify(u));
+              setSessionExpired(false);
+              setLoadingProfile(true);
               setSessionUser(u);
-              setIsAuthenticated(true);
               setCurrentScreen('home');
             }}
             showToast={showToast}
@@ -700,11 +719,18 @@ export const App: React.FC = () => {
                   <p>Loading your profile…</p>
                 ) : (
                   <div className="mx-auto max-w-sm space-y-4">
-                    <p>Your profile could not be loaded. Refresh the page to try again, or log out and sign back in.</p>
+                    <p>We couldn’t load your profile. Please try again.</p>
                     <button
                       type="button"
-                      onClick={handleLogout}
+                      onClick={() => setProfileAttempt((attempt) => attempt + 1)}
                       className="inline-flex items-center justify-center rounded-xl bg-brand-700 px-5 py-2.5 font-semibold text-white shadow-sm hover:bg-brand-800"
+                    >
+                      Try again
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => endSession(false)}
+                      className="ml-2 rounded-xl px-5 py-2.5 font-semibold text-brand-800 hover:bg-brand-50"
                     >
                       Log out
                     </button>
@@ -715,6 +741,8 @@ export const App: React.FC = () => {
 
             {currentScreen === 'profile' && profile && (
               <ProfileSettings
+                onLogout={() => endSession(false)}
+                onSessionExpired={() => endSession(true)}
                 onOpenSettings={openSettings}
                 profile={profile}
                 onNavigate={setCurrentScreen}
@@ -765,6 +793,7 @@ export const App: React.FC = () => {
 
       {profile && (
         <EditProfileModal
+          onSessionExpired={() => endSession(true)}
           isOpen={isEditProfileModalOpen}
           onClose={() => setIsEditProfileModalOpen(false)}
           profile={profile}

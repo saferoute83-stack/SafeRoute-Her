@@ -2,19 +2,20 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react';
 import { RegistrationForm, type RegistrationDetails } from '../components/RegistrationForm';
 import welcome from '../art/welcome.webp';
-import { api } from '../services/api';
+import { api, clearStoredSession, SESSION_KEY, TOKEN_KEY } from '../services/api';
 
 // window.google is declared globally in gsi.d.ts;
 // the Google Identity Services library attaches google.accounts.id to that object.
 
 interface AuthScreenProps {
+  sessionExpired: boolean;
   onSuccess: (user: any) => void;
   showToast: (msg: string) => void;
 }
 
 const GSI_SRC = 'https://accounts.google.com/gsi/client';
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) => {
+export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSuccess, showToast }) => {
   const [activeTab, setActiveTab] = useState<'login' | 'register'>('login');
   const [loading, setLoading] = useState(false);
 
@@ -28,8 +29,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
 
   // Persist the issued JWT so future requests can carry it.
   const finishAuth = (res: any) => {
-    if (res?.token) {
-      try { localStorage.setItem('safeher_token', res.token); } catch {}
+    if (!res?.user?.id || !res.token) throw new Error('Incomplete sign-in. Please try again.');
+    try {
+      localStorage.setItem(TOKEN_KEY, res.token);
+      localStorage.setItem(SESSION_KEY, JSON.stringify(res.user));
+    } catch {
+      clearStoredSession();
+      throw new Error('Allow site storage in your browser and try again.');
     }
     onSuccess(res.user);
   };
@@ -41,8 +47,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
     setLoading(true);
     try {
       const res = await api.googleLogin(credential);
-      showToast(`🔓 Welcome, ${res.user.full_name || res.user.name || 'User'}!`);
       finishAuth(res);
+      showToast(`🔓 Welcome, ${res.user.full_name || res.user.name || 'User'}!`);
     } catch (err: any) {
       alert('Google sign-in failed: ' + err.message);
     } finally {
@@ -139,8 +145,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
     setLoading(true);
     try {
       const res = await api.login(email.trim().toLowerCase(), password);
-      showToast(`🔓 Welcome back, ${res.user.full_name || res.user.name || 'User'}!`);
       finishAuth(res);
+      showToast(`🔓 Welcome back, ${res.user.full_name || res.user.name || 'User'}!`);
     } catch (err: any) {
       alert('Login failed: ' + err.message);
     } finally {
@@ -153,8 +159,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
     setLoading(true);
     try {
       const res = await api.register(details);
-      showToast(`🎉 Account created. Welcome, ${res.user.full_name || res.user.name || 'User'}!`);
       finishAuth(res);
+      showToast(`🎉 Account created. Welcome, ${res.user.full_name || res.user.name || 'User'}!`);
     } catch (err: any) {
       alert('Registration failed: ' + err.message);
     } finally {
@@ -187,6 +193,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
             <RegistrationForm loading={loading} onRegister={handleRegister} />
           ) : (
             <form onSubmit={handlePasswordLogin} className="space-y-4">
+              {sessionExpired && (
+                <p role="status" className="rounded-xl bg-brand-50 px-4 py-3 text-sm font-medium text-brand-800">
+                  Your session expired. Please sign in again.
+                </p>
+              )}
               <label className="auth-field">
                 <Mail aria-hidden="true" />
                 <span className="sr-only">Email address</span>

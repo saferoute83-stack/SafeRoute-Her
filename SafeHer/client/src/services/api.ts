@@ -52,6 +52,19 @@ const API_BASE = (import.meta.env.VITE_API_BASE || '/api').replace(/\/+$/, '');
 // protected endpoint must send it as `Authorization: Bearer <token>`, otherwise
 // the server replies 401 and the feature (contacts, SOS, sharing) silently fails.
 export const TOKEN_KEY = 'safeher_token';
+export const SESSION_KEY = 'safeher_user_session';
+
+export class SessionExpiredError extends Error {
+  constructor() { super('Your session expired. Please sign in again.'); }
+}
+
+export function clearStoredSession() {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem('safeher_profile_avatar');
+  } catch { /* Storage is disabled in this browser. */ }
+}
 
 export function getAuthToken(): string | null {
   try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
@@ -215,17 +228,15 @@ export const api = {
     await fetch(`${API_BASE}/contacts/${id}`, { method: 'DELETE', headers: authHeaders(false) });
   },
 
-  // Profile — returns the signed-in user's real profile, or null when it
-  // cannot be loaded (no fabricated placeholder identity).
-  async getProfile(): Promise<UserProfile | null> {
-    try {
-      const res = await fetch(`${API_BASE}/profile`, { headers: authHeaders(false) });
-      const data = await res.json();
-      if (res.ok && data.success) return data.profile;
-    } catch (e) {
-      console.warn('getProfile failed:', e);
-    }
-    return null;
+  async getProfile(signal: AbortSignal): Promise<UserProfile> {
+    const headers = authHeaders(false);
+    if (!headers.Authorization) throw new SessionExpiredError();
+    const res = await fetch(`${API_BASE}/profile`, { headers, signal, cache: 'no-store' });
+    if (res.status === 401) throw new SessionExpiredError();
+    if (!res.ok) throw new Error('Could not load your profile.');
+    const data = await res.json();
+    if (!data.success || !data.profile?.id) throw new Error('Missing profile.');
+    return data.profile;
   },
 
   async updateProfile(updates: Partial<UserProfile>): Promise<UserProfile> {
@@ -234,8 +245,9 @@ export const api = {
       headers: authHeaders(),
       body: JSON.stringify(updates)
     });
+    if (res.status === 401) throw new SessionExpiredError();
     const data = await res.json();
-    if (!data.success) throw new Error(data.error || 'Failed to update profile');
+    if (!res.ok || !data.success || !data.profile?.id) throw new Error(data.error || 'Failed to update profile');
     return data.profile;
   },
 

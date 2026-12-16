@@ -200,7 +200,7 @@ async function persistUserRow(user) {
     created_at: user.created_at || new Date().toISOString(),
     last_active: user.last_active || new Date().toISOString()
   }));
-  if (r && r.ok && !r.skipped) console.log('[DB] persistUser OK →', (user.email || '').toLowerCase());
+  if (r && r.ok && !r.skipped) console.log('[DB] persistUser OK');
 }
 
 // SAF-018: per-user data accessors. A falsy userId falls back to the shared
@@ -215,8 +215,7 @@ async function persistUserRow(user) {
 // users' accounts, and leaves them free to add their own 5 contacts.
 const DEMO_SEED_USER_ID = initialProfile.id;
 
-function blankProfileFor(userId) {
-  const u = memoryStore.users.find((x) => x.id === userId);
+function blankProfileFor(userId, u = memoryStore.users.find((x) => x.id === userId)) {
   return {
     ...initialProfile,          // preserve shape + neutral settings defaults
     id: userId,
@@ -259,32 +258,45 @@ export const db = {
   // Profiles
   // SAF-018: profile reads/writes are scoped to the authenticated userId.
   async getProfile(userId) {
-    if (supabase) {
-      try {
-        let q = supabase.from('profiles').select('*');
-        q = userId ? q.eq('user_id', userId) : q.limit(1);
-        const { data, error } = await q.single();
-        if (!error && data) return data;
-      } catch (e) {
-        console.warn('[DB Fallback] getProfile failed on Supabase:', e.message);
-      }
+    if (!userId) return null;
+    let account = memoryStore.users.find((u) => u.id === userId);
+    if (!supabase) return account ? userProfileStore(userId) : null;
+
+    // A valid session can arrive before startup has finished loading users.
+    if (!account) {
+      const { data, error } = await supabase.from('users')
+        .select('id,full_name,email,phone').eq('id', userId).maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      account = data;
     }
-    return userProfileStore(userId);
+
+    // profiles.id is the account ID. First-time sign-ins have no profile row
+    // until they save an edit. A failed query must never look like a new row.
+    const { data, error } = await supabase.from('profiles')
+      .select('*').eq('id', userId).maybeSingle();
+    if (error) throw error;
+    const profile = data || (userId === DEMO_SEED_USER_ID ? initialProfile : blankProfileFor(userId, account));
+    memoryStore.profilesByUser[userId] = { ...profile, user_id: userId };
+    return memoryStore.profilesByUser[userId];
   },
 
-  async updateProfile(userId, updates) {
-    const current = userProfileStore(userId);
-    const avatar = updates.avatar || updates.avatar_url;
-    const next = {
-      ...current,
-      ...updates,
-      ...(avatar ? { avatar, avatar_url: avatar } : {}),
-      ...(userId ? { user_id: userId } : {}),
-      updated_at: new Date().toISOString()
-    };
-    if (userId) memoryStore.profilesByUser[userId] = next;
-    else memoryStore.profile = next;
-    await mirror('updateProfile', (s) => s.from('profiles').upsert(next));
+  async updateProfile(userId, updates = {}) {
+    const current = await this.getProfile(userId);
+    if (!current) return null;
+    // Only persist real profile columns. The owner always comes from the JWT.
+    const row = { id: userId, updated_at: new Date().toISOString() };
+    for (const field of ['full_name', 'email', 'phone', 'emergency_notes',
+      'home_address', 'work_address', 'battery_level', 'status', 'settings']) {
+      row[field] = updates[field] ?? current[field];
+    }
+    row.avatar_url = updates.avatar_url ?? updates.avatar ?? current.avatar_url;
+    if (supabase) {
+      const { error } = await supabase.from('profiles').upsert(row, { onConflict: 'id' });
+      if (error) throw error;
+    }
+    const next = { ...current, ...row, user_id: userId };
+    memoryStore.profilesByUser[userId] = next;
     return next;
   },
 

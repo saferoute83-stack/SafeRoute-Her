@@ -1,13 +1,15 @@
 import React, { useState, useRef } from 'react';
 import { Camera, ChevronRight, Info, LockKeyhole, LogOut, Map, Phone, Settings, SquarePen, UserRound } from 'lucide-react';
 import { UserProfile, ScreenType } from '../types';
-import { api } from '../services/api';
+import { api, SessionExpiredError } from '../services/api';
 
 interface ProfileSettingsProps {
   profile: UserProfile;
   onNavigate: (screen: ScreenType) => void;
   onOpenEditModal: () => void;
   onOpenSettings: () => void;
+  onLogout: () => void;
+  onSessionExpired: () => void;
   onUpdateProfile: (updated: UserProfile) => void;
 }
 
@@ -16,6 +18,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   onNavigate,
   onOpenSettings,
   onOpenEditModal,
+  onLogout,
+  onSessionExpired,
   onUpdateProfile
 }) => {
   const [activeSubModal, setActiveSubModal] = useState<'privacy' | 'about' | 'routes' | null>(null);
@@ -30,13 +34,11 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     reader.onload = async (e) => {
       const dataUrl = e.target?.result as string;
       if (dataUrl) {
-        const updated = { ...profile, avatar_url: dataUrl };
-        onUpdateProfile(updated);
         try {
-          await api.updateProfile({ avatar_url: dataUrl });
-          localStorage.setItem('safeher_profile_avatar', dataUrl);
+          onUpdateProfile(await api.updateProfile({ avatar_url: dataUrl }));
         } catch (err) {
-          console.warn('Backend avatar update warning:', err);
+          if (err instanceof SessionExpiredError) return onSessionExpired();
+          alert('Could not save your photo. Please try again.');
         }
       }
     };
@@ -45,8 +47,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
   const handleLogout = () => {
     if (window.confirm('Are you sure you want to log out?')) {
-      localStorage.removeItem('safeher_user_session');
-      onNavigate('auth');
+      onLogout();
     }
   };
 

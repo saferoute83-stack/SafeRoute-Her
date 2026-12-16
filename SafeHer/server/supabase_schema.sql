@@ -252,6 +252,9 @@ DROP POLICY IF EXISTS "users_open_policy" ON public.users;
 DROP POLICY IF EXISTS "users_service_only" ON public.users;
 CREATE POLICY "users_service_only" ON public.users FOR ALL USING (false) WITH CHECK (false);
 
+-- Bypassing RLS still requires table privileges on newer Supabase projects.
+GRANT SELECT, INSERT, UPDATE ON TABLE public.users, public.profiles TO service_role;
+
 -- Role model: 'user' < 'admin' < 'super_admin'. super_admin is seed-only and is
 -- never grantable through the API. These seeds mirror server/src/mockData.js.
 INSERT INTO public.users (id, full_name, email, phone, role, status)

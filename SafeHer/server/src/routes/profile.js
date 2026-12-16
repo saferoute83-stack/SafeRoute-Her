@@ -3,24 +3,28 @@ import { db } from '../supabase.js';
 
 const router = Router();
 
-// GET user profile
-router.get('/', async (req, res) => {
+async function handleProfile(req, res) {
+  res.set('Cache-Control', 'private, no-store');
+  const saving = req.method === 'PUT';
   try {
-    const profile = await db.getProfile(req.user.sub);
+    const profile = saving
+      ? await db.updateProfile(req.user.sub, req.body)
+      : await db.getProfile(req.user.sub);
+    if (!profile) {
+      return res.status(401).json({ success: false, error: 'Please sign in again.' });
+    }
     res.json({ success: true, profile });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    // Database messages can contain personal information. Log only the code.
+    console.warn('[Profile]', req.method, err.code || 'unavailable');
+    res.status(503).json({
+      success: false,
+      error: `Could not ${saving ? 'save' : 'load'} your profile. Please try again.`
+    });
   }
-});
+}
 
-// UPDATE user profile
-router.put('/', async (req, res) => {
-  try {
-    const updated = await db.updateProfile(req.user.sub, req.body);
-    res.json({ success: true, profile: updated });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
+router.get('/', handleProfile);
+router.put('/', handleProfile);
 
 export default router;
