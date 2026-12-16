@@ -2,8 +2,11 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ScreenType, Facility } from '../types';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
 import { api } from '../services/api';
+import { ArrowRight, ArrowUpDown, ChevronRight, Hospital, Info, LoaderCircle, LocateFixed, MapPin, Pill, ShieldCheck, TrainFront } from 'lucide-react';
+import journey from '../art/journey.webp';
 
 interface HomeMapProps {
+  displayName?: string;
   onNavigate: (screen: ScreenType) => void;
   userPosition: [number, number];
   onUpdateOriginDestination: (origin: string, dest: string, newOriginCoords?: [number, number]) => void;
@@ -24,6 +27,7 @@ function markerTypeFor(category: string): MapMarkerItem['type'] {
 }
 
 export const HomeMap: React.FC<HomeMapProps> = ({
+  displayName,
   onNavigate,
   userPosition,
   onUpdateOriginDestination,
@@ -92,163 +96,139 @@ export const HomeMap: React.FC<HomeMapProps> = ({
     onNavigate('routes');
   };
 
+  const nearby = [
+    { label: 'Police', count: policeCount, icon: ShieldCheck, color: 'text-blue-700' },
+    { label: 'Medical', count: hospitalCount, icon: Hospital, color: 'text-red-600' },
+    { label: 'Pharmacies', count: facilities.filter(f => f.category === 'Pharmacies').length, icon: Pill, color: 'text-brand-700' },
+    { label: 'Transit', count: facilities.filter(f => markerTypeFor(f.category) === 'metro').length, icon: TrainFront, color: 'text-amber-700' }
+  ];
+
   return (
-    <div className="flex-1 relative flex flex-col max-w-7xl w-full mx-auto p-3 sm:p-6 pb-20">
-      <div className="relative w-full h-[72vh] min-h-[500px] lg:h-[calc(100vh-7rem)] rounded-2xl overflow-hidden border border-slate-200/90 shadow-lg bg-slate-200 flex flex-col justify-between">
-        {/* Live OSM map */}
-        <div className="absolute inset-0 z-0">
-          <LeafletMap
-            center={userPosition}
-            zoom={16}
-            userPosition={userPosition}
-            markers={mapMarkers}
-            showUserPulse={true}
-            draggableUser={true}
-            onUserPositionChange={(lat, lng) => onUserPositionChange?.(lat, lng)}
-            onMapClick={(lat, lng) => onUserPositionChange?.(lat, lng)}
-            className="w-full h-full"
-          />
+    <div className="mx-auto grid w-full max-w-7xl gap-4 p-4 sm:gap-6 sm:p-6 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
+      <div className="min-w-0 space-y-4">
+        <div>
+          <h1 className="truncate text-xl font-bold tracking-tight text-slate-950 lg:text-2xl">
+            <span className="text-brand-700 font-medium">Hi</span> {displayName?.trim().split(/\s+/)[0] || 'there'} 👋
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-600">Where are you going today?</p>
+        </div>
+        <div className="relative isolate overflow-hidden rounded-2xl bg-brand-900 p-4 text-white sm:p-6">
+          <img src={journey} alt="" className="absolute inset-y-0 right-0 -z-20 h-full w-[76%] -scale-x-100 object-cover object-left" />
+          <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,#044b25_24%,rgba(0,95,37,.94)_49%,rgba(3,124,52,.12)_82%)]" />
+          <p className="text-[clamp(1rem,5.1vw,1.3rem)] font-bold tracking-tight leading-[1.2] sm:text-2xl lg:text-xl xl:text-2xl">
+            Your Safety.<br />Our Technology.<br />Your Confidence.
+          </p>
+          <p className="mt-3 max-w-[56%] text-xs leading-relaxed sm:text-sm">Compare routes and find help along the way.</p>
         </div>
 
-        {/* Live location pill */}
-        <div className="absolute top-4 left-4 z-20 pointer-events-auto max-w-[80%] sm:max-w-md">
-          <div className="bg-white/95 backdrop-blur-md px-3.5 py-2 rounded-xl border border-slate-200/90 shadow-md flex items-center gap-2.5 text-xs text-slate-800">
-            <span className="relative flex h-3 w-3 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-600"></span>
-            </span>
-            <div className="flex flex-col min-w-0">
-              <span className="font-bold text-slate-900 truncate leading-tight">
-                {currentAddress || 'Live GPS Active'}
-              </span>
-              <span className="text-[10px] text-slate-500 font-mono truncate">
-                {userPosition[0].toFixed(5)}° N, {userPosition[1].toFixed(5)}° E • Tap map to pinpoint
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Recenter / Live GPS */}
-        <div className="absolute top-4 right-4 z-20">
-          <button
-            type="button"
-            onClick={onDetectGps}
-            className="px-3.5 py-2 bg-white/95 hover:bg-white text-emerald-950 font-bold rounded-xl shadow-lg border border-slate-200/90 text-xs flex items-center gap-2 backdrop-blur-md transition hover:scale-105 cursor-pointer"
-            title="Recenter to Live GPS Location"
-          >
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-ping"></span>
-            <span>Live GPS</span>
-          </button>
-        </div>
-
-        {/* Nearby support summary (REAL counts; honest when data is incomplete) */}
-        <div className="absolute top-16 left-4 z-20 max-w-[80%] sm:max-w-md">
-          {facStatus === 'loading' && (
-            <div className="bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-200/90 shadow-sm text-[11px] text-slate-500">
-              Finding nearby support facilities…
-            </div>
-          )}
-          {facStatus === 'ok' && (
-            <div className="bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-200/90 shadow-sm text-[11px] text-slate-700 flex items-center gap-3">
-              <span className="font-semibold">🛡️ {policeCount} police</span>
-              <span className="font-semibold">🏥 {hospitalCount} medical</span>
-              <span className="text-slate-400">nearby (OSM)</span>
-            </div>
-          )}
-          {facStatus === 'degraded' && (
-            <div className="bg-amber-50/95 backdrop-blur-md px-3 py-1.5 rounded-lg border border-amber-200 shadow-sm text-[11px] text-amber-800">
-              Nearby facility data may be incomplete right now.
-            </div>
-          )}
-        </div>
-
-        {/* Route search panel */}
-        <section className="relative z-20 m-4 sm:m-6 mt-auto" data-purpose="route-search-card">
-          <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-2xl border border-slate-200/90 max-w-4xl mx-auto">
-            <div className="flex flex-col gap-3">
-              <div className="relative bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex flex-col justify-between">
-                {/* Origin */}
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const clean = origin.replace(/^Current Location \(/, '').replace(/\)$/, '').trim();
-                    if (clean && !clean.startsWith('Current Location')) {
-                      onUpdateOriginDestination(clean, destination);
-                    }
-                  }}
-                  className="relative flex items-center space-x-3 py-1.5 border-b border-slate-200/70"
-                >
-                  <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 ring-4 ring-emerald-100 shrink-0" title="Your Live GPS Position"></span>
-                  <input
-                    aria-label="Origin point"
-                    className="w-full bg-transparent border-0 p-0 text-slate-800 text-sm sm:text-base font-semibold focus:ring-0 placeholder:text-slate-400"
-                    type="text"
-                    value={origin}
-                    onChange={(e) => setOrigin(e.target.value)}
-                    placeholder="Search origin address or area…"
-                  />
-                  <button
-                    type="button"
-                    onClick={onDetectGps}
-                    className="text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-200 shrink-0 flex items-center gap-1 cursor-pointer transition"
-                    title="Refresh Live GPS location"
-                  >
-                    <span>🎯</span>
-                    <span>Locate Me</span>
-                  </button>
-                </form>
-
-                {/* Destination */}
-                <div className="flex items-center space-x-3 py-1.5 pt-2.5">
-                  <span className="text-rose-500 shrink-0">
-                    <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                      <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"></path>
-                    </svg>
-                  </span>
-                  <input
-                    aria-label="Destination address or place"
-                    className="w-full bg-transparent border-0 p-0 text-slate-800 text-sm sm:text-base focus:ring-0 placeholder:text-slate-400"
-                    placeholder="Where to? Enter a destination…"
-                    type="text"
-                    value={destination}
-                    onChange={(e) => setDestination(e.target.value)}
-                  />
-                </div>
-
-                {/* Swap */}
-                <button
-                  type="button"
-                  aria-label="Swap locations"
-                  onClick={handleSwap}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white border border-slate-200 shadow-xs flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition"
-                  title="Swap origin and destination"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                    <path d="M7 16V4m0 0L3 8m4-4l4 4m6 4v12m0 0l4-4m-4 4l-4-4" strokeLinecap="round" strokeLinejoin="round"></path>
-                  </svg>
-                </button>
-              </div>
-
-              {/* Find routes */}
-              <button
-                type="button"
-                onClick={handleFindRoutes}
-                disabled={!destination.trim()}
-                className="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl text-center shadow-md shadow-emerald-900/10 hover:shadow-lg transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-700 flex items-center justify-center gap-2 cursor-pointer"
+        <section data-purpose="route-search-card" aria-label="Plan a route" className="space-y-3">
+          <div className="flex items-center rounded-2xl border border-slate-200 bg-white pl-4 pr-1">
+            <div className="min-w-0 flex-1 divide-y divide-slate-200">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = origin.replace(/^Current Location \(/, '').replace(/\)$/, '').trim();
+                  if (clean && !clean.startsWith('Current Location')) {
+                    onUpdateOriginDestination(clean, destination);
+                  }
+                }}
+                className="flex items-center gap-3"
               >
-                <span>Find Routes from Live Location</span>
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                  <path d="M14 5l7 7m0 0l-7 7m7-7H3" strokeLinecap="round" strokeLinejoin="round"></path>
-                </svg>
-              </button>
-
-              <p className="text-[10px] text-slate-400 text-center leading-relaxed">
-                Map markers show real police, hospitals, pharmacies and transit from OpenStreetMap near you. Coverage can vary by area.
-              </p>
+                <span className="h-3 w-3 shrink-0 rounded-full bg-brand-700 ring-4 ring-brand-50" />
+                <input
+                  aria-label="Origin point"
+                  title={origin}
+                  className="min-w-0 flex-1 text-ellipsis bg-transparent py-3 text-sm text-slate-900 focus-visible:outline-brand-700"
+                  value={origin}
+                  onChange={(e) => setOrigin(e.target.value)}
+                  placeholder="Starting point"
+                />
+                <button type="button" onClick={onDetectGps} aria-label="Locate me" title="Use my GPS location"
+                  className="flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-brand-700 hover:bg-brand-50">
+                  <LocateFixed size={20} />
+                </button>
+              </form>
+              <div className="flex items-center gap-3">
+                <span className="h-3 w-3 shrink-0 rounded-full bg-red-500 ring-4 ring-red-50" />
+                <input
+                  aria-label="Destination address or place"
+                  className="min-w-0 flex-1 bg-transparent py-3 text-sm placeholder:text-slate-500 focus-visible:outline-brand-700"
+                  placeholder="Enter a destination"
+                  value={destination}
+                  onChange={(e) => setDestination(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && destination.trim() && !e.nativeEvent.isComposing) handleFindRoutes();
+                  }}
+                />
+              </div>
             </div>
+            <button type="button" aria-label="Swap locations" onClick={handleSwap}
+              className="ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100">
+              <ArrowUpDown size={19} />
+            </button>
           </div>
+          <button type="button" onClick={handleFindRoutes} disabled={!destination.trim()} className="primary-action">
+            Find Routes <ArrowRight size={19} aria-hidden="true" />
+          </button>
+        </section>
+
+        <section aria-label="Nearby support" className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-950">Nearby support</h2>
+            <button type="button" onClick={() => onNavigate('facilities')}
+              className="flex items-center gap-1 py-2 text-sm font-semibold text-brand-700 hover:underline">
+              View all <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+          {facStatus === 'ok' ? (
+            <ul className="grid grid-cols-4 gap-1.5">
+              {nearby.map(({ label, count, icon: Icon, color }) => (
+                <li key={label} className="flex flex-col items-center rounded-xl border border-slate-200 bg-white py-3 text-center">
+                  <Icon size={21} className={color} aria-hidden="true" />
+                  <span className="mt-1 text-[11px] font-medium text-slate-600">{label}</span>
+                  <strong className="text-sm text-slate-950">{count}</strong>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div role="status" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-600">
+              {facStatus === 'degraded'
+                ? <><Info className="shrink-0 text-amber-700" size={18} /> Nearby facility data may be incomplete right now.</>
+                : <><LoaderCircle size={18} className="animate-spin text-brand-700" /> Finding nearby support…</>}
+            </div>
+          )}
+          <p className="text-xs text-slate-500">OpenStreetMap coverage varies by area.</p>
         </section>
       </div>
+
+      <section aria-label="Map" className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex items-center gap-3 p-3">
+          <MapPin size={20} className="shrink-0 text-brand-700" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-sm font-bold text-slate-900">{currentAddress || 'Map location'}</h2>
+            <p className="text-xs text-slate-500">{userPosition[0].toFixed(5)}, {userPosition[1].toFixed(5)}</p>
+          </div>
+          <button type="button" onClick={onDetectGps} className="shrink-0 rounded-lg bg-brand-50 px-3 py-2.5 text-xs font-bold text-brand-800 hover:bg-brand-100">
+            Locate me
+          </button>
+        </div>
+        <div className="relative z-0 min-h-[340px] flex-1 lg:min-h-[calc(100svh-14rem)]">
+          <div className="absolute inset-0">
+            <LeafletMap
+              center={userPosition}
+              zoom={16}
+              userPosition={userPosition}
+              markers={mapMarkers}
+              showUserPulse={true}
+              draggableUser={true}
+              onUserPositionChange={(lat, lng) => onUserPositionChange?.(lat, lng)}
+              onMapClick={(lat, lng) => onUserPositionChange?.(lat, lng)}
+              className="w-full h-full"
+            />
+          </div>
+        </div>
+        <p className="p-3 text-center text-xs text-slate-600">Tap the map or drag the pin to set your starting point.</p>
+      </section>
     </div>
   );
 };
