@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Eye, EyeOff, LockKeyhole, Mail, UserRound } from 'lucide-react';
+import welcome from '../art/welcome.webp';
 import { api } from '../services/api';
 
 // window.google is declared globally in gsi.d.ts;
@@ -15,6 +17,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
   const [activeTab, setActiveTab] = useState<'login' | 'register'>('login');
   const [loading, setLoading] = useState(false);
 
+  const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -176,138 +179,65 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
     }
   };
 
-  const inputClass =
-    'w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 text-sm font-medium outline-none';
-  const submitClass =
-    'w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50';
+  const signingIn = activeTab === 'login';
 
   return (
-    <div className="flex-1 flex items-center justify-center p-4 sm:p-6 min-h-[calc(100vh-5rem)] bg-radial from-emerald-50/50 via-slate-50 to-white">
-      <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
-        {/* Header Banner */}
-        <div className="bg-gradient-to-r from-emerald-900 via-emerald-800 to-emerald-700 p-6 sm:p-8 text-white text-center">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 shadow-inner mb-3">
-            <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <path d="M10 12c1.5-2 2.5-2 4-4" />
-              <path d="M10 17c1.5-2 2.5-3 4-6" />
-            </svg>
+    <div className="welcome-page">
+      <div className="welcome-panel lg:max-w-5xl lg:grid lg:grid-cols-2 lg:items-center">
+        <div className="relative lg:self-end">
+          <img src={welcome} alt="" width="1536" height="1024" className="w-full" />
+          <div className="absolute inset-x-[6%] top-[16%] lg:-top-5">
+            <h1 className="text-[clamp(1.25rem,6vw,1.875rem)] font-bold leading-tight tracking-tight text-slate-950">
+              {signingIn ? 'Welcome to' : 'Join'}<br />
+              <span className="text-[1.12em] font-extrabold">SafeHer <span className="text-brand-700">Route</span></span>
+            </h1>
+            <p className="mt-2 max-w-[60%] text-[clamp(.75rem,3.5vw,1rem)] leading-snug text-slate-600">
+              {signingIn ? 'Sign in to plan your next trip.' : 'Create your account to get started.'}
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            SafeHer <span className="text-emerald-300">Route</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-emerald-100 mt-1 font-medium">
-            Sign in with Google or your email &amp; password to open the application
-          </p>
         </div>
-
-        <div className="p-6 sm:p-8">
-          {/* Tabs: Sign In / Create Account */}
-          <div className="flex items-center bg-slate-100 p-1 rounded-2xl mb-6">
-            <button
-              type="button"
-              onClick={() => setActiveTab('login')}
-              className={`flex-1 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
-                activeTab === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              🔑 Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('register')}
-              className={`flex-1 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
-                activeTab === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              📝 Create Account
-            </button>
-          </div>
-
-          {activeTab === 'login' ? (
-            <form onSubmit={handlePasswordLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@gmail.com"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  className={inputClass}
-                />
-              </div>
-              <button type="submit" disabled={loading} className={submitClass}>
-                {loading ? <span>⏳ Signing in...</span> : (<><span>🔓</span><span>Sign In</span></>)}
+        <div className="relative -mt-4 rounded-t-3xl bg-white px-5 pb-8 pt-6 sm:p-8 lg:mt-0 lg:py-14 lg:px-12">
+          <h2 className="mb-6 hidden text-2xl font-bold tracking-tight text-slate-900 lg:block">
+            {signingIn ? 'Sign in' : 'Create account'}
+          </h2>
+          <form onSubmit={signingIn ? handlePasswordLogin : handleRegister} className="space-y-4">
+            {!signingIn && (
+              <label className="auth-field">
+                <UserRound aria-hidden="true" />
+                <span className="sr-only">Full name</span>
+                <input type="text" autoComplete="name" required value={fullName}
+                  onChange={(e) => setFullName(e.target.value)} placeholder="Full name" />
+              </label>
+            )}
+            <label className="auth-field">
+              <Mail aria-hidden="true" />
+              <span className="sr-only">Email address</span>
+              <input type="email" autoComplete="email" required value={email}
+                onChange={(e) => setEmail(e.target.value)} placeholder="Email address" />
+            </label>
+            <div className="auth-field">
+              <LockKeyhole aria-hidden="true" />
+              <label className="sr-only" htmlFor="password">Password</label>
+              <input id="password" type={showPassword ? 'text' : 'password'} required
+                autoComplete={signingIn ? 'current-password' : 'new-password'}
+                value={password} onChange={(e) => setPassword(e.target.value)}
+                placeholder={signingIn ? 'Password' : 'Password (6+ chars)'} />
+              <button type="button" onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="-mr-3 flex h-11 w-11 items-center justify-center rounded-lg hover:text-brand-700">
+                {showPassword ? <EyeOff /> : <Eye />}
               </button>
-            </form>
-          ) : (
-            <form onSubmit={handleRegister} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Priya Sharma"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@gmail.com"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Choose a password (min 6 characters)"
-                  className={inputClass}
-                />
-              </div>
-              <button type="submit" disabled={loading} className={submitClass}>
-                {loading ? <span>⏳ Creating account...</span> : (<><span>📝</span><span>Create Account</span></>)}
-              </button>
-            </form>
-          )}
+            </div>
+            <button type="submit" disabled={loading} className="primary-action">
+              {signingIn ? (loading ? 'Signing in…' : 'Sign In') : (loading ? 'Creating account…' : 'Create Account')}
+            </button>
+          </form>
 
           {/* Google Sign-In */}
-          <div className="mt-6">
+          <div className="mt-4">
             <div className="flex items-center gap-3 mb-4">
               <div className="flex-1 h-px bg-slate-200" />
-              <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">or</span>
+              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">or</span>
               <div className="flex-1 h-px bg-slate-200" />
             </div>
             {googleEnabled ? (
@@ -323,7 +253,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
                     "Google sign-in isn't set up on this server yet. Please sign in with your email and password, or ask the administrator to configure Google OAuth."
                   )
                 }
-                className="w-full flex items-center justify-center gap-3 py-3 rounded-xl border border-slate-300 bg-white text-slate-700 font-semibold text-sm shadow-sm hover:bg-slate-50 transition cursor-pointer"
+                className="w-full flex items-center justify-center gap-3 py-3 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold text-sm shadow-sm hover:bg-slate-50 transition cursor-pointer"
               >
                 <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.56c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -335,6 +265,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
               </button>
             )}
           </div>
+          <p className="mt-5 text-center text-sm text-slate-600">
+            {signingIn ? "Don't have an account?" : 'Already have an account?'}{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setShowPassword(false);
+                setActiveTab(signingIn ? 'register' : 'login');
+              }}
+              className="py-2 font-bold text-brand-700 hover:underline"
+            >
+              {signingIn ? 'Create Account' : 'Sign In'}
+            </button>
+          </p>
         </div>
       </div>
     </div>

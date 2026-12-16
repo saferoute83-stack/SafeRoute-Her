@@ -65,8 +65,10 @@
   }
 }
 
-.animate-sos-pulse {
-  animation: sosPulse 2.4s infinite cubic-bezier(0.4, 0, 0.6, 1);
+@media (prefers-reduced-motion: no-preference) {
+  .animate-sos-pulse {
+    animation: sosPulse 2.4s infinite cubic-bezier(0.4, 0, 0.6, 1);
+  }
 }
 
 /* Custom scrollbars */
@@ -107,4 +109,65 @@
 .leaflet-popup-content {
   margin: 0;
   line-height: 1.4;
+}
+
+@layer components {
+  .primary-action {
+    @apply flex w-full min-h-12 items-center justify-center gap-2 rounded-xl bg-[#087529] px-4 py-3 font-bold text-white transition-colors hover:bg-brand-800 disabled:cursor-not-allowed disabled:bg-[#528361];
+  }
+  .welcome-page {
+    @apply flex flex-1 items-center justify-center bg-white sm:bg-[#eff9f1] sm:p-6;
+  }
+  .welcome-panel {
+    @apply mx-auto w-full max-w-lg overflow-hidden bg-white sm:rounded-3xl sm:shadow-[0_18px_70px_-28px_rgba(4,87,42,.25)];
+  }
+  .intro-panel {
+    @apply flex flex-col text-center;
+    min-height: 100svh;
+  }
+  .intro-copy {
+    @apply relative z-10 flex flex-1 flex-col items-center justify-center px-5 pt-6;
+    font-size: clamp(2rem, 10.7vw, 3rem);
+  }
+  .intro-mark svg { width: clamp(84px, 17svh, 144px); height: auto; margin-bottom: .5rem; }
+  .intro-scene {
+    @apply w-full object-cover;
+    max-height: 38svh;
+    object-position: center 25%;
+  }
+  .intro-actions {
+    @apply relative -mt-4 rounded-t-3xl bg-white px-5 pt-5;
+  }
+  .auth-field {
+    @apply flex items-center gap-3 rounded-xl border border-slate-200 px-4 text-slate-500 focus-within:border-brand-700 focus-within:ring-2 focus-within:ring-brand-100;
+  }
+  .auth-field input {
+    @apply min-w-0 flex-1 bg-transparent py-3 text-base text-slate-950 outline-none placeholder:text-slate-500;
+  }
+  .auth-field svg { @apply h-5 w-5 shrink-0; }
+  @media (min-width: 640px) {
+    .intro-panel { min-height: min(90svh, 820px); }
+  }
+  @media (min-width: 1024px) {
+    .welcome-page { background: radial-gradient(ellipse at top, white 5%, #e5f7eb 90%); }
+    .intro-panel {
+      @apply grid max-w-6xl text-left;
+      grid-template-columns: 43% 57%;
+      grid-template-rows: 1fr auto auto;
+      min-height: min(82svh, 680px);
+    }
+    .intro-copy {
+      @apply items-start justify-end;
+      padding: 3rem 0 0 4vw;
+      font-size: clamp(2.6rem, 4vw, 3.5rem);
+    }
+    .intro-mark svg { width: 110px; margin-bottom: 1.5rem; }
+    .intro-actions { padding: 2rem 0 3.5rem 4vw; margin: 0; }
+    .intro-scene {
+      @apply col-start-2 row-start-1 row-span-2 self-end h-full;
+      max-height: min(49vw, 520px);
+      object-position: 75% center;
+      mask-image: linear-gradient(to right, transparent, black 12%);
+    }
+  }
 }

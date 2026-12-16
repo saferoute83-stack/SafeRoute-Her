@@ -1,85 +1,50 @@
 import React from 'react';
 
 interface LogoProps {
-  // Height of the shield mark in px (the wordmark scales with it).
   size?: number;
-  // Show the "SafeHer Route" wordmark next to the mark.
   withWordmark?: boolean;
-  // Show the small tagline under the wordmark.
   withTagline?: boolean;
   className?: string;
   onClick?: () => void;
 }
 
-// SafeHer Route brand mark: a forest-green shield with a winding road and a
-// woman silhouette — the canonical logo used across the mobile app and website.
 export const Logo: React.FC<LogoProps> = ({
-  size = 36,
-  withWordmark = true,
-  withTagline = false,
-  className = '',
-  onClick
+  size = 36, withWordmark = true, withTagline = false, className = '', onClick
 }) => {
+  const id = React.useId();
+  const Wrapper = onClick ? 'button' : 'span';
   return (
-    <div
-      className={`flex items-center gap-2.5 select-none ${onClick ? 'cursor-pointer group' : ''} ${className}`}
+    <Wrapper
+      className={`inline-flex items-center gap-2 select-none text-left ${className}`}
       onClick={onClick}
+      aria-label={onClick ? 'SafeHer Route home' : undefined}
       data-purpose="site-logo"
     >
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 48 48"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className={onClick ? 'transition-transform group-hover:scale-105' : ''}
-        aria-hidden="true"
-      >
-        {/* Shield */}
-        <path
-          d="M24 3.5l15 5.2v10.9C39 31 31.4 39.3 24 44.5 16.6 39.3 9 31 9 19.6V8.7L24 3.5z"
-          fill="#15803d"
-        />
-        <path
-          d="M24 6.2l12.4 4.3v9.1C36.4 29.4 30.1 36.6 24 41.3 17.9 36.6 11.6 29.4 11.6 19.6v-9.1L24 6.2z"
-          fill="#166534"
-        />
-        {/* Winding road */}
-        <path
-          d="M20 37c-1.2-5 2.2-7.2 3.2-10.5 1.1-3.6-1.8-5.2-.6-8.6.8-2.3 3-3.1 4.2-4.9"
-          stroke="#ecfdf5"
-          strokeWidth="3.4"
-          strokeLinecap="round"
-          fill="none"
-          strokeDasharray="0.1 5.2"
-          opacity="0.9"
-        />
-        <path
-          d="M20 37c-1.2-5 2.2-7.2 3.2-10.5 1.1-3.6-1.8-5.2-.6-8.6.8-2.3 3-3.1 4.2-4.9"
-          stroke="#bbf7d0"
-          strokeWidth="5.4"
-          strokeLinecap="round"
-          fill="none"
-          opacity="0.28"
-        />
-        {/* Location pin accent */}
-        <circle cx="30.5" cy="14.5" r="3.1" fill="#ef4444" />
-        <circle cx="30.5" cy="14.5" r="1.1" fill="#fff" />
+      <svg width={size} height={size} viewBox="0 0 108 114" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+            <stop stopColor="#00b749" />
+            <stop offset="1" stopColor="#005923" />
+          </linearGradient>
+        </defs>
+        <path d="M54 1Q30 18 2 20v18q0 47 52 75 52-28 52-75V20Q78 18 54 1" fill={`url(#${id})`} />
+        <path d="M54 1Q78 18 106 20v18q0 47-52 75" fill="#00491d" />
+        <path d="M54 11Q32 26 10 27v11q0 43 44 66 44-23 44-66V27Q76 26 54 11Z" fill="#003f1a" stroke="white" strokeWidth="1.4" />
+        <path d="M11 28Q32 26 54 12v53L30 80Q11 62 11 38Z" fill="#00682d" />
+        {/* Traveller in profile and a road converging on the horizon. */}
+        <path fill="white" d="M20 72q9-4 12-12l-5-2 3-2q-7-4-2-15c2-7 6-10 12-10 5 0 10 4 10 9l-1 3 4 6-3 1v2l-1 1c0 5-2 6-8 5l-1 9-13 12Z" />
+        <path fill="white" d="M30 83Q69 56 78 25l3 1Q77 66 54 103Q40 95 30 83Z" />
+        <path d="M79 28Q69 62 42 93" stroke="#003f1a" strokeWidth="2" strokeDasharray="6 4" />
       </svg>
-
       {withWordmark && (
-        <div className="leading-none">
-          <div className="text-[1.05rem] sm:text-xl font-extrabold tracking-tight text-slate-900">
+        <span className="leading-none">
+          <span className="whitespace-nowrap text-[1.05rem] sm:text-xl font-extrabold tracking-tight text-slate-950">
             SafeHer <span className="text-brand-700">Route</span>
-          </div>
-          {withTagline && (
-            <div className="text-[10px] sm:text-[11px] font-medium text-slate-400 mt-0.5">
-              Safer Journeys. Smarter Choices.
-            </div>
-          )}
-        </div>
+          </span>
+          {withTagline && <span className="block mt-1 text-xs text-slate-600">Safer Journeys. Smarter Choices.</span>}
+        </span>
       )}
-    </div>
+    </Wrapper>
   );
 };
 

@@ -59,6 +59,7 @@ export const App: React.FC = () => {
 
   // Application Data States
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState(true);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [activeRoute, setActiveRoute] = useState<RouteOption | null>(null);
   const [routeStatus, setRouteStatus] = useState<{
@@ -340,18 +341,27 @@ export const App: React.FC = () => {
   // once a destination is chosen. Facilities load from the user's real position
   // in a separate effect below.
   useEffect(() => {
+    // The welcome screen mounts before credentials are available.
+    if (!sessionUser) return;
+    let cancelled = false;
+    setLoadingProfile(true);
+    setProfile(null);
+    setContacts([]);
     const initData = async () => {
       const [profData, contactsData, sessionData] = await Promise.all([
         api.getProfile(),
         api.getContacts(),
         api.getLiveSession('7f3a9d24')
       ]);
+      if (cancelled) return;
       setProfile(profData);
+      setLoadingProfile(false);
       setContacts(contactsData);
       setLiveSession(sessionData);
     };
     initData();
-  }, []);
+    return () => { cancelled = true; };
+  }, [sessionUser]);
 
   // Load real nearby facilities from the user's live position (OpenStreetMap).
   // Shared by SOS "Emergency Support" and as the Nearby Facilities seed. Honest
@@ -490,11 +500,12 @@ export const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#fcfdfd] text-slate-800 font-sans antialiased relative selection:bg-brand-500 selection:text-white">
       {/* Toast Notification Banner */}
-      {!showIntro && notificationToast && (
-        <div className="fixed top-20 right-4 z-50 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-3 rounded-xl shadow-2xl border border-slate-700 animate-in fade-in slide-in-from-top-3 duration-200 flex items-center gap-2 max-w-md">
+      {currentScreen !== 'auth' && !showIntro && notificationToast && (
+        <div className="fixed top-16 lg:top-24 left-3 sm:left-auto right-3 z-50 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-3 rounded-xl shadow-2xl border border-slate-700 animate-in fade-in slide-in-from-top-3 duration-200 flex items-center gap-2 max-w-md">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
           <span>{notificationToast}</span>
           <button
+            aria-label="Dismiss message"
             onClick={() => setNotificationToast(null)}
             className="ml-auto text-slate-400 hover:text-white text-base leading-none"
           >
@@ -531,7 +542,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Dynamic Screen View based on currentScreen */}
-      <main className={`flex-1 flex flex-col ${showIntro ? '' : 'pb-24 lg:pb-0'}`}>
+      <main className={`flex-1 flex flex-col ${showIntro || currentScreen === 'auth' ? '' : 'pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0'}`}>
         {!isAuthenticated && showIntro ? (
           <IntroScreen onGetStarted={() => setShowIntro(false)} />
         ) : !isAuthenticated || currentScreen === 'auth' ? (
@@ -540,7 +551,6 @@ export const App: React.FC = () => {
               localStorage.setItem('safeher_user_session', JSON.stringify(u));
               setSessionUser(u);
               setIsAuthenticated(true);
-              setProfile((prev) => prev ? { ...prev, full_name: u.name || u.full_name || prev.full_name, email: u.email } : null);
               setCurrentScreen('home');
             }}
             showToast={showToast}
@@ -549,6 +559,7 @@ export const App: React.FC = () => {
           <>
             {currentScreen === 'home' && (
               <HomeMap
+                displayName={profile?.full_name || sessionUser?.full_name || sessionUser?.name}
                 onNavigate={setCurrentScreen}
                 userPosition={userPosition}
                 currentAddress={currentAddress}
@@ -638,6 +649,7 @@ export const App: React.FC = () => {
 
             {currentScreen === 'sos' && (
               <SOSCenter
+                facilitiesDegraded={facilitiesDegraded}
                 contacts={contacts}
                 facilities={facilities}
                 userPosition={userPosition}
@@ -661,6 +673,12 @@ export const App: React.FC = () => {
                 onRefreshContacts={handleRefreshContacts}
                 showToast={showToast}
               />
+            )}
+
+            {currentScreen === 'profile' && !profile && (
+              <p role="status" className="p-8 text-center text-slate-600">
+                {loadingProfile ? 'Loading your profile…' : 'Your profile could not be loaded. Refresh the page to try again.'}
+              </p>
             )}
 
             {currentScreen === 'profile' && profile && (

@@ -20,8 +20,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentScreen, onNavigate, rol
       icon: <path d="M3 10.5L12 3l9 7.5M5 9.5V21h14V9.5" />
     },
     {
-      label: 'Navigate', screens: ['routes', 'navigation'], go: 'routes',
+      label: 'Routes', screens: ['routes', 'navigation'], go: 'routes',
       icon: <><circle cx="6" cy="19" r="2.2" /><circle cx="18" cy="5" r="2.2" /><path d="M8 19h6a4 4 0 004-4V9M16 5h-6a4 4 0 00-4 4v6" /></>
+    },
+    {
+      label: 'Nearby', screens: ['facilities'], go: 'facilities',
+      icon: <><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 1116 0Z" /><circle cx="12" cy="10" r="3" /></>
     },
     {
       label: 'Trusted Contacts', screens: ['contacts'], go: 'contacts',
@@ -50,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentScreen, onNavigate, rol
             <button
               key={it.label}
               type="button"
+              aria-current={active ? 'page' : undefined}
               onClick={() => onNavigate(it.go)}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
                 active ? 'bg-brand-50 text-brand-800' : 'text-slate-600 hover:bg-slate-50 hover:text-brand-700'

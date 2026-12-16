@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { ScreenType, UserProfile, UserRole, AppNotification } from '../types';
+import { Logo } from './Logo';
+import { UserRound } from 'lucide-react';
 
 interface NavbarProps {
   currentScreen: ScreenType;
@@ -24,7 +26,6 @@ const SEVERITY_STYLE: Record<string, string> = {
 };
 
 export const Navbar: React.FC<NavbarProps> = ({
-  currentScreen,
   onNavigate,
   profile,
   role = 'user',
@@ -41,7 +42,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isAdmin = role === 'admin' || role === 'super_admin';
   const [notifOpen, setNotifOpen] = useState(false);
   return (
-    <header className="w-full bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-50 shadow-xs">
+    <header className="w-full bg-white border-b border-slate-200 sticky top-0 z-50 shadow-xs">
       {/* Emergency-mode bar if active. Honest: SafeHer does not contact anyone on
           its own — this only means the user opened emergency mode. */}
       {isSosActive && (
@@ -56,107 +57,18 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between">
-        {/* Brand Logo & Name */}
-        <div
-          onClick={() => onNavigate('home')}
-          className="flex items-center gap-3 cursor-pointer group select-none"
-          data-purpose="site-logo"
-        >
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-brand-700 flex items-center justify-center shadow-md shadow-brand-700/20 text-white transition-transform group-hover:scale-105">
-            <svg
-              className="w-5 h-5 sm:w-6 sm:h-6"
-              fill="none"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2.2"
-              viewBox="0 0 24 24"
-            >
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <path d="M10 12c1.5-2 2.5-2 4-4" strokeWidth="2" />
-              <path d="M10 17c1.5-2 2.5-3 4-6" strokeWidth="2" />
-            </svg>
-          </div>
-          <span className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            SafeHer <span className="text-brand-600">Route</span>
-          </span>
-        </div>
-
-        {/* Center Navigation — tablet only; on lg+ the Sidebar replaces this */}
-        <nav className="hidden md:flex lg:hidden items-center gap-6 text-sm font-medium text-slate-600">
-          <button
-            type="button"
-            onClick={() => onNavigate('home')}
-            className={`transition-colors py-1 ${
-              currentScreen === 'home'
-                ? 'text-brand-700 font-semibold relative after:content-[""] after:absolute after:-bottom-1 after:left-0 after:right-0 after:h-0.5 after:bg-brand-600'
-                : 'hover:text-brand-700'
-            }`}
-          >
-            Home
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 lg:h-20 flex items-center justify-between">
+        <Logo size={32} onClick={() => onNavigate('home')} className="lg:hidden" />
+        <button type="button" onClick={() => onNavigate('home')}
+          className="hidden lg:flex text-sm font-medium text-slate-600 hover:text-brand-700">
+          Safer Journeys. Smarter Choices.
+        </button>
+        {isAdmin && (
+          <button type="button" onClick={() => onNavigate('admin')}
+            className="lg:hidden text-xs font-semibold text-indigo-700 px-1 py-3">
+            Admin
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('routes')}
-            className={`transition-colors py-1 ${
-              currentScreen === 'routes' || currentScreen === 'navigation'
-                ? 'text-brand-700 font-semibold relative after:content-[""] after:absolute after:-bottom-1 after:left-0 after:right-0 after:h-0.5 after:bg-brand-600'
-                : 'hover:text-brand-700'
-            }`}
-          >
-            Routes
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('sos')}
-            className={`transition-colors py-1 flex items-center gap-1.5 ${
-              currentScreen === 'sos'
-                ? 'text-red-600 font-bold relative after:content-[""] after:absolute after:-bottom-1 after:left-0 after:right-0 after:h-0.5 after:bg-red-600'
-                : 'hover:text-red-600 font-semibold text-slate-700'
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
-            SOS
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('facilities')}
-            className={`transition-colors py-1 ${
-              currentScreen === 'facilities'
-                ? 'text-brand-700 font-semibold relative after:content-[""] after:absolute after:-bottom-1 after:left-0 after:right-0 after:h-0.5 after:bg-brand-600'
-                : 'hover:text-brand-700'
-            }`}
-          >
-            Facilities
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('profile')}
-            className={`transition-colors py-1 ${
-              currentScreen === 'profile'
-                ? 'text-brand-700 font-semibold relative after:content-[""] after:absolute after:-bottom-1 after:left-0 after:right-0 after:h-0.5 after:bg-brand-600'
-                : 'hover:text-brand-700'
-            }`}
-          >
-            Profile
-          </button>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => onNavigate('admin')}
-              className={`transition-colors py-1 flex items-center gap-1 ${
-                currentScreen === 'admin'
-                  ? 'text-indigo-700 font-bold relative after:content-[""] after:absolute after:-bottom-1 after:left-0 after:right-0 after:h-0.5 after:bg-indigo-600'
-                  : 'hover:text-indigo-700 font-medium'
-              }`}
-            >
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-700">
-                {role === 'super_admin' ? 'Super Admin' : 'Admin'}
-              </span>
-            </button>
-          )}
-        </nav>
+        )}
 
         {/* Right Section: User Profile & Emergency Shortcut */}
         <div className="flex items-center gap-2 sm:gap-3">
@@ -174,7 +86,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           {/* Notifications bell (published announcements) */}
-          <div className="relative">
+          <div className="relative" onKeyDown={(e) => { if (e.key === 'Escape') setNotifOpen(false); }}>
             <button
               type="button"
               onClick={() => {
@@ -182,7 +94,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 setNotifOpen(opening);
                 if (opening && unreadCount > 0) onMarkAllNotificationsRead?.();
               }}
-              className="relative flex items-center justify-center w-9 h-9 rounded-full bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100 transition cursor-pointer"
+              aria-expanded={notifOpen}
+              className="relative z-50 flex items-center justify-center w-10 h-10 rounded-full text-slate-900 hover:bg-slate-100"
               title="Notifications"
               aria-label="Notifications"
             >
@@ -200,7 +113,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {notifOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
-                <div className="absolute right-0 mt-2 w-80 max-w-[90vw] bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden">
+                <div className="absolute -right-[4.5rem] top-full mt-3 w-80 max-w-[calc(100vw-1.5rem)] lg:-right-28 bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                     <span className="text-sm font-bold text-slate-900">Notifications</span>
                     {notifications.length > 0 && (
@@ -212,9 +125,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       </button>
                     )}
                   </div>
-                  <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+                  <div className="max-h-[min(60svh,24rem)] overflow-y-auto divide-y divide-slate-100">
                     {notifications.length === 0 ? (
-                      <div className="px-4 py-8 text-center text-sm text-slate-400">
+                      <div className="px-4 py-8 text-center text-sm text-slate-600">
                         No notifications yet. Safety announcements from the SafeHer team will appear here.
                       </div>
                     ) : (
@@ -248,7 +161,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={onOpenSos}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100 transition shadow-xs"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition shadow-xs"
             title="Emergency SOS"
           >
             <span className="w-2 h-2 rounded-full bg-rose-600 animate-ping"></span>
@@ -259,15 +172,16 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('profile')}
-            className="relative flex items-center focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500 rounded-full"
+            className="hidden lg:flex relative items-center focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-brand-500 rounded-full"
             aria-label="User Profile"
           >
-            <img
-              alt="User profile avatar"
-              className="w-9 h-9 rounded-full object-cover ring-2 ring-brand-500/30 hover:ring-brand-600 transition"
-              src={profile?.avatar_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80'}
-            />
-            <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"></span>
+            {profile?.avatar_url ? (
+              <img alt="" className="w-9 h-9 rounded-full object-cover" src={profile.avatar_url} />
+            ) : (
+              <span className="w-9 h-9 rounded-full grid place-items-center text-brand-800 bg-brand-50">
+                <UserRound size={19} aria-hidden="true" />
+              </span>
+            )}
           </button>
         </div>
       </div>

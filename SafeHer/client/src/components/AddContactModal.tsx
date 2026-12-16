@@ -37,7 +37,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-      <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
+      <div className="max-h-[92svh] overflow-y-auto bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
@@ -48,6 +48,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
             <h2 className="text-xl font-bold text-slate-900">Add Trusted Contact</h2>
           </div>
           <button
+            aria-label="Close dialog"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 text-2xl leading-none p-1"
           >
@@ -57,10 +58,10 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label htmlFor="contact-name" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
               Contact Name
             </label>
-            <input
+            <input id="contact-name"
               type="text"
               required
               value={name}
@@ -71,10 +72,10 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label htmlFor="contact-number" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
               Phone Number
             </label>
-            <input
+            <input id="contact-number"
               type="tel"
               required
               value={phone}
@@ -85,10 +86,10 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label htmlFor="contact-relationship" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
               Relationship
             </label>
-            <select
+            <select id="contact-relationship"
               value={relationship}
               onChange={(e) => setRelationship(e.target.value)}
               className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500 bg-white"
@@ -106,7 +107,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
 
           <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-100 flex items-start gap-2.5 text-xs text-emerald-800">
             <span className="font-bold text-emerald-600">ℹ</span>
-            <span>This contact will automatically receive distress SMS alerts and live tracking links if you press SOS.</span>
+            <span>To share your live location, choose this contact on the SOS screen and tap Send in WhatsApp.</span>
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-3">

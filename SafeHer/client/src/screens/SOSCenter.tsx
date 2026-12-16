@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Ambulance, MapPin, PhoneCall, Share2, Siren, UsersRound } from 'lucide-react';
 import { TrustedContact, Facility } from '../types';
 import { api } from '../services/api';
 import { EditContactModal } from '../components/EditContactModal';
@@ -6,6 +7,7 @@ import { EditContactModal } from '../components/EditContactModal';
 interface SOSCenterProps {
   contacts: TrustedContact[];
   facilities: Facility[];
+  facilitiesDegraded: boolean;
   userPosition: [number, number];
   currentAddress: string;
   destination?: { name: string; lat: number; lng: number } | null;
@@ -74,6 +76,7 @@ function isHospital(f: Facility) { return /hospital/i.test(f.category || ''); }
 export const SOSCenter: React.FC<SOSCenterProps> = ({
   contacts,
   facilities,
+  facilitiesDegraded,
   userPosition,
   currentAddress,
   destination,
@@ -285,22 +288,24 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     `https://www.google.com/maps/search/?api=1&query=${f.lat},${f.lng}`;
 
   return (
-    <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-28">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between pb-6 border-b border-emerald-100 mb-8 gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">SOS &amp; Safety</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Share your live location with trusted contacts, or reach emergency support.</p>
-        </div>
+    <div className="mx-auto w-full max-w-6xl p-4 sm:p-6">
+      <section className="mb-4 flex flex-col items-center gap-8 rounded-2xl bg-[radial-gradient(ellipse_at_center,#ffe5e5,transparent_70%)] pb-3 text-center">
+        <h1 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">SOS Emergency</h1>
         <button
           type="button"
           onClick={onOpenSosModal}
-          className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold shadow-sm transition flex items-center gap-2"
+          aria-label="Trigger Emergency SOS"
+          aria-describedby="sos-action-hint"
+          className="flex h-40 w-40 flex-col items-center justify-center rounded-full border-4 border-white bg-gradient-to-b from-[#f72727] to-[#cc0909] text-white shadow-sos transition hover:brightness-95 active:scale-95 animate-sos-pulse"
         >
-          <span className="w-2 h-2 rounded-full bg-white animate-ping"></span>
-          Trigger Emergency SOS
+          <Siren size={36} aria-hidden="true" />
+          <strong className="mt-1 text-3xl">SOS</strong>
+          <span className="text-xs font-semibold">Tap for help</span>
         </button>
-      </div>
+        <p id="sos-action-hint" className="max-w-sm px-2 text-sm leading-relaxed text-slate-600">
+          Emergency actions open after a 5-second countdown. You choose who to call or message.
+        </p>
+      </section>
 
       {/* Active sharing banner */}
       {share && (
@@ -331,7 +336,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           <button
             type="button"
             onClick={sendToNext}
-            className="px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5a] text-white text-sm font-bold transition"
+            className="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-sm font-bold transition"
           >
             Open WhatsApp for {queue.list[queue.index].name}
           </button>
@@ -339,25 +344,25 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       )}
 
       {/* Two boxes side by side */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6 items-start">
         {/* ============ BOX A: Trusted Contacts ============ */}
-        <section className="bg-white border border-emerald-100 rounded-2xl p-5 sm:p-6 shadow-xs">
+        <section className="min-w-0 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6">
           <div className="flex items-center justify-between mb-1">
-            <h2 className="text-lg font-bold text-emerald-900 flex items-center gap-2">
-              <span className="w-7 h-7 rounded-lg bg-emerald-700 text-white flex items-center justify-center text-sm">A</span>
+            <h2 className="text-base font-bold text-slate-950 flex items-center gap-2">
+              <UsersRound size={20} aria-hidden="true" className="text-brand-700" />
               Trusted Contacts
             </h2>
             <span className="text-xs font-semibold text-slate-500">{contacts.length}/{MAX_CONTACTS}</span>
           </div>
-          <p className="text-xs text-slate-500 mb-4">Save up to {MAX_CONTACTS} people. Share your live location with one, or with everyone.</p>
+          <p className="text-xs text-slate-500 mb-4">Share your live location with one person or the whole list.</p>
 
           {/* Add + Share with all */}
-          <div className="flex flex-col sm:flex-row gap-2 mb-5">
+          <div className="grid grid-cols-2 gap-2 mb-4">
             <button
               type="button"
               onClick={onOpenAddContactModal}
               disabled={atLimit}
-              className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold transition"
+              className="min-h-11 py-2 px-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold transition"
               title={atLimit ? `Limit of ${MAX_CONTACTS} contacts reached` : 'Add a trusted contact'}
             >
               + Add Contact
@@ -366,9 +371,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
               type="button"
               onClick={shareWithAll}
               disabled={contacts.length === 0 || starting}
-              className="flex-1 py-2.5 px-3 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 text-sm font-semibold transition flex items-center justify-center gap-1.5"
+              className="min-h-11 py-2 px-1 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5"
             >
-              📣 Share with All
+              <Share2 size={15} aria-hidden="true" /> Share with All
             </button>
           </div>
 
@@ -379,21 +384,21 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           )}
 
           {contacts.length === 0 ? (
-            <div className="text-sm text-slate-500 bg-emerald-50/60 border border-emerald-100 rounded-xl p-5 text-center">
-              No trusted contacts yet. Add someone you trust to share your live location in an emergency.
+            <div className="text-sm text-slate-600 bg-slate-50 rounded-xl p-3 text-center">
+              Add someone you trust to get started.
             </div>
           ) : (
             <div className="space-y-3">
               {contacts.map((c) => (
                 <div key={c.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center text-sm shrink-0 border border-emerald-200">
                         {c.name.charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
-                        <div className="font-bold text-slate-900 text-sm truncate flex items-center gap-1.5">
-                          {c.name}
+                        <div className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                          <span className="truncate">{c.name}</span>
                           {sentIds.includes(c.id) && (
                             <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 shrink-0">
                               Shared ✓
@@ -420,7 +425,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                     type="button"
                     onClick={() => shareWithContact(c)}
                     disabled={starting}
-                    className="mt-3 w-full py-2.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5a] disabled:opacity-60 text-white text-xs font-bold transition flex items-center justify-center gap-1.5"
+                    className="mt-3 w-full py-2.5 rounded-lg bg-brand-700 hover:bg-brand-800 disabled:opacity-60 text-white text-xs font-bold transition flex items-center justify-center gap-1.5"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M.057 24l1.687-6.163a11.867 11.867 0 01-1.587-5.945C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 018.413 3.488 11.824 11.824 0 013.48 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 01-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884a9.82 9.82 0 001.519 5.263l-.999 3.648 3.47-.903z"/></svg>
                     {sentIds.includes(c.id) ? 'Share Again via WhatsApp' : 'Share Location via WhatsApp'}
@@ -456,36 +461,37 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
             </div>
           )}
 
-          <p className="mt-4 text-[11px] text-slate-400 leading-relaxed">
-            WhatsApp opens with your contact selected and the tracking link ready — you tap <b>Send</b> yourself.
-            Nothing is sent automatically.
+          <p className="mt-3 text-xs text-slate-600 leading-relaxed">
+            Tap <b>Send</b> in WhatsApp to share your tracking link.
           </p>
         </section>
 
         {/* ============ BOX B: Emergency Support ============ */}
-        <section className="bg-white border border-emerald-100 rounded-2xl p-5 sm:p-6 shadow-xs">
-          <h2 className="text-lg font-bold text-emerald-900 flex items-center gap-2 mb-1">
-            <span className="w-7 h-7 rounded-lg bg-emerald-700 text-white flex items-center justify-center text-sm">B</span>
+        <section className="min-w-0 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6">
+          <h2 className="text-base font-bold text-slate-950 flex items-center gap-2 mb-1">
+            <PhoneCall size={20} aria-hidden="true" className="text-brand-700" />
             Emergency Support
           </h2>
-          <p className="text-xs text-slate-500 mb-4">Nearest police stations &amp; hospitals around {currentAddress || 'your location'}.</p>
+          <p className="flex items-center gap-1 text-xs text-slate-600 mb-4"><MapPin size={15} className="shrink-0 text-red-600" aria-hidden="true" /> Near {currentAddress || 'your map location'}.</p>
 
           {/* National hotlines */}
           <div className="grid grid-cols-2 gap-2 mb-5">
             <a href="tel:112" className="p-3 rounded-xl border border-red-200 bg-red-50/60 hover:bg-red-50 transition text-center">
-              <div className="text-[11px] font-semibold text-red-600 uppercase">Police</div>
+              <div className="text-xs font-semibold text-red-700">Police</div>
               <div className="font-bold text-slate-900">Dial 112</div>
             </a>
             <a href="tel:108" className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 transition text-center">
-              <div className="text-[11px] font-semibold text-emerald-700 uppercase">Ambulance</div>
+              <div className="flex justify-center gap-1 text-xs font-semibold text-emerald-700"><Ambulance size={16} /> Ambulance</div>
               <div className="font-bold text-slate-900">Dial 108</div>
             </a>
           </div>
 
           {support.length === 0 ? (
-            <div className="text-sm text-slate-500 bg-emerald-50/60 border border-emerald-100 rounded-xl p-5 text-center">
-              Looking for nearby facilities… set your location on the map to see police stations and hospitals.
-            </div>
+            <p role="status" className="rounded-xl bg-slate-50 p-3 text-center text-sm text-slate-600">
+              {facilitiesDegraded
+                ? 'Nearby facility data is unavailable. You can still use the emergency numbers above.'
+                : 'No nearby police stations or hospitals to show yet. Check your location on the map.'}
+            </p>
           ) : (
             <div className="space-y-3 max-h-[28rem] overflow-y-auto pr-1">
               {support.map((f) => (
