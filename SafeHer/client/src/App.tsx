@@ -727,7 +727,6 @@ export const App: React.FC = () => {
       <SOSDistressModal
         isOpen={isSosModalOpen}
         onClose={() => setIsSosModalOpen(false)}
-        userLocation={userPosition}
         onActivated={() => {
           setIsSosDistressActive(true);
         }}

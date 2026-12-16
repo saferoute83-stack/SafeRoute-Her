@@ -8,10 +8,27 @@ export function createSosRouter(io) {
   router.post('/', async (req, res) => {
     try {
       const { lat, lng, location_name, note } = req.body;
+      const latN = Number(lat);
+      const lngN = Number(lng);
+
+      // An SOS must carry the user's REAL location. Never fabricate one: if no
+      // valid coordinates were supplied we reject rather than stamp a made-up
+      // place on the event. The on-screen emergency actions (Call 112, share)
+      // still work regardless — the client never blocks on this request.
+      if (!Number.isFinite(latN) || !Number.isFinite(lngN)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Your current location is required to record an SOS. Enable location access and try again.'
+        });
+      }
+
       const event = await db.triggerSOS({
-        lat: lat || 13.0848,
-        lng: lng || 80.2140,
-        location_name: location_name || 'Near Central Street, Anna Nagar, Chennai',
+        lat: latN,
+        lng: lngN,
+        // Prefer the client-resolved place name; otherwise use the raw
+        // coordinates. Never invent a street or city.
+        location_name: (location_name && String(location_name).trim())
+          || `${latN.toFixed(5)}, ${lngN.toFixed(5)}`,
         note: note || 'Emergency SOS triggered by user!'
       }, req.user && req.user.sub);
 

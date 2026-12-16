@@ -10,18 +10,31 @@ interface SOSDistressModalProps {
   // Take the user to the live-location sharing screen (Trusted Contacts +
   // WhatsApp), where THEY choose a contact and press Send themselves.
   onShareLocation?: () => void;
-  userLocation?: [number, number];
+}
+
+// Fetch one real GPS fix. Resolves null if location is unavailable or denied —
+// we never substitute a placeholder location for an emergency.
+function getGpsOnce(): Promise<{ lat: number; lng: number } | null> {
+  return new Promise((resolve) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+    );
+  });
 }
 
 export const SOSDistressModal: React.FC<SOSDistressModalProps> = ({
   isOpen,
   onClose,
   onActivated,
-  onShareLocation,
-  userLocation = [13.0848, 80.2140]
+  onShareLocation
 }) => {
   const [countdown, setCountdown] = useState(5);
   const [isActive, setIsActive] = useState(false);
+  // The real GPS fix captured at the moment of activation (null = unavailable).
+  const [fix, setFix] = useState<{ lat: number; lng: number } | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const intervalRef = useRef<any>(null);
@@ -60,6 +73,7 @@ export const SOSDistressModal: React.FC<SOSDistressModalProps> = ({
     if (!isOpen) {
       setCountdown(5);
       setIsActive(false);
+      setFix(null);
       clearInterval(intervalRef.current);
       return;
     }
@@ -86,15 +100,16 @@ export const SOSDistressModal: React.FC<SOSDistressModalProps> = ({
   const activateEmergencyMode = async () => {
     clearInterval(intervalRef.current);
     setIsActive(true);
-    try {
-      await api.triggerSOS({
-        lat: userLocation[0],
-        lng: userLocation[1],
-        location_name: 'Current location'
-      });
-    } catch (e) {
-      // A logging failure must never block the on-screen emergency actions.
-      console.warn('SOS marker could not be recorded locally:', e);
+    // Capture a fresh, real GPS fix for the record and the on-screen readout.
+    const gps = await getGpsOnce();
+    setFix(gps);
+    if (gps) {
+      try {
+        await api.triggerSOS({ lat: gps.lat, lng: gps.lng, location_name: 'Current location' });
+      } catch (e) {
+        // A logging failure must never block the on-screen emergency actions.
+        console.warn('SOS marker could not be recorded locally:', e);
+      }
     }
     if (onActivated) onActivated();
   };
@@ -182,7 +197,11 @@ export const SOSDistressModal: React.FC<SOSDistressModalProps> = ({
             <div className="space-y-2 mb-5 text-left text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
               <div className="flex justify-between font-medium">
                 <span className="text-slate-500">Your live GPS:</span>
-                <span className="font-mono text-slate-800">{userLocation[0].toFixed(4)}, {userLocation[1].toFixed(4)}</span>
+                {fix ? (
+                  <span className="font-mono text-slate-800">{fix.lat.toFixed(4)}, {fix.lng.toFixed(4)}</span>
+                ) : (
+                  <span className="font-semibold text-amber-600">Unavailable — enable location</span>
+                )}
               </div>
               <div className="flex justify-between font-medium">
                 <span className="text-slate-500">Time:</span>
