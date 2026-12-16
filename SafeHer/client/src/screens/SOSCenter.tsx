@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Ambulance, MapPin, PhoneCall, Share2, Siren, UsersRound } from 'lucide-react';
 import { TrustedContact, Facility } from '../types';
 import { api } from '../services/api';
+import { DeliveryStatus, type DeliveryState } from '../components/DeliveryStatus';
 import { EditContactModal } from '../components/EditContactModal';
 
 interface SOSCenterProps {
@@ -35,6 +36,11 @@ function waPhone(raw: string): string {
 function hasValidWaPhone(raw: string): boolean {
   const d = waPhone(raw);
   return d.length >= 11 && d.length <= 15;
+}
+
+// A status applies only to the original recipient of this sharing attempt.
+function contactKey(contact: TrustedContact) {
+  return contact.id + '/' + waPhone(contact.phone);
 }
 
 function buildWhatsAppUrl(phone: string, trackingUrl: string): string {
@@ -91,12 +97,17 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   const [editing, setEditing] = useState<TrustedContact | null>(null);
   // Sequential "share with all" queue state.
   const [queue, setQueue] = useState<{ list: TrustedContact[]; index: number; trackingUrl: string } | null>(null);
-  // Honesty (req #5): a contact is only ever shown as "Shared" AFTER the user
-  // confirms they actually pressed Send in WhatsApp. Opening WhatsApp is not
-  // enough. `awaitingConfirm` holds the contact id whose WhatsApp we just opened
-  // and are now asking the user to confirm; `sentIds` are the confirmed ones.
-  const [sentIds, setSentIds] = useState<string[]>([]);
-  const [awaitingConfirm, setAwaitingConfirm] = useState<string | null>(null);
+  const [delivery, setDelivery] = useState<Record<string, DeliveryState>>({});
+
+  function mark(contact: TrustedContact, state: DeliveryState) {
+    setDelivery(previous => ({ ...previous, [contactKey(contact)]: state }));
+  }
+
+  function statusFor(contact: TrustedContact): DeliveryState {
+    if (!hasValidWaPhone(contact.phone)) return 'invalid';
+    if (queue?.list.slice(queue.index).some(item => contactKey(item) === contactKey(contact))) return 'queued';
+    return delivery[contactKey(contact)] ?? 'idle';
+  }
 
   const watchIdRef = useRef<number | null>(null);
   const lastPostRef = useRef<number>(0);
@@ -131,6 +142,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           stopWatching();
           setShare(null);
           setQueue(null);
+          setDelivery({});
           arrivalHintShownRef.current = false;
           showToast(r.arrived ? '✅ You reached your destination — live sharing stopped automatically.' : 'Live location sharing ended.');
           return;
@@ -179,6 +191,8 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       showToast(`${contact.name} doesn't have a valid WhatsApp number. Edit the contact and try again.`);
       return;
     }
+    setQueue(null);
+    mark(contact, 'preparing');
     const win = window.open('', '_blank');
     setStarting(true);
     try {
@@ -192,27 +206,21 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         try {
           window.location.href = url;
         } catch {
+          mark(contact, 'failed');
           showToast('Could not open WhatsApp. Check that WhatsApp is installed or allow pop-ups, then try again.');
           return;
         }
       }
       // We opened WhatsApp — but we do NOT mark the contact as notified yet.
       // The user must confirm they actually pressed Send (req #5).
-      setAwaitingConfirm(contact.id);
+      mark(contact, 'pending');
       showToast(`WhatsApp opened for ${contact.name}. Press Send, then confirm below.`);
     } catch (e: any) {
       if (win) win.close();
+      mark(contact, 'failed');
       showToast(e.message || 'Could not start sharing.');
     } finally {
       setStarting(false);
-    }
-  }
-
-  // The user confirms (or denies) that they actually sent the WhatsApp message.
-  function confirmSent(contactId: string, didSend: boolean) {
-    setAwaitingConfirm((cur) => (cur === contactId ? null : cur));
-    if (didSend) {
-      setSentIds((ids) => (ids.includes(contactId) ? ids : [...ids, contactId]));
     }
   }
 
@@ -226,6 +234,8 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       showToast('None of your contacts have a valid WhatsApp number yet. Edit a contact to add one.');
       return;
     }
+    setQueue(null);
+    mark(reachable[0], 'preparing');
     const win = window.open('', '_blank');
     setStarting(true);
     try {
@@ -234,7 +244,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       if (win) win.location.href = url;
       else window.location.href = url;
       setQueue({ list: reachable, index: 1, trackingUrl: s.trackingUrl });
-      setAwaitingConfirm(reachable[0].id);
+      mark(reachable[0], 'pending');
       const skipped = contacts.length - reachable.length;
       showToast(
         `Opening WhatsApp for ${reachable.length} contact(s). Press Send for ${reachable[0].name}, confirm, then continue.` +
@@ -242,6 +252,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       );
     } catch (e: any) {
       if (win) win.close();
+      mark(reachable[0], 'failed');
       showToast(e.message || 'Could not start sharing.');
     } finally {
       setStarting(false);
@@ -253,8 +264,14 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     if (!queue) return;
     const c = queue.list[queue.index];
     if (!c) { setQueue(null); return; }
-    window.open(buildWhatsAppUrl(c.phone, queue.trackingUrl), '_blank');
-    setAwaitingConfirm(c.id);
+    if (!contacts.some(contact => contactKey(c) === contactKey(contact))) {
+      setQueue(null);
+      showToast('Contacts changed. Choose who to share with again.');
+      return;
+    }
+    const win = window.open(buildWhatsAppUrl(c.phone, queue.trackingUrl), '_blank');
+    mark(c, win ? 'pending' : 'failed');
+    if (!win) showToast('Could not open WhatsApp. Allow pop-ups and try again.');
     const nextIndex = queue.index + 1;
     if (nextIndex >= queue.list.length) setQueue(null);
     else setQueue({ ...queue, index: nextIndex });
@@ -265,8 +282,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     stopWatching();
     setShare(null);
     setQueue(null);
-    setSentIds([]);
-    setAwaitingConfirm(null);
+    setDelivery({});
     showToast('You stopped sharing your live location.');
   }
 
@@ -289,7 +305,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
 
   return (
     <div className="mx-auto w-full max-w-6xl p-4 sm:p-6">
-      <section className="mb-4 flex flex-col items-center gap-8 rounded-2xl bg-[radial-gradient(ellipse_at_center,#ffe5e5,transparent_70%)] pb-3 text-center">
+      <section className="sos-hero mb-4 flex flex-col items-center gap-8 rounded-2xl bg-[radial-gradient(ellipse_at_center,#ffe5e5,transparent_70%)] pb-3 text-center">
         <h1 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">SOS Emergency</h1>
         <button
           type="button"
@@ -329,9 +345,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
 
       {/* "Share with all" sequential queue */}
       {queue && queue.index < queue.list.length && (
-        <div className="mb-6 rounded-2xl border border-emerald-200 bg-white p-4 flex items-center justify-between gap-3">
+        <div className="mb-6 rounded-2xl border border-emerald-200 bg-white p-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-slate-700">
-            Opened WhatsApp for {queue.index} of {queue.list.length}. Next: <b>{queue.list[queue.index].name}</b>
+            Next contact ({queue.index + 1} of {queue.list.length}) · <b>{queue.list[queue.index].name}</b>
           </p>
           <button
             type="button"
@@ -399,11 +415,6 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                       <div className="min-w-0">
                         <div className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
                           <span className="truncate">{c.name}</span>
-                          {sentIds.includes(c.id) && (
-                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 shrink-0">
-                              Shared ✓
-                            </span>
-                          )}
                         </div>
                         <div className="text-xs text-slate-500 font-mono truncate">{c.phone}</div>
                       </div>
@@ -420,7 +431,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                       </button>
                     </div>
                   </div>
-                  {/* Individual Share Location */}
+                  <DeliveryStatus name={c.name} state={statusFor(c)} />
                   <button
                     type="button"
                     onClick={() => shareWithContact(c)}
@@ -428,12 +439,13 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                     className="mt-3 w-full py-2.5 rounded-lg bg-brand-700 hover:bg-brand-800 disabled:opacity-60 text-white text-xs font-bold transition flex items-center justify-center gap-1.5"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M.057 24l1.687-6.163a11.867 11.867 0 01-1.587-5.945C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 018.413 3.488 11.824 11.824 0 013.48 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 01-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884a9.82 9.82 0 001.519 5.263l-.999 3.648 3.47-.903z"/></svg>
-                    {sentIds.includes(c.id) ? 'Share Again via WhatsApp' : 'Share Location via WhatsApp'}
+                    {statusFor(c) === 'failed' ? 'Try again via WhatsApp' :
+                      ['sent', 'delivered'].includes(statusFor(c)) ? 'Share Again via WhatsApp' : 'Share Location via WhatsApp'}
                   </button>
 
                   {/* Req #5: confirm the message was actually sent before we ever
                       show this contact as "Shared". Opening WhatsApp is not proof. */}
-                  {awaitingConfirm === c.id && (
+                  {statusFor(c) === 'pending' && (
                     <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
                       <p className="text-[11px] text-amber-800 mb-2">
                         Did you press <b>Send</b> in WhatsApp for {c.name}?
@@ -441,14 +453,14 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                       <div className="flex gap-2">
                         <button
                           type="button"
-                          onClick={() => confirmSent(c.id, true)}
+                          onClick={() => mark(c, 'sent')}
                           className="flex-1 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition"
                         >
                           Yes, I sent it
                         </button>
                         <button
                           type="button"
-                          onClick={() => confirmSent(c.id, false)}
+                          onClick={() => mark(c, 'idle')}
                           className="flex-1 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold transition"
                         >
                           Not yet
@@ -462,7 +474,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           )}
 
           <p className="mt-3 text-xs text-slate-600 leading-relaxed">
-            Tap <b>Send</b> in WhatsApp to share your tracking link.
+            Tap <b>Send</b> in WhatsApp, then confirm here. Check WhatsApp for delivery receipts.
           </p>
         </section>
 

@@ -1,3 +1,4 @@
+import './theme.css';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   ScreenType,
@@ -13,6 +14,7 @@ import { api } from './services/api';
 import { socket } from './services/socket';
 
 import { Navbar } from './components/Navbar';
+import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
 import { BottomNav } from './components/BottomNav';
 import { AddContactModal } from './components/AddContactModal';
@@ -32,6 +34,9 @@ import { AdminDashboard } from './screens/AdminDashboard';
 import { AuthScreen } from './screens/AuthScreen';
 
 export const App: React.FC = () => {
+  const settingsDialog = useRef<HTMLDialogElement>(null);
+  const openSettings = () => settingsDialog.current?.showModal();
+
   // Authentication State (App opens after login)
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     return Boolean(localStorage.getItem('safeher_user_session'));
@@ -514,9 +519,11 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      <SettingsDialog dialog={settingsDialog} currentScreen={currentScreen} onNavigate={setCurrentScreen} />
+
       {/* Desktop left sidebar (lg+), authenticated app only */}
       {!showIntro && isAuthenticated && currentScreen !== 'auth' && (
-        <Sidebar currentScreen={currentScreen} onNavigate={setCurrentScreen} role={role} />
+        <Sidebar onOpenSettings={openSettings} currentScreen={currentScreen} onNavigate={setCurrentScreen} role={role} />
       )}
 
       {/* Content column — offset for the fixed sidebar on desktop */}
@@ -683,6 +690,7 @@ export const App: React.FC = () => {
 
             {currentScreen === 'profile' && profile && (
               <ProfileSettings
+                onOpenSettings={openSettings}
                 profile={profile}
                 onNavigate={setCurrentScreen}
                 onOpenEditModal={() => setIsEditProfileModalOpen(true)}

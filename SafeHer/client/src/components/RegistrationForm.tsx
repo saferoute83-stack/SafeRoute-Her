@@ -1,0 +1,148 @@
+import React, { useState } from 'react';
+import { Check, Circle, Eye, EyeOff, LockKeyhole, Mail, Phone, UserRound } from 'lucide-react';
+
+export interface RegistrationDetails {
+  full_name: string;
+  email: string;
+  phone: string;
+  date_of_birth?: string;
+  gender?: string;
+  password: string;
+}
+
+function PasswordField({ confirm = false, value, onChange }: {
+  confirm?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const id = confirm ? 'confirm-password' : 'password';
+  const label = confirm ? 'Confirm password' : 'Password';
+  return (
+    <div>
+      <label className="field-title" htmlFor={id}>
+        <LockKeyhole size={15} aria-hidden="true" />{label}<span aria-hidden="true">*</span>
+      </label>
+      <div className="auth-field">
+        <input id={id} type={visible ? 'text' : 'password'} value={value}
+          aria-describedby="password-checks" autoComplete="new-password" required
+          onChange={event => onChange(event.target.value)}
+          placeholder={confirm ? 'Re-enter your password' : 'Create a password'} />
+        <button type="button" onClick={() => setVisible(!visible)} aria-controls={id}
+          aria-label={`${visible ? 'Hide' : 'Show'} ${confirm ? 'confirmation' : 'password'}`}
+          className="-mr-3 grid h-11 w-11 place-items-center rounded-lg hover:text-brand-700">
+          {visible ? <EyeOff /> : <Eye />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function RegistrationForm({ loading, onRegister }: {
+  loading: boolean;
+  onRegister: (details: RegistrationDetails) => void;
+}) {
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [phone, setPhone] = useState('');
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const mobile = phone.replace(/[\s().-]/g, '');
+  const validMobile = /^\+?\d{8,15}$/.test(mobile);
+  const checks: [string, boolean][] = [
+    ['At least 8 characters', Array.from(password).length >= 8],
+    ['One number', /\p{Nd}/u.test(password)],
+    ['One uppercase letter', /\p{Lu}/u.test(password)],
+    ['One lowercase letter', /\p{Ll}/u.test(password)],
+    ['One special character', /[\p{P}\p{S}]/u.test(password)],
+    ['Passwords match', password !== '' && password === confirmation]
+  ];
+  const matches = checks.every(([, valid]) => valid);
+  const today = new Date();
+  const maxDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0,10);
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!matches || loading) return;
+    if (!validMobile) {
+      setPhoneTouched(true);
+      event.currentTarget.querySelector<HTMLInputElement>('[name="phone"]')?.focus();
+      return;
+    }
+    const data = new FormData(event.currentTarget);
+    const field = (key: string) => String(data.get(key) || '').trim();
+    onRegister({
+      full_name: field('full_name'),
+      email: field('email').toLowerCase(),
+      phone: mobile,
+      date_of_birth: field('date_of_birth') || undefined,
+      gender: field('gender') || undefined,
+      password
+    });
+  }
+
+  return (
+    <form className="registration-form" onSubmit={submit}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="min-w-0">
+          <span className="field-title">Full name<span aria-hidden="true">*</span></span>
+          <span className="auth-field">
+            <UserRound aria-hidden="true" />
+            <input name="full_name" required autoComplete="name" pattern=".*\S.*" placeholder="Full name" />
+          </span>
+        </label>
+        <label className="min-w-0">
+          <span className="field-title">Mobile number<span aria-hidden="true">*</span></span>
+          <span className="auth-field">
+            <Phone aria-hidden="true" />
+            <input name="phone" type="tel" autoComplete="tel" required value={phone} maxLength={24}
+              onChange={event => setPhone(event.target.value)} onBlur={() => setPhoneTouched(true)}
+              placeholder="+91 98765 43210" aria-invalid={phoneTouched && !validMobile}
+              aria-describedby={phoneTouched && !validMobile ? 'phone-hint' : undefined} />
+          </span>
+          {phoneTouched && !validMobile && <span id="phone-hint" className="mt-1 block text-xs text-red-700">Enter 8 to 15 digits.</span>}
+        </label>
+      </div>
+      <label className="block">
+        <span className="field-title">Email address<span aria-hidden="true">*</span></span>
+        <span className="auth-field"><Mail aria-hidden="true" />
+          <input type="email" name="email" autoComplete="email" required placeholder="name@example.com" />
+        </span>
+      </label>
+      <div className="grid grid-cols-2 gap-3 max-[400px]:grid-cols-1">
+        <label className="min-w-0">
+          <span className="field-title">Date of birth <small>Optional</small></span>
+          <span className="auth-field">
+            <input name="date_of_birth" type="date" autoComplete="bday" max={maxDate} />
+          </span>
+        </label>
+        <label className="min-w-0">
+          <span className="field-title">Gender <small>Optional</small></span>
+          <span className="auth-field">
+            <select name="gender" defaultValue="" autoComplete="sex">
+              <option value="">Select gender</option>
+              <option value="woman">Woman</option>
+              <option value="man">Man</option>
+              <option value="non_binary">Non-binary</option>
+              <option value="other">Another gender</option>
+              <option value="prefer_not_to_say">Prefer not to say</option>
+            </select>
+          </span>
+        </label>
+      </div>
+      <PasswordField value={password} onChange={setPassword} />
+      <ul id="password-checks" aria-label="Password requirements" aria-live="polite" className="password-checks">
+        {checks.map(([text, valid]) => (
+          <li key={text} className={valid ? 'text-emerald-800' : 'text-slate-600'}>
+            {valid ? <Check size={16} strokeWidth={3} className="rounded-full bg-emerald-700 p-0.5 text-white" aria-hidden="true" />
+              : <Circle size={16} className="text-slate-400" aria-hidden="true" />}
+            <span><span className="sr-only">{valid ? 'Met. ' : 'Required. '}</span>{text}</span>
+          </li>
+        ))}
+      </ul>
+      <PasswordField value={confirmation} onChange={setConfirmation} confirm />
+      <button className="primary-action" type="submit" disabled={loading || !matches}>
+        {loading ? 'Creating account…' : 'Create Account'}
+      </button>
+    </form>
+  );
+}

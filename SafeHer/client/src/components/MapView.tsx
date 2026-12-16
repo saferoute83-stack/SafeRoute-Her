@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { routeMotionEnabled } from '../routeMotion';
 
 export interface MapMarkerItem {
   id: string;
@@ -16,6 +17,9 @@ export interface MapViewProps {
   zoom?: number;
   markers?: MapMarkerItem[];
   routeCoordinates?: [number, number][];
+  routeColor?: string;
+  routeReplay?: number;
+  navigationView?: boolean;
   showUserPulse?: boolean;
   userPosition?: [number, number];
   className?: string;
@@ -39,6 +43,9 @@ export const MapView: React.FC<MapViewProps> = ({
   zoom = 15,
   markers = [],
   routeCoordinates,
+  routeColor = '#15803d',
+  routeReplay = 0,
+  navigationView = false,
   showUserPulse = true,
   userPosition,
   className = 'w-full h-full min-h-[400px]',
@@ -134,10 +141,10 @@ export const MapView: React.FC<MapViewProps> = ({
     if (!mapInstanceRef.current) return;
     const target = userPosition || center;
     mapInstanceRef.current.invalidateSize();
-    mapInstanceRef.current.flyTo(target, zoom, { animate: true, duration: 0.8 });
+    mapInstanceRef.current.flyTo(target, zoom, { animate: routeMotionEnabled(), duration: 0.35 });
   }, [center[0], center[1], zoom, userPosition?.[0], userPosition?.[1]]);
 
-  // Draw route polyline in the forest palette.
+  // Keep the full line visible underneath the animated route trace.
   useEffect(() => {
     if (!mapInstanceRef.current || !routeLayerGroupRef.current) return;
     const group = routeLayerGroupRef.current;
@@ -145,18 +152,32 @@ export const MapView: React.FC<MapViewProps> = ({
 
     if (routeCoordinates && routeCoordinates.length > 1) {
       const outerGlow = L.polyline(routeCoordinates, {
-        color: '#86efac', weight: 12, opacity: 0.5, lineCap: 'round', lineJoin: 'round'
+        color: routeColor, weight: 12, opacity: 0.23, lineCap: 'round', lineJoin: 'round'
       });
       const mainRoute = L.polyline(routeCoordinates, {
-        color: '#15803d', weight: 6, opacity: 0.95, lineCap: 'round', lineJoin: 'round'
+        color: routeColor, weight: 6, opacity: 0.95, lineCap: 'round', lineJoin: 'round'
       });
       outerGlow.addTo(group);
       mainRoute.addTo(group);
-      try {
-        mapInstanceRef.current.fitBounds(mainRoute.getBounds(), { padding: [50, 50] });
-      } catch { /* ignore */ }
+      const path = mainRoute.getElement();
+      if (path && routeColor) {
+        path.setAttribute('pathLength', '1');
+        path.classList.add('trip-trace');
+      }
+      const map = mapInstanceRef.current;
+      // Keep the two markers clear of the navigation instructions and trip summary.
+      const frameRoute = () => {
+        const top = navigationView && window.innerWidth < 640 ? 162 : 48;
+        const bottom = navigationView ? (window.innerWidth >= 1280 ? 158 : 252) : 48;
+        map.fitBounds(mainRoute.getBounds(), {
+          paddingTopLeft: [48, top], paddingBottomRight: [48, bottom], animate: false
+        });
+      };
+      frameRoute();
+      map.on('resize', frameRoute);
+      return () => { map.off('resize', frameRoute); };
     }
-  }, [routeCoordinates]);
+  }, [routeCoordinates, routeColor, routeReplay, navigationView]);
 
   // User beacon + facility markers.
   useEffect(() => {
@@ -263,22 +284,22 @@ export const MapView: React.FC<MapViewProps> = ({
     });
   }, [markers, userPosition, showUserPulse, onMarkerClick]);
 
-  const handleZoomIn = () => mapInstanceRef.current?.zoomIn();
-  const handleZoomOut = () => mapInstanceRef.current?.zoomOut();
+  const handleZoomIn = () => mapInstanceRef.current?.zoomIn(1, { animate: routeMotionEnabled() });
+  const handleZoomOut = () => mapInstanceRef.current?.zoomOut(1, { animate: routeMotionEnabled() });
   const handleRecenter = () => {
     const target = userPosition || center;
     if (mapInstanceRef.current) {
       mapInstanceRef.current.invalidateSize();
-      mapInstanceRef.current.flyTo(target, 16, { animate: true, duration: 0.8 });
+      mapInstanceRef.current.flyTo(target, 16, { animate: routeMotionEnabled(), duration: 0.35 });
     }
   };
 
   return (
     <div className={`relative overflow-hidden ${className}`}>
-      <div ref={mapContainerRef} className="w-full h-full" />
+      <div ref={mapContainerRef} data-layer={mapType} className="w-full h-full" />
 
       {/* Base-layer switcher */}
-      <div className="absolute top-4 left-4 z-20 pointer-events-auto">
+      <div className="map-selector absolute top-4 left-4 z-20 pointer-events-auto">
         <div className="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-slate-200 flex items-center gap-1.5 text-xs font-bold text-slate-800">
           <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
           <select
@@ -294,7 +315,7 @@ export const MapView: React.FC<MapViewProps> = ({
       </div>
 
       {/* Zoom controls */}
-      <div className="absolute right-4 bottom-24 sm:bottom-28 z-20 flex flex-col space-y-2 pointer-events-auto">
+      <div className="map-zoom absolute right-4 bottom-24 sm:bottom-28 z-20 flex flex-col space-y-2 pointer-events-auto">
         <button type="button" aria-label="Zoom in" onClick={handleZoomIn}
           className="w-10 h-10 bg-white/95 backdrop-blur rounded-full shadow-md border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xl font-bold transition active:scale-95 cursor-pointer">+</button>
         <button type="button" aria-label="Zoom out" onClick={handleZoomOut}
@@ -302,7 +323,7 @@ export const MapView: React.FC<MapViewProps> = ({
       </div>
 
       {/* Recenter */}
-      <div className="absolute left-4 bottom-24 sm:bottom-28 z-20 pointer-events-auto">
+      <div className="map-recenter absolute left-4 bottom-24 sm:bottom-28 z-20 pointer-events-auto">
         <button type="button" aria-label="Recenter current location" onClick={handleRecenter}
           className="w-10 h-10 bg-white/95 backdrop-blur rounded-full shadow-md border border-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition active:scale-95 cursor-pointer" title="Recenter location">
           <svg className="w-5 h-5 fill-current text-emerald-700" viewBox="0 0 24 24">

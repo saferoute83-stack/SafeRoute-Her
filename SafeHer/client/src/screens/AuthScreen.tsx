@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Eye, EyeOff, LockKeyhole, Mail, UserRound } from 'lucide-react';
+import { Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react';
+import { RegistrationForm, type RegistrationDetails } from '../components/RegistrationForm';
 import welcome from '../art/welcome.webp';
 import { api } from '../services/api';
 
@@ -20,7 +21,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
 
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [googleClientId, setGoogleClientId] = useState('');
@@ -149,27 +149,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
   };
 
   // --- Create account (email + password) ---
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fullName.trim()) {
-      alert('Please enter your full name');
-      return;
-    }
-    if (!email || !email.includes('@')) {
-      alert('Please enter a valid email address');
-      return;
-    }
-    if (!password || password.length < 6) {
-      alert('Please choose a password of at least 6 characters');
-      return;
-    }
+  const handleRegister = async (details: RegistrationDetails) => {
     setLoading(true);
     try {
-      const res = await api.register({
-        full_name: fullName.trim(),
-        email: email.trim().toLowerCase(),
-        password
-      });
+      const res = await api.register(details);
       showToast(`🎉 Account created. Welcome, ${res.user.full_name || res.user.name || 'User'}!`);
       finishAuth(res);
     } catch (err: any) {
@@ -183,55 +166,51 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
 
   return (
     <div className="welcome-page">
-      <div className="welcome-panel lg:max-w-5xl lg:grid lg:grid-cols-2 lg:items-center">
-        <div className="relative lg:self-end">
-          <img src={welcome} alt="" width="1536" height="1024" className="w-full" />
-          <div className="absolute inset-x-[6%] top-[16%] lg:-top-5">
-            <h1 className="text-[clamp(1.25rem,6vw,1.875rem)] font-bold leading-tight tracking-tight text-slate-950">
+      <div className="welcome-panel lg:grid-cols-[55%_45%] lg:items-center">
+        <div className="relative lg:self-stretch">
+          <img src={welcome} alt="" width="1536" height="1024" className="auth-scene w-full" />
+          <div className="auth-heading">
+            <h1 className="text-[clamp(1.25rem,6vw,1.875rem)] lg:text-[clamp(2rem,min(3vw,6svh),4rem)] font-bold leading-tight tracking-tight text-slate-950">
               {signingIn ? 'Welcome to' : 'Join'}<br />
-              <span className="text-[1.12em] font-extrabold">SafeHer <span className="text-brand-700">Route</span></span>
+              <span className="text-[1.12em] font-extrabold">Safe<span className="text-brand-700">Her Route</span></span>
             </h1>
-            <p className="mt-2 max-w-[60%] text-[clamp(.75rem,3.5vw,1rem)] leading-snug text-slate-600">
-              {signingIn ? 'Sign in to plan your next trip.' : 'Create your account to get started.'}
+            <p className="mt-1.5 text-[clamp(.75rem,3.5vw,1rem)] max-[350px]:tracking-tight lg:mt-2 lg:text-[clamp(1rem,min(1.3vw,2.8svh),1.375rem)] leading-snug text-slate-600">
+              {signingIn ? 'Log in to continue your safe journey' : 'Create your account to get started.'}
             </p>
           </div>
         </div>
-        <div className="relative -mt-4 rounded-t-3xl bg-white px-5 pb-8 pt-6 sm:p-8 lg:mt-0 lg:py-14 lg:px-12">
-          <h2 className="mb-6 hidden text-2xl font-bold tracking-tight text-slate-900 lg:block">
+        <div className="relative -mt-4 rounded-t-3xl bg-white px-5 pb-8 pt-6 sm:p-8 lg:mx-auto lg:mt-0 lg:w-full lg:max-w-xl lg:py-7 lg:px-8">
+          <h2 className="mb-5 hidden text-3xl font-bold tracking-tight text-slate-900 lg:block">
             {signingIn ? 'Sign in' : 'Create account'}
           </h2>
-          <form onSubmit={signingIn ? handlePasswordLogin : handleRegister} className="space-y-4">
-            {!signingIn && (
+          {!signingIn ? (
+            <RegistrationForm loading={loading} onRegister={handleRegister} />
+          ) : (
+            <form onSubmit={handlePasswordLogin} className="space-y-4">
               <label className="auth-field">
-                <UserRound aria-hidden="true" />
-                <span className="sr-only">Full name</span>
-                <input type="text" autoComplete="name" required value={fullName}
-                  onChange={(e) => setFullName(e.target.value)} placeholder="Full name" />
+                <Mail aria-hidden="true" />
+                <span className="sr-only">Email address</span>
+                <input type="email" autoComplete="email" required value={email}
+                  onChange={(e) => setEmail(e.target.value)} placeholder="Email address" />
               </label>
-            )}
-            <label className="auth-field">
-              <Mail aria-hidden="true" />
-              <span className="sr-only">Email address</span>
-              <input type="email" autoComplete="email" required value={email}
-                onChange={(e) => setEmail(e.target.value)} placeholder="Email address" />
-            </label>
-            <div className="auth-field">
-              <LockKeyhole aria-hidden="true" />
-              <label className="sr-only" htmlFor="password">Password</label>
-              <input id="password" type={showPassword ? 'text' : 'password'} required
-                autoComplete={signingIn ? 'current-password' : 'new-password'}
-                value={password} onChange={(e) => setPassword(e.target.value)}
-                placeholder={signingIn ? 'Password' : 'Password (6+ chars)'} />
-              <button type="button" onClick={() => setShowPassword(!showPassword)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="-mr-3 flex h-11 w-11 items-center justify-center rounded-lg hover:text-brand-700">
-                {showPassword ? <EyeOff /> : <Eye />}
+              <div className="auth-field">
+                <LockKeyhole aria-hidden="true" />
+                <label className="sr-only" htmlFor="password">Password</label>
+                <input id="password" type={showPassword ? 'text' : 'password'} required
+                  autoComplete="current-password"
+                  value={password} onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password" />
+                <button type="button" onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="-mr-3 flex h-11 w-11 items-center justify-center rounded-lg hover:text-brand-700">
+                  {showPassword ? <EyeOff /> : <Eye />}
+                </button>
+              </div>
+              <button type="submit" disabled={loading} className="primary-action">
+                {loading ? 'Signing in…' : 'Sign In'}
               </button>
-            </div>
-            <button type="submit" disabled={loading} className="primary-action">
-              {signingIn ? (loading ? 'Signing in…' : 'Sign In') : (loading ? 'Creating account…' : 'Create Account')}
-            </button>
-          </form>
+            </form>
+          )}
 
           {/* Google Sign-In */}
           <div className="mt-4">
@@ -265,11 +244,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, showToast }) 
               </button>
             )}
           </div>
-          <p className="mt-5 text-center text-sm text-slate-600">
+          <p className="mt-3 text-center text-sm text-slate-600">
             {signingIn ? "Don't have an account?" : 'Already have an account?'}{' '}
             <button
               type="button"
               onClick={() => {
+                setPassword('');
                 setShowPassword(false);
                 setActiveTab(signingIn ? 'register' : 'login');
               }}

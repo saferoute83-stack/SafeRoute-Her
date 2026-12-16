@@ -361,7 +361,7 @@ export const api = {
   },
 
   // Account creation with a password (enables password sign in)
-  async register(payload: { full_name: string; email: string; phone?: string; password: string }) {
+  async register(payload: { full_name: string; email: string; phone?: string; date_of_birth?: string; gender?: string; password: string }) {
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

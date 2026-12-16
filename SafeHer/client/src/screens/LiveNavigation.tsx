@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { RouteOption, ScreenType } from '../types';
+import { routePresentation, useMobileRouteLayout } from '../routePresentation';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
 
 interface LiveNavigationProps {
@@ -21,6 +22,8 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
 }) => {
   const [audioGuidance, setAudioGuidance] = useState(true);
 
+  const mobile = useMobileRouteLayout();
+  const routeView = routePresentation(activeRoute, mobile);
   const destCoords =
     destination?.coords ||
     activeRoute.coordinates[activeRoute.coordinates.length - 1] ||
@@ -52,14 +55,16 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[calc(100vh-5rem)] overflow-hidden bg-[#eaf1ec] pb-14">
+    <div className="navigation-view relative w-full h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-5rem)] min-h-[560px] overflow-hidden bg-[#eaf1ec]">
       {/* Interactive Google Map */}
       <div className="absolute inset-0 z-0">
         <LeafletMap
           center={userPosition}
           zoom={16}
+          navigationView
           userPosition={userPosition}
           routeCoordinates={activeRoute.coordinates}
+          routeColor={routeView.color}
           markers={navMarkers}
           showUserPulse={true}
           className="w-full h-full"
@@ -69,11 +74,11 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
       {/* BEGIN: TurnByTurnInstructionCard matching Stitch UI Screen 4 */}
       <aside
         aria-label="Turn-by-turn direction instructions"
-        className="absolute top-4 sm:top-6 left-4 sm:left-6 z-20 pointer-events-auto"
+        className="absolute top-4 sm:top-6 left-4 sm:left-6 right-4 sm:right-auto z-20 pointer-events-auto"
       >
-        <div className="bg-[#0b3d26] text-white rounded-2xl shadow-xl p-4 sm:p-5 flex items-center space-x-4 min-w-[280px] sm:min-w-[320px] border border-emerald-800/40 backdrop-blur-xs">
+        <div className="bg-[#0b3d26] text-white rounded-2xl shadow-xl p-4 sm:p-5 flex items-center gap-2 sm:gap-4 sm:min-w-[320px] border border-emerald-800/40 backdrop-blur-xs">
           {/* Turn Left Arrow Icon */}
-          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-emerald-900/60 flex items-center justify-center shrink-0 border border-emerald-600/30">
+          <div className="w-10 h-10 sm:w-14 sm:h-14 rounded-xl bg-emerald-900/60 flex items-center justify-center shrink-0 border border-emerald-600/30">
             <svg
               className="w-8 h-8 sm:w-9 sm:h-9 text-white stroke-current"
               fill="none"
@@ -90,12 +95,12 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
           {/* Maneuver Details (first real OSRM step; full turn-by-turn tracking
               against live GPS is not implemented, so we do not fake it). */}
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-emerald-300 font-semibold mb-0.5">
+            <div className="flex items-center gap-1.5 text-[10px] sm:text-xs uppercase tracking-normal sm:tracking-wider text-emerald-300 font-semibold mb-0.5">
               <span>Towards:</span>
               <span className="font-bold text-white truncate max-w-[180px]">{destName}</span>
             </div>
             <p className="text-sm sm:text-base font-semibold text-emerald-200">Next</p>
-            <p className="text-base sm:text-xl font-extrabold text-white tracking-tight mt-0.5 leading-snug">
+            <p className="text-sm sm:text-xl font-extrabold text-white tracking-tight mt-0.5 leading-snug">
               {nextStep}
             </p>
           </div>
@@ -134,27 +139,27 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
 
       {/* BEGIN: BottomSafetyNavigationBar matching Stitch UI Screen 4 */}
       <div
-        className="absolute bottom-16 sm:bottom-18 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-4xl"
+        className="absolute bottom-11 sm:bottom-8 lg:bottom-10 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-4xl"
         data-purpose="trip-safety-bar"
       >
-        <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200/90 p-4 sm:p-5 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200/90 p-3 sm:p-5 flex flex-col xl:flex-row items-center justify-between gap-2 xl:gap-4">
           {/* Left: Safest Route Label & Score Badge */}
-          <div className="flex items-center space-x-3 w-full md:w-auto justify-between md:justify-start">
-            <div className="flex items-center space-x-2">
-              <div className="w-8 h-8 rounded-lg bg-emerald-100 text-brand-700 flex items-center justify-center">
+          <div className="flex items-center gap-2 w-full xl:w-auto justify-between xl:justify-start">
+            <div className="flex min-w-0 items-center space-x-2">
+              <div className="shrink-0 w-8 h-8 rounded-lg bg-emerald-100 text-brand-700 flex items-center justify-center">
                 <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
                   <path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"></path>
                 </svg>
               </div>
-              <span className="text-base sm:text-lg font-bold text-slate-800 tracking-tight">
-                {activeRoute.name}
+              <span className="text-sm sm:text-base leading-snug font-bold text-slate-800 tracking-tight">
+                {!mobile && routeView.kind === 'support' ? 'Support Route' : routeView.name}
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200 truncate max-w-[150px]">
+              <span className="hidden sm:inline px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200 truncate max-w-[150px]">
                 🏁 {destName}
               </span>
             </div>
             {/* Safety Score Pill Badge (real, or honest "N/A") */}
-            <div className="bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-xs sm:text-sm px-3 py-1 rounded-full flex items-center">
+            <div className="shrink-0 bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-xs sm:text-sm px-3 py-1 rounded-full flex items-center">
               <span className="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 animate-pulse"></span>
               <span>
                 Score:{' '}
@@ -166,7 +171,7 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
           </div>
 
           {/* Center: Total distance & estimated time for the chosen route */}
-          <div className="flex items-center justify-center space-x-6 text-center w-full md:w-auto py-1 border-t md:border-t-0 md:border-x border-slate-100 md:px-6">
+          <div className="flex items-center justify-center space-x-6 text-center w-full xl:w-auto py-1 border-t xl:border-t-0 xl:border-x border-slate-100 xl:px-6">
             <div>
               <div className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
                 {distanceLabel} <span className="text-slate-400 font-normal mx-1">•</span> {timeLabel}
@@ -180,11 +185,11 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
           {/* Right: Actions */}
           {/* Privacy: live-location sharing lives ONLY in SOS → Trusted Contacts,
               so no share button is shown on the navigation screen. */}
-          <div className="w-full md:w-auto flex items-center justify-end gap-2.5">
+          <div className="w-full xl:w-auto flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={handleEndNavigation}
-              className="bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-semibold text-xs sm:text-sm px-5 py-3 rounded-xl sm:rounded-2xl shadow-md hover:shadow-lg transition-all text-center flex items-center justify-center space-x-2"
+              className="w-full xl:w-auto bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-semibold text-xs sm:text-sm px-5 py-3 rounded-xl sm:rounded-2xl shadow-md hover:shadow-lg transition-all text-center flex items-center justify-center space-x-2"
             >
               <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
                 <rect height="12" rx="2" width="12" x="6" y="6"></rect>

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="68 14 327 354" fill="none">
+  <title>SafeHer Route</title>
+  <defs>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="71" y1="98" x2="252" y2="333">
+      <stop stop-color="#00b746"/>
+      <stop offset=".58" stop-color="#009734"/>
+      <stop offset="1" stop-color="#006823"/>
+    </linearGradient>
+    <linearGradient id="right" gradientUnits="userSpaceOnUse" x1="232" y1="23" x2="364" y2="273">
+      <stop stop-color="#00772d"/>
+      <stop offset="1" stop-color="#005319"/>
+    </linearGradient>
+    <linearGradient id="field" gradientUnits="userSpaceOnUse" x1="217" y1="117" x2="355" y2="206">
+      <stop stop-color="#00431d"/>
+      <stop offset=".46" stop-color="#002f16"/>
+      <stop offset="1" stop-color="#001e0e"/>
+    </linearGradient>
+    <linearGradient id="light" gradientUnits="userSpaceOnUse" x1="176" y1="53" x2="209" y2="239">
+      <stop stop-color="#004722"/>
+      <stop offset=".48" stop-color="#006829"/>
+      <stop offset="1" stop-color="#00441a"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="100" y1="112" x2="180" y2="90" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00180d"/>
+      <stop offset="1" stop-color="#002e12" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="hair" gradientUnits="userSpaceOnUse" x1="161" y1="98" x2="124" y2="233">
+      <stop stop-color="#008531"/>
+      <stop offset=".45" stop-color="#007a2b"/>
+      <stop offset="1" stop-color="#004619"/>
+    </linearGradient>
+    <path id="inner" d="M231.5 45.7C192 72.5 139.5 92.8 94.5 98.6V119C94.5 211.5 139.2 291.5 231.5 338.3C323.8 291.5 368.5 211.5 368.5 119V98.6C323.5 92.8 271 72.5 231.5 45.7Z"/>
+    <clipPath id="inset"><use href="#inner"/></clipPath>
+  </defs>
+  <path fill="url(#rim)" d="M231.5 15C189 47.5 126 72.3 69.5 76.5V119C69.5 226.5 127 311.5 231.5 366.5C336 311.5 393.5 226.5 393.5 119V76.5C337 72.3 274 47.5 231.5 15Z"/>
+  <path fill="url(#right)" d="M231.5 15C274 47.5 337 72.3 393.5 76.5V119C393.5 226.5 336 311.5 231.5 366.5Z"/>
+  <g clip-path="url(#inset)">
+    <use href="#inner" fill="url(#field)"/>
+    <path fill="url(#light)" d="M90 43H232V248L135 296H90Z"/>
+    <path fill="url(#shade)" d="M92 86L181 61V137L95 164Z"/>
+    <path fill="url(#hair)" d="M100 123C110.5 90 166 87 191.2 119.4L174 174L155 200L125 240C108 205 96 155 100 123Z"/>
+    <!-- White silhouette, facing the bend in the road. -->
+    <path fill="#fff" d="M121 241C137.5 225 143.6 211 153.7 192.5C156 188.3 152.5 186 150.4 183.6C148 181 148.3 177.8 150.1 175.6C152 178 154.4 177.8 155.4 176C149.7 174.5 147.5 164.8 153.1 160.5C151.7 165.4 153.5 168 157 168.6C166 166.9 168.4 149.4 174.5 135.8C178 128.4 182.4 121.4 188.9 119.8C192.5 118.8 195.9 124.1 197.8 128.9C199.1 132.2 202 134.3 202 137C202 139.8 199.2 143.1 199.6 147.4C200.1 153.4 204.8 158.3 209.4 162.1C212.7 164.9 210.5 167.8 206.3 168.6C203.5 169.3 205 172.9 206.9 175.2C208.5 177.4 208 179.4 204.4 181C206.9 182.5 207.4 184.4 205.2 186.5C203.9 187.9 203.7 189.1 204.8 191.6C207.8 199.2 202.9 203 195.7 202.6L185.2 202C179.8 201.8 177.9 204.8 177.4 209.6C176.6 222.6 177 229.4 186.4 235.8C171.8 245.5 156.2 254.6 140.2 262.8Z"/>
+    <!-- The road and its centre markings narrow toward the horizon. -->
+    <path fill="#fff" d="M145 275.8C215.8 235.8 276.1 173.3 309.2 91.2C329.5 96.6 349.2 99.5 373 99.4V107.7C347 108.4 321.3 105.7 312.5 98.6C309 174.5 285.4 260.7 253.3 326.7L232 345Z"/>
+    <path fill="#00461c" d="M188.9 313.6Q202 297.2 214.6 280.1L221.8 283.3Q209 301.2 195.7 317.7Z
+      M220.8 272.1Q228 262.5 234.4 252.7L240.4 255.4Q234.1 265.4 227 275.2Z
+      M239.5 246.1Q245.8 236.6 251.8 226.7L256.8 228.9Q250.9 238.9 244.9 248.6Z
+      M255.6 220.4Q261.4 210.6 266.6 200.9L270.8 202.5Q265.6 212.6 260.2 222.5Z
+      M270 194.8Q274.3 186.6 278.2 178.4L281.6 179.7Q277.8 188 273.9 196.1Z
+      M281.1 172.4L286.7 160.5L289.5 161.5L284.2 173.5Z
+      M289.1 154.9L293.1 145.2L295.3 146L291.7 155.6Z
+      M295.1 140.1L298.2 132.5L299.9 133L297.1 140.8Z
+      M299.8 128.3L302.3 121.7L303.6 122.1L301.4 128.9Z
+      M303.9 117.6L306.1 111.4L307 111.6L305.1 117.9Z"/>
+  </g>
+  <use href="#inner" stroke="white" stroke-width="3.3" stroke-linejoin="round"/>
+</svg>

@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Camera, ChevronRight, Info, LockKeyhole, LogOut, Map, Phone, SquarePen, UserRound } from 'lucide-react';
+import { Camera, ChevronRight, Info, LockKeyhole, LogOut, Map, Phone, Settings, SquarePen, UserRound } from 'lucide-react';
 import { UserProfile, ScreenType } from '../types';
 import { api } from '../services/api';
 
@@ -7,12 +7,14 @@ interface ProfileSettingsProps {
   profile: UserProfile;
   onNavigate: (screen: ScreenType) => void;
   onOpenEditModal: () => void;
+  onOpenSettings: () => void;
   onUpdateProfile: (updated: UserProfile) => void;
 }
 
 export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   profile,
   onNavigate,
+  onOpenSettings,
   onOpenEditModal,
   onUpdateProfile
 }) => {
@@ -52,6 +54,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     { label: 'Edit Profile', icon: SquarePen, open: onOpenEditModal },
     { label: 'Trusted Contacts', icon: Phone, open: () => onNavigate('sos') },
     { label: 'My Routes', icon: Map, open: () => setActiveSubModal('routes') },
+    { label: 'Settings', icon: Settings, open: onOpenSettings },
     { label: 'Privacy & Permissions', icon: LockKeyhole, open: () => setActiveSubModal('privacy') },
     { label: 'About SafeHer Route', icon: Info, open: () => setActiveSubModal('about') }
   ];
@@ -149,7 +152,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 <p className="text-slate-600">These are example trips. Saving routes is currently unavailable.</p>
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                   <div className="font-bold text-slate-800">Home to Tidel Park</div>
-                  <div className="text-slate-500">via Support-Facility Route • 18 mins</div>
+                  <div className="text-slate-500">via <span className="md:hidden">Most Nearby Support</span><span className="hidden md:inline">Support-Facility Route</span> • 18 mins</div>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                   <div className="font-bold text-slate-800">Home to Central Street Hub</div>
