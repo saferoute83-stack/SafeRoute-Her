@@ -10,9 +10,11 @@ import { TtlCache } from './cache.js';
 import { USER_AGENT, fetchJson } from './http.js';
 import { downsamplePolyline, haversineMeters } from './geo.js';
 
-const OVERPASS_URLS = (process.env.OVERPASS_URLS ||
-  'https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter')
+const customMirrors = Boolean(process.env.OVERPASS_URLS);
+const OVERPASS_URLS = (process.env.OVERPASS_URLS || 'https://overpass.private.coffee/api/interpreter')
   .split(',').map((s) => s.trim()).filter(Boolean);
+const ASIA_URL = 'https://ovp.dresel.systems/api-as/interpreter';
+let regionalRequests = 0;
 
 const TIMEOUT_MS = Number(process.env.OVERPASS_TIMEOUT_MS || 25000);
 const QUERY_TIMEOUT_S = Math.max(10, Math.floor(TIMEOUT_MS / 1000) - 2);
@@ -62,13 +64,13 @@ function buildQuery(aroundBody) {
   return `[out:json][timeout:${QUERY_TIMEOUT_S}];\n(\n${body}\n);\nout center ${MAX_RESULTS};`;
 }
 
-const MAX_ROUNDS = Number(process.env.OVERPASS_ROUNDS || 2);
+const MAX_ROUNDS = Number(process.env.OVERPASS_ROUNDS || 1);
 
 async function tryMirror(url, query, signal) {
   const res = await fetch(url, {
     method: 'POST',
     signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
-    headers: { 'User-Agent': USER_AGENT, 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { 'User-Agent': USER_AGENT, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
     body: 'data=' + encodeURIComponent(query)
   });
   if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
@@ -143,7 +145,7 @@ export function parseElements(elements) {
 
 // Photon also indexes OpenStreetMap. Keep a configured private Overpass
 // deployment private unless the operator explicitly enables a fallback.
-const PHOTON_URL = process.env.PHOTON_URL ?? (process.env.OVERPASS_URLS ? '' : 'https://photon.komoot.io');
+const PHOTON_URL = process.env.PHOTON_URL ?? (customMirrors ? '' : 'https://photon.komoot.io');
 const POI_TAGS = [
   'amenity:police', 'amenity:hospital', 'amenity:clinic', 'healthcare:clinic',
   'amenity:pharmacy', 'railway:station', 'railway:subway_entrance',
@@ -181,6 +183,34 @@ async function photonFacilities(lat, lng, radiusM) {
 
 const pendingAreas = new Map();
 
+// Keep logs useful without writing a request URL, coordinates or provider body.
+function failureCode(error) {
+  const status = /^(?:Overpass )?HTTP (\d{3})$/.exec(error?.message)?.[1];
+  if (status) return 'HTTP ' + status;
+  if (error?.name === 'TimeoutError') return 'timeout';
+  const code = error?.cause?.code;
+  return typeof code === 'string' && /^[A-Z_]{2,40}$/.test(code) ? code : 'invalid response';
+}
+
+async function nearbyElements(lat, lng, radiusM) {
+  const query = buildQuery(`around:${radiusM},${lat},${lng}`);
+  // The regional mirror serves the Asia extract and permits four concurrent
+  // requests. Use it only for South Asian searches, never for a custom setup.
+  const inSouthAsia = lat >= 5 && lat <= 37 && lng >= 60 && lng <= 98;
+  if (!customMirrors && inSouthAsia && regionalRequests < 4) {
+    regionalRequests++;
+    try {
+      const elements = await tryMirror(ASIA_URL, query, AbortSignal.timeout(7500));
+      if (elements.length) return elements;
+    } catch (error) {
+      console.warn('[nearby] Regional Overpass:', failureCode(error));
+    } finally {
+      regionalRequests--;
+    }
+  }
+  return runOverpass(query, 4500);
+}
+
 export async function facilitiesNearPoint(lat, lng, radiusM = 2500) {
   // Nearby queries need only an approximate centre. Expand by the maximum
   // rounding offset, then filter locally against the requested circle.
@@ -190,11 +220,17 @@ export async function facilitiesNearPoint(lat, lng, radiusM = 2500) {
     const pending = cache.wrap(key, async () => {
       const padded = radiusM + 80;
       try {
-        const elements = await runOverpass(buildQuery(`around:${padded},${y},${x}`), 4500);
+        const elements = await nearbyElements(y, x, padded);
         return parseElements(elements);
       } catch (error) {
+        console.warn('[nearby] Overpass:', failureCode(error));
         if (!PHOTON_URL) throw error;
-        return photonFacilities(y, x, padded);
+        try {
+          return await photonFacilities(y, x, padded);
+        } catch (fallbackError) {
+          console.warn('[nearby] Photon:', failureCode(fallbackError));
+          throw fallbackError;
+        }
       }
     }).finally(() => pendingAreas.delete(key));
     pendingAreas.set(key, pending);

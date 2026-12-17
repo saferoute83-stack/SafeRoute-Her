@@ -65,3 +65,52 @@ test('failed requests can be retried and corridor scoring never uses point resul
   assert.deepEqual(requests, ['overpass.test.invalid', 'poi.test.invalid',
     'overpass.test.invalid', 'poi.test.invalid', 'overpass.test.invalid']);
 });
+
+// Import a fresh module with public defaults. All HTTP calls remain mocked.
+delete process.env.OVERPASS_URLS;
+delete process.env.PHOTON_URL;
+const publicLookup = await import('../src/osm/overpass.js?public-defaults');
+
+test('South Asian points use the regional data, other regions use global data', async t => {
+  const hosts = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    hosts.push(new URL(url).hostname);
+    const query = new URLSearchParams(options.body).get('data');
+    const [, lat, lng] = query.match(/around:\d+,([\d.-]+),([\d.-]+)/);
+    return Response.json({ elements: [
+      { type: 'way', id: 3, center: { lat: +lat, lon: +lng }, tags: { amenity: 'hospital' } }
+    ] });
+  });
+  assert.equal((await publicLookup.facilitiesNearPoint(13.08, 80.27))[0].category, 'Hospitals');
+  assert.equal((await publicLookup.facilitiesNearPoint(51.5, -0.1))[0].category, 'Hospitals');
+  assert.deepEqual(hosts, ['ovp.dresel.systems', 'overpass.private.coffee']);
+});
+
+test('regional failures fall through without logging locations or request details', async t => {
+  const warnings = [];
+  t.mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.includes('dresel.systems')) throw new Error('query with 13.12,80.24 in it');
+    if (url.includes('private.coffee')) return new Response(null, { status: 503 });
+    return Response.json({ features: [] });
+  });
+  assert.deepEqual(await publicLookup.facilitiesNearPoint(13.12, 80.24), []);
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[1], /HTTP 503/);
+  assert.doesNotMatch(warnings.join(' '), /13\.12|80\.24|query with/);
+});
+
+test('a fifth simultaneous request skips the busy regional mirror', async t => {
+  const hosts = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    hosts.push(new URL(url).hostname);
+    return Response.json({ elements: [
+      { type: 'node', id: 4, lat: 13.171, lon: 80.27, tags: { amenity: 'police' } }
+    ] });
+  });
+  const results = await Promise.all([13.17, 13.171, 13.172, 13.173, 13.174]
+    .map(lat => publicLookup.facilitiesNearPoint(lat, 80.27)));
+  assert.ok(results.every(matches => matches[0]?.category === 'Police'));
+  assert.equal(hosts.filter(host => host === 'ovp.dresel.systems').length, 4);
+  assert.equal(hosts.at(-1), 'overpass.private.coffee');
+});
