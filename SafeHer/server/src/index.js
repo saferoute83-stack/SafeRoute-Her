@@ -130,6 +130,7 @@ app.use(helmet({
       connectSrc: [
         "'self'", 'ws:', 'wss:',
         'https://ipwho.is',
+        'https://photon.komoot.io/api/',
         'https://*.googleapis.com',
         'https://accounts.google.com'
       ],

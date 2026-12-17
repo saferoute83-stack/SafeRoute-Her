@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { ScreenType, Facility } from '../types';
+import { PlaceInput } from '../components/PlaceInput';
+import type { RouteStop } from '../services/placeSuggestions';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
 import { coordinates, OVERVIEW_CENTER, type Origin } from '../useDeviceLocation';
 import { ArrowRight, ArrowUpDown, ChevronRight, Hospital, Info, LoaderCircle, LocateFixed, MapPin, Pill, ShieldCheck, TrainFront } from 'lucide-react';
@@ -11,13 +13,13 @@ interface HomeMapProps {
   origin: Origin | null;
   locating: boolean;
   locationNotice: string;
-  onUpdateOriginDestination: (origin: string, dest: string) => Promise<boolean>;
+  onUpdateOriginDestination: (origin: string, dest?: RouteStop) => Promise<boolean>;
   onDetectGps: () => void;
   facilities: Facility[];
   loadingFacilities: boolean;
   facilitiesDegraded: boolean;
   retryFacilities: () => void;
-  onUserPositionChange?: (lat: number, lng: number, address?: string) => void;
+  onUserPositionChange: (lat: number, lng: number, address?: string) => void;
 }
 
 // Map a real OSM facility category to a marker glyph. Unknown categories fall
@@ -45,7 +47,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   retryFacilities
 }) => {
   const [typedStart, setTypedStart] = useState<string | null>(null);
-  const [destination, setDestination] = useState('');
+  const [destination, setDestination] = useState<RouteStop>({ name: '' });
   const [searching, setSearching] = useState(false);
   const userPosition = origin?.coords;
   const address = origin?.address || (userPosition ? coordinates(userPosition) : '');
@@ -56,9 +58,9 @@ export const HomeMap: React.FC<HomeMapProps> = ({
     setTypedStart(null);
     onDetectGps();
   };
-  const choosePoint = (lat: number, lng: number) => {
+  const choosePoint = (lat: number, lng: number, name?: string) => {
     setTypedStart(null);
-    onUserPositionChange?.(lat, lng);
+    onUserPositionChange(lat, lng, name);
   };
 
   // Build markers ONLY from real facilities — no invented safe zones or hazards.
@@ -72,19 +74,27 @@ export const HomeMap: React.FC<HomeMapProps> = ({
     ...(f.phone ? { phone: f.phone } : {})
   }));
 
+  if (destination.coords) {
+    mapMarkers.push({
+      id: 'destination', type: 'destination', title: destination.name,
+      lat: destination.coords[0], lng: destination.coords[1]
+    });
+  }
+
   const policeCount = facilities.filter((f) => f.category === 'Police').length;
   const hospitalCount = facilities.filter((f) => f.category === 'Hospitals' || f.category === 'Clinics').length;
 
   const handleSwap = () => {
-    setTypedStart(destination);
-    setDestination(typedStart ?? address);
+    setDestination(typedStart === null ? { name: address, coords: userPosition } : { name: typedStart });
+    if (destination.coords) choosePoint(...destination.coords, destination.name);
+    else setTypedStart(destination.name);
   };
 
   const submit = async (includeDestination: boolean) => {
-    if (!canStart || (includeDestination && !destination.trim())) return;
+    if (!canStart || (includeDestination && !destination.name.trim())) return;
     setSearching(true);
     try {
-      const resolved = await onUpdateOriginDestination(typedStart?.trim() || '', includeDestination ? destination.trim() : '');
+      const resolved = await onUpdateOriginDestination(typedStart?.trim() || '', includeDestination ? destination : undefined);
       if (resolved) setTypedStart(null);
     } finally {
       setSearching(false);
@@ -117,49 +127,38 @@ export const HomeMap: React.FC<HomeMapProps> = ({
         </div>
 
         <section data-purpose="route-search-card" aria-label="Plan a route" className="space-y-3">
-          <div className="flex items-center rounded-2xl border border-slate-200 bg-white pl-4 pr-1">
-            <div className="min-w-0 flex-1 divide-y divide-slate-200">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (typedStart?.trim()) submit(false);
-                }}
-                className="flex items-center gap-3"
-              >
-                <span className="h-3 w-3 shrink-0 rounded-full bg-brand-700 ring-4 ring-brand-50" />
-                <input
-                  aria-label="Origin point"
-                  title={start}
-                  className="min-w-0 flex-1 text-ellipsis bg-transparent py-3 text-sm text-slate-900 focus-visible:outline-brand-700"
-                  value={start}
-                  onChange={(e) => setTypedStart(e.target.value)}
-                  onFocus={e => { if (typedStart === null) e.target.select(); }}
-                  placeholder="Enter a starting point"
-                />
-                {typedStart?.trim() && (
-                  <button type="submit" disabled={searching} className="px-1 text-xs font-bold text-brand-700">Set</button>
-                )}
-                <button type="button" onClick={locate} disabled={locating} aria-label="Locate me" title="Use my GPS location"
-                  className="flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-brand-700 hover:bg-brand-50">
-                  {locating ? <LoaderCircle size={19} className="animate-spin" /> : <LocateFixed size={20} />}
-                </button>
-              </form>
-              <div className="flex items-center gap-3">
-                <span className="h-3 w-3 shrink-0 rounded-full bg-red-500 ring-4 ring-red-50" />
-                <input
-                  aria-label="Destination address or place"
-                  className="min-w-0 flex-1 bg-transparent py-3 text-sm placeholder:text-slate-500 focus-visible:outline-brand-700"
-                  placeholder="Enter a destination"
-                  value={destination}
-                  onChange={(e) => setDestination(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && destination.trim() && !e.nativeEvent.isComposing) submit(true);
-                  }}
-                />
-              </div>
-            </div>
-            <button type="button" aria-label="Swap locations" onClick={handleSwap}
-              className="ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100">
+          <div className="relative rounded-2xl border border-slate-200 bg-white focus-within:border-brand-700">
+            <PlaceInput
+              field="origin"
+              value={start}
+              near={userPosition}
+              resolved={typedStart === null}
+              disabled={searching}
+              onChange={setTypedStart}
+              onSelect={place => choosePoint(...place.coords, place.name)}
+              onSubmit={() => { if (typedStart?.trim()) submit(false); }}
+            >
+              {typedStart?.trim() && (
+                <button type="button" onClick={() => submit(false)} disabled={searching} className="px-1 text-xs font-bold text-brand-700">Set</button>
+              )}
+              <button type="button" onClick={locate} disabled={locating || searching} aria-label="Locate me" title="Use my GPS location"
+                className="flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-brand-700 hover:bg-brand-50">
+                {locating ? <LoaderCircle size={19} className="animate-spin" /> : <LocateFixed size={20} />}
+              </button>
+            </PlaceInput>
+            <div className="ml-4 mr-14 border-t border-slate-200" />
+            <PlaceInput
+              field="destination"
+              value={destination.name}
+              near={userPosition}
+              resolved={!!destination.coords}
+              disabled={searching}
+              onChange={name => setDestination({ name })}
+              onSelect={({ name, coords }) => setDestination({ name, coords })}
+              onSubmit={() => submit(true)}
+            />
+            <button type="button" aria-label="Swap locations" onClick={handleSwap} disabled={searching}
+              className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100">
               <ArrowUpDown size={19} />
             </button>
           </div>
@@ -169,7 +168,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
               <span>{locationNotice} {origin && !isDevice ? 'Your selected point is still set.' : !origin ? 'Enter a starting point or tap the map.' : ''}</span>
             </div>
           )}
-          <button type="button" onClick={() => submit(true)} disabled={!canStart || !destination.trim()} className="primary-action">
+          <button type="button" onClick={() => submit(true)} disabled={!canStart || !destination.name.trim()} className="primary-action">
             {searching ? 'Searching…' : 'Find Routes'} <ArrowRight size={19} aria-hidden="true" />
           </button>
         </section>
@@ -232,6 +231,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
               accuracy={origin?.accuracy}
               userPosition={userPosition}
               markers={mapMarkers}
+              fitDestination={destination.coords}
               showUserPulse={!!origin}
               draggableUser={true}
               onUserPositionChange={choosePoint}

@@ -12,6 +12,7 @@ import {
 } from './types';
 import { api, clearStoredSession, getAuthToken, SESSION_KEY, TOKEN_KEY, SessionExpiredError } from './services/api';
 import { coordinates, useDeviceLocation, type Point } from './useDeviceLocation';
+import type { RouteStop } from './services/placeSuggestions';
 import { socket } from './services/socket';
 
 import { Navbar } from './components/Navbar';
@@ -143,7 +144,7 @@ export const App: React.FC = () => {
 
   // Resolve typed starts before routing. A state update alone would leave
   // this search using the previous location until React renders again.
-  const planFromHome = async (typedOrigin: string, destination: string) => {
+  const planFromHome = async (typedOrigin: string, destination?: RouteStop) => {
     let start = userPosition;
     if (typedOrigin) {
       const [match] = await api.searchPlaces(typedOrigin, userPosition);
@@ -154,7 +155,7 @@ export const App: React.FC = () => {
       start = [match.lat, match.lng];
       selectOrigin(...start, match.shortName || typedOrigin);
     }
-    if (destination) await handleDestinationUpdate(destination, undefined, start);
+    if (destination) await handleDestinationUpdate(destination.name.trim(), destination.coords, start);
     return true;
   };
 

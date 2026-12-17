@@ -67,6 +67,14 @@ describe('Security :: HTTP response headers', () => {
     }
   });
 
+  it('allows place suggestions only through the Photon search path', async () => {
+    const res = await http.get('/');
+    const policy = res.headers['content-security-policy'];
+    const connections = policy.split(';').find(rule => rule.trim().startsWith('connect-src '));
+    expect(connections.split(/\s+/)).to.include('https://photon.komoot.io/api/');
+    expect(connections.split(/\s+/)).not.to.include('https://photon.komoot.io');
+  });
+
   it('serves the API as JSON content type', async () => {
     const res = await api.get('/health');
     expect(res.headers['content-type']).to.match(/application\/json/);

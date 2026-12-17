@@ -29,6 +29,7 @@ export interface MapViewProps {
   navigationView?: boolean;
   showUserPulse?: boolean;
   userPosition?: [number, number];
+  fitDestination?: [number, number];
   userLabel?: string;
   accuracy?: number;
   onLocate?: () => void;
@@ -58,6 +59,7 @@ export const MapView: React.FC<MapViewProps> = ({
   navigationView = false,
   showUserPulse = true,
   userPosition,
+  fitDestination,
   userLabel = 'Starting point',
   accuracy,
   onLocate,
@@ -162,11 +164,16 @@ export const MapView: React.FC<MapViewProps> = ({
   // Pan to target on position/zoom change.
   useEffect(() => {
     if (!mapInstanceRef.current) return;
-    const target = userPosition || center;
-    mapInstanceRef.current.invalidateSize();
-    // Jump directly from the overview to a fix to avoid loading tiles along the way.
-    mapInstanceRef.current.setView(target, zoom, { animate: false });
-  }, [center[0], center[1], zoom, userPosition?.[0], userPosition?.[1]]);
+    const map = mapInstanceRef.current;
+    map.invalidateSize();
+    if (fitDestination && userPosition) {
+      map.fitBounds([userPosition, fitDestination], {
+        paddingTopLeft: [50, 92], paddingBottomRight: [50, 48], maxZoom: zoom, animate: false
+      });
+    } else {
+      map.setView(fitDestination || userPosition || center, fitDestination ? 15 : zoom, { animate: false });
+    }
+  }, [center[0], center[1], zoom, userPosition?.[0], userPosition?.[1], fitDestination?.[0], fitDestination?.[1]]);
 
   // Keep the full line visible underneath the animated route trace.
   useEffect(() => {
@@ -295,7 +302,9 @@ export const MapView: React.FC<MapViewProps> = ({
       }
 
       const icon = L.divIcon({ className: 'custom-div-icon', html: iconHtml, iconSize: [0, 0], iconAnchor: [0, 0] });
-      const leafletMarker = L.marker([m.lat, m.lng], { icon }).addTo(layer);
+      const leafletMarker = L.marker([m.lat, m.lng], {
+        icon, title: m.title, zIndexOffset: m.type === 'destination' ? 1100 : 0
+      }).addTo(layer);
 
       leafletMarker.bindPopup(`
         <div class="p-3.5 max-w-xs font-sans">
