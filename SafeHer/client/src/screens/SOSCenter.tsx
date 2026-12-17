@@ -16,6 +16,12 @@ interface SOSCenterProps {
   onOpenAddContactModal: () => void;
   onRefreshContacts: () => void;
   showToast: (msg: string) => void;
+  // When true (set after the SOS modal's "Share live location" action), the
+  // screen immediately opens WhatsApp for every trusted contact with an
+  // emergency-worded message — the one-tap SOS alert. The user still presses
+  // Send; SafeHer never sends anything on its own.
+  autoShareEmergency?: boolean;
+  onAutoShareHandled?: () => void;
 }
 
 const MAX_CONTACTS = 5;
@@ -43,11 +49,14 @@ function contactKey(contact: TrustedContact) {
   return contact.id + '/' + waPhone(contact.phone);
 }
 
-function buildWhatsAppUrl(phone: string, trackingUrl: string): string {
-  const msg =
-    `Hi, I'm sharing my live location with you through SafeHer Route for safety.\n\n` +
-    `Track me live here:\n${trackingUrl}\n\n` +
-    `The map updates automatically while I'm travelling. Please keep an eye on me until I reach safely. 💚`;
+function buildWhatsAppUrl(phone: string, trackingUrl: string, emergency = false): string {
+  const msg = emergency
+    ? `🚨 SOS — I need help. This is an emergency alert from me, sent through SafeHer Route.\n\n` +
+      `My live location (the map updates as I move):\n${trackingUrl}\n\n` +
+      `Please check on me right away and try to call me. If you can't reach me, contact local emergency services — in India, dial 112.`
+    : `Hi, I'm sharing my live location with you through SafeHer Route for safety.\n\n` +
+      `Track me live here:\n${trackingUrl}\n\n` +
+      `The map updates automatically while I'm travelling. Please keep an eye on me until I reach safely. 💚`;
   return `https://wa.me/${waPhone(phone)}?text=${encodeURIComponent(msg)}`;
 }
 
@@ -89,14 +98,17 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   onOpenSosModal,
   onOpenAddContactModal,
   onRefreshContacts,
-  showToast
+  showToast,
+  autoShareEmergency,
+  onAutoShareHandled
 }) => {
   // Active sharing session (null when not sharing).
   const [share, setShare] = useState<{ token: string; trackingUrl: string } | null>(null);
   const [starting, setStarting] = useState(false);
   const [editing, setEditing] = useState<TrustedContact | null>(null);
-  // Sequential "share with all" queue state.
-  const [queue, setQueue] = useState<{ list: TrustedContact[]; index: number; trackingUrl: string } | null>(null);
+  // Sequential "share with all" queue state. `emergency` chooses the SOS-worded
+  // message for every contact in this batch.
+  const [queue, setQueue] = useState<{ list: TrustedContact[]; index: number; trackingUrl: string; emergency: boolean } | null>(null);
   const [delivery, setDelivery] = useState<Record<string, DeliveryState>>({});
 
   function mark(contact: TrustedContact, state: DeliveryState) {
@@ -112,9 +124,26 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   const watchIdRef = useRef<number | null>(null);
   const lastPostRef = useRef<number>(0);
   const arrivalHintShownRef = useRef<boolean>(false);
+  const autoShareFiredRef = useRef<boolean>(false);
 
   // Clean up the geolocation watcher if the screen unmounts.
   useEffect(() => () => stopWatching(), []);
+
+  // One-tap SOS: when the SOS modal hands off the "share live location" action,
+  // immediately open WhatsApp for every trusted contact with an emergency
+  // message. The user still presses Send — SafeHer sends nothing on its own.
+  useEffect(() => {
+    if (!autoShareEmergency) { autoShareFiredRef.current = false; return; }
+    if (autoShareFiredRef.current) return;
+    autoShareFiredRef.current = true;
+    if (contacts.length === 0) {
+      showToast('Add a trusted contact to send an SOS alert with your live location.');
+    } else {
+      shareWithAll(true);
+    }
+    onAutoShareHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoShareEmergency]);
 
   function stopWatching() {
     if (watchIdRef.current !== null && navigator.geolocation) {
@@ -185,7 +214,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
 
   // Individual share: reserve a popup within the click gesture, then fill it
   // with the WhatsApp URL once the session + GPS are ready (avoids popup blockers).
-  async function shareWithContact(contact: TrustedContact) {
+  async function shareWithContact(contact: TrustedContact, emergency = false) {
     // Req #7: if the number can't form a WhatsApp chat, fail clearly up-front.
     if (!hasValidWaPhone(contact.phone)) {
       showToast(`${contact.name} doesn't have a valid WhatsApp number. Edit the contact and try again.`);
@@ -197,7 +226,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     setStarting(true);
     try {
       const s = await ensureSession();
-      const url = buildWhatsAppUrl(contact.phone, s.trackingUrl);
+      const url = buildWhatsAppUrl(contact.phone, s.trackingUrl, emergency);
       if (win) {
         win.location.href = url;
       } else {
@@ -227,7 +256,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   // Share with all: one session, then open WhatsApp for the first contact and
   // queue the rest so the user sends each one manually (WhatsApp can't preselect
   // multiple recipients from a link).
-  async function shareWithAll() {
+  async function shareWithAll(emergency = false) {
     // Only contacts with a usable WhatsApp number can be messaged (req #7).
     const reachable = contacts.filter((c) => hasValidWaPhone(c.phone));
     if (reachable.length === 0) {
@@ -240,14 +269,17 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     setStarting(true);
     try {
       const s = await ensureSession();
-      const url = buildWhatsAppUrl(reachable[0].phone, s.trackingUrl);
+      const url = buildWhatsAppUrl(reachable[0].phone, s.trackingUrl, emergency);
       if (win) win.location.href = url;
       else window.location.href = url;
-      setQueue({ list: reachable, index: 1, trackingUrl: s.trackingUrl });
+      setQueue({ list: reachable, index: 1, trackingUrl: s.trackingUrl, emergency });
       mark(reachable[0], 'pending');
       const skipped = contacts.length - reachable.length;
+      const lead = emergency
+        ? `🚨 Opening WhatsApp to alert ${reachable.length} contact(s).`
+        : `Opening WhatsApp for ${reachable.length} contact(s).`;
       showToast(
-        `Opening WhatsApp for ${reachable.length} contact(s). Press Send for ${reachable[0].name}, confirm, then continue.` +
+        `${lead} Press Send for ${reachable[0].name}, confirm, then continue.` +
         (skipped > 0 ? ` (${skipped} skipped — no WhatsApp number.)` : '')
       );
     } catch (e: any) {
@@ -269,7 +301,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       showToast('Contacts changed. Choose who to share with again.');
       return;
     }
-    const win = window.open(buildWhatsAppUrl(c.phone, queue.trackingUrl), '_blank');
+    const win = window.open(buildWhatsAppUrl(c.phone, queue.trackingUrl, queue.emergency), '_blank');
     mark(c, win ? 'pending' : 'failed');
     if (!win) showToast('Could not open WhatsApp. Allow pop-ups and try again.');
     const nextIndex = queue.index + 1;
@@ -385,7 +417,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
             </button>
             <button
               type="button"
-              onClick={shareWithAll}
+              onClick={() => shareWithAll(false)}
               disabled={contacts.length === 0 || starting}
               className="min-h-11 py-2 px-1 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5"
             >

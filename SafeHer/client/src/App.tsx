@@ -167,6 +167,9 @@ export const App: React.FC = () => {
   const [isAddContactModalOpen, setIsAddContactModalOpen] = useState(false);
   const [isEditProfileModalOpen, setIsEditProfileModalOpen] = useState(false);
   const [isSosModalOpen, setIsSosModalOpen] = useState(false);
+  // Set when the SOS modal hands off its "share live location" action, so the
+  // SOS screen fires the one-tap emergency WhatsApp alert on arrival.
+  const [sosAutoShare, setSosAutoShare] = useState(false);
 
   const waypointIndexRef = useRef(0);
 
@@ -546,6 +549,8 @@ export const App: React.FC = () => {
                 onOpenAddContactModal={() => setIsAddContactModalOpen(true)}
                 onRefreshContacts={handleRefreshContacts}
                 showToast={showToast}
+                autoShareEmergency={sosAutoShare}
+                onAutoShareHandled={() => setSosAutoShare(false)}
               />
             )}
 
@@ -657,8 +662,8 @@ export const App: React.FC = () => {
         }}
         onShareLocation={() => {
           setIsSosModalOpen(false);
+          setSosAutoShare(true);
           setCurrentScreen('sos');
-          showToast('Pick a trusted contact and press Send in WhatsApp to share your live location.');
         }}
       />
     </div>
