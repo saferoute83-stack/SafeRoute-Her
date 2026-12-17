@@ -123,8 +123,7 @@ app.use(helmet({
         'https://images.unsplash.com',
         'https://*.googleapis.com',
         'https://*.gstatic.com',
-        // CARTO basemap raster tiles (OpenStreetMap data, app-permitted CDN).
-        'https://*.basemaps.cartocdn.com',
+        'https://tile.openstreetmap.org',
         // Esri World Imagery for the optional satellite base layer.
         'https://server.arcgisonline.com'
       ],

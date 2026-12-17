@@ -1,18 +1,22 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState } from 'react';
 import { ScreenType, Facility } from '../types';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
-import { api } from '../services/api';
+import { coordinates, OVERVIEW_CENTER, type Origin } from '../useDeviceLocation';
 import { ArrowRight, ArrowUpDown, ChevronRight, Hospital, Info, LoaderCircle, LocateFixed, MapPin, Pill, ShieldCheck, TrainFront } from 'lucide-react';
 import journey from '../art/journey.webp';
 
 interface HomeMapProps {
   displayName?: string;
   onNavigate: (screen: ScreenType) => void;
-  userPosition: [number, number];
-  onUpdateOriginDestination: (origin: string, dest: string, newOriginCoords?: [number, number]) => void;
-  currentAddress?: string;
-  gpsAccuracy?: number;
-  onDetectGps?: () => void;
+  origin: Origin | null;
+  locating: boolean;
+  locationNotice: string;
+  onUpdateOriginDestination: (origin: string, dest: string) => Promise<boolean>;
+  onDetectGps: () => void;
+  facilities: Facility[];
+  loadingFacilities: boolean;
+  facilitiesDegraded: boolean;
+  retryFacilities: () => void;
   onUserPositionChange?: (lat: number, lng: number, address?: string) => void;
 }
 
@@ -29,47 +33,33 @@ function markerTypeFor(category: string): MapMarkerItem['type'] {
 export const HomeMap: React.FC<HomeMapProps> = ({
   displayName,
   onNavigate,
-  userPosition,
+  origin,
+  locating,
+  locationNotice,
   onUpdateOriginDestination,
-  currentAddress,
   onDetectGps,
-  onUserPositionChange
+  onUserPositionChange,
+  facilities,
+  loadingFacilities,
+  facilitiesDegraded,
+  retryFacilities
 }) => {
-  const [origin, setOrigin] = useState('Current Location (Live GPS)');
+  const [typedStart, setTypedStart] = useState<string | null>(null);
   const [destination, setDestination] = useState('');
-
-  // Real nearby support facilities (OpenStreetMap), honest about availability.
-  const [facilities, setFacilities] = useState<Facility[]>([]);
-  const [facStatus, setFacStatus] = useState<'idle' | 'loading' | 'ok' | 'degraded'>('idle');
-  const lastFetchRef = useRef<[number, number] | null>(null);
-
-  // Keep the origin field in sync with the live reverse-geocoded address.
-  useEffect(() => {
-    setOrigin(currentAddress ? `Current Location (${currentAddress})` : 'Current Location (Live GPS)');
-  }, [currentAddress]);
-
-  // Load REAL nearby facilities from the backend (Overpass/OSM). Only refetch
-  // when the user has moved a meaningful distance, to avoid hammering the API.
-  const loadFacilities = useCallback(async (lat: number, lng: number) => {
-    setFacStatus('loading');
-    const res = await api.getFacilities({ lat, lng, radius: 2500 });
-    lastFetchRef.current = [lat, lng];
-    if (res.available && res.facilities.length > 0) {
-      setFacilities(res.facilities);
-      setFacStatus(res.degraded ? 'degraded' : 'ok');
-    } else {
-      setFacilities([]);
-      setFacStatus('degraded');
-    }
-  }, []);
-
-  useEffect(() => {
-    const [lat, lng] = userPosition;
-    const last = lastFetchRef.current;
-    const movedFar =
-      !last || Math.abs(last[0] - lat) > 0.008 || Math.abs(last[1] - lng) > 0.008; // ~800m+
-    if (movedFar) loadFacilities(lat, lng);
-  }, [userPosition, loadFacilities]);
+  const [searching, setSearching] = useState(false);
+  const userPosition = origin?.coords;
+  const address = origin?.address || (userPosition ? coordinates(userPosition) : '');
+  const isDevice = origin?.source === 'device';
+  const start = typedStart ?? (isDevice && !locationNotice ? `Current Location (${address})` : address);
+  const canStart = Boolean(start.trim()) && !searching;
+  const locate = () => {
+    setTypedStart(null);
+    onDetectGps();
+  };
+  const choosePoint = (lat: number, lng: number) => {
+    setTypedStart(null);
+    onUserPositionChange?.(lat, lng);
+  };
 
   // Build markers ONLY from real facilities — no invented safe zones or hazards.
   const mapMarkers: MapMarkerItem[] = facilities.slice(0, 80).map((f, i) => ({
@@ -86,14 +76,19 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   const hospitalCount = facilities.filter((f) => f.category === 'Hospitals' || f.category === 'Clinics').length;
 
   const handleSwap = () => {
-    const temp = origin;
-    setOrigin(destination);
-    setDestination(temp);
+    setTypedStart(destination);
+    setDestination(typedStart ?? address);
   };
 
-  const handleFindRoutes = () => {
-    onUpdateOriginDestination(origin, destination);
-    onNavigate('routes');
+  const submit = async (includeDestination: boolean) => {
+    if (!canStart || (includeDestination && !destination.trim())) return;
+    setSearching(true);
+    try {
+      const resolved = await onUpdateOriginDestination(typedStart?.trim() || '', includeDestination ? destination.trim() : '');
+      if (resolved) setTypedStart(null);
+    } finally {
+      setSearching(false);
+    }
   };
 
   const nearby = [
@@ -127,25 +122,26 @@ export const HomeMap: React.FC<HomeMapProps> = ({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const clean = origin.replace(/^Current Location \(/, '').replace(/\)$/, '').trim();
-                  if (clean && !clean.startsWith('Current Location')) {
-                    onUpdateOriginDestination(clean, destination);
-                  }
+                  if (typedStart?.trim()) submit(false);
                 }}
                 className="flex items-center gap-3"
               >
                 <span className="h-3 w-3 shrink-0 rounded-full bg-brand-700 ring-4 ring-brand-50" />
                 <input
                   aria-label="Origin point"
-                  title={origin}
+                  title={start}
                   className="min-w-0 flex-1 text-ellipsis bg-transparent py-3 text-sm text-slate-900 focus-visible:outline-brand-700"
-                  value={origin}
-                  onChange={(e) => setOrigin(e.target.value)}
-                  placeholder="Starting point"
+                  value={start}
+                  onChange={(e) => setTypedStart(e.target.value)}
+                  onFocus={e => { if (typedStart === null) e.target.select(); }}
+                  placeholder="Enter a starting point"
                 />
-                <button type="button" onClick={onDetectGps} aria-label="Locate me" title="Use my GPS location"
+                {typedStart?.trim() && (
+                  <button type="submit" disabled={searching} className="px-1 text-xs font-bold text-brand-700">Set</button>
+                )}
+                <button type="button" onClick={locate} disabled={locating} aria-label="Locate me" title="Use my GPS location"
                   className="flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-brand-700 hover:bg-brand-50">
-                  <LocateFixed size={20} />
+                  {locating ? <LoaderCircle size={19} className="animate-spin" /> : <LocateFixed size={20} />}
                 </button>
               </form>
               <div className="flex items-center gap-3">
@@ -157,7 +153,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
                   value={destination}
                   onChange={(e) => setDestination(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && destination.trim() && !e.nativeEvent.isComposing) handleFindRoutes();
+                    if (e.key === 'Enter' && destination.trim() && !e.nativeEvent.isComposing) submit(true);
                   }}
                 />
               </div>
@@ -167,8 +163,14 @@ export const HomeMap: React.FC<HomeMapProps> = ({
               <ArrowUpDown size={19} />
             </button>
           </div>
-          <button type="button" onClick={handleFindRoutes} disabled={!destination.trim()} className="primary-action">
-            Find Routes <ArrowRight size={19} aria-hidden="true" />
+          {locationNotice && (
+            <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <Info size={17} className="mt-0.5 shrink-0" />
+              <span>{locationNotice} {origin && !isDevice ? 'Your selected point is still set.' : !origin ? 'Enter a starting point or tap the map.' : ''}</span>
+            </div>
+          )}
+          <button type="button" onClick={() => submit(true)} disabled={!canStart || !destination.trim()} className="primary-action">
+            {searching ? 'Searching…' : 'Find Routes'} <ArrowRight size={19} aria-hidden="true" />
           </button>
         </section>
 
@@ -180,7 +182,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
               View all <ChevronRight size={16} aria-hidden="true" />
             </button>
           </div>
-          {facStatus === 'ok' ? (
+          {origin && !facilitiesDegraded && !loadingFacilities && facilities.length > 0 ? (
             <ul className="grid grid-cols-4 gap-1.5">
               {nearby.map(({ label, count, icon: Icon, color }) => (
                 <li key={label} className="flex flex-col items-center rounded-xl border border-slate-200 bg-white py-3 text-center">
@@ -192,9 +194,12 @@ export const HomeMap: React.FC<HomeMapProps> = ({
             </ul>
           ) : (
             <div role="status" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-600">
-              {facStatus === 'degraded'
-                ? <><Info className="shrink-0 text-amber-700" size={18} /> Nearby facility data may be incomplete right now.</>
-                : <><LoaderCircle size={18} className="animate-spin text-brand-700" /> Finding nearby support…</>}
+              {!origin ? <><Info size={18} /> Choose a starting point to see nearby support.</>
+                : loadingFacilities ? <><LoaderCircle size={18} className="animate-spin" /> Finding nearby support…</>
+                : facilitiesDegraded ? <>
+                  <Info className="shrink-0 text-amber-700" size={18} /> Nearby places are temporarily unavailable.
+                  <button type="button" className="ml-auto font-semibold text-brand-800" onClick={retryFacilities}>Retry</button>
+                </> : 'No mapped facilities found within 2.5 km.'}
             </div>
           )}
           <p className="text-xs text-slate-500">OpenStreetMap coverage varies by area.</p>
@@ -205,29 +210,36 @@ export const HomeMap: React.FC<HomeMapProps> = ({
         <div className="flex items-center gap-3 p-3">
           <MapPin size={20} className="shrink-0 text-brand-700" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-sm font-bold text-slate-900">{currentAddress || 'Map location'}</h2>
-            <p className="text-xs text-slate-500">{userPosition[0].toFixed(5)}, {userPosition[1].toFixed(5)}</p>
+            <h2 className="truncate text-sm font-bold text-slate-900">{address || (locating ? 'Finding your location…' : 'Choose a starting point')}</h2>
+            <p className="text-xs text-slate-500" role="status">
+              {!origin ? 'Allow device location or tap the map' : isDevice
+                ? `${locationNotice ? 'Last known' : 'Device location'}${origin.accuracy ? ` · ±${origin.accuracy} m` : ''}`
+                : 'Selected starting point'}
+              {origin?.address && ` · ${coordinates(origin.coords)}`}
+            </p>
           </div>
-          <button type="button" onClick={onDetectGps} className="shrink-0 rounded-lg bg-brand-50 px-3 py-2.5 text-xs font-bold text-brand-800 hover:bg-brand-100">
-            Locate me
+          <button type="button" onClick={locate} disabled={locating} className="shrink-0 rounded-lg bg-brand-50 px-3 py-2.5 text-xs font-bold text-brand-800 hover:bg-brand-100">
+            {locating ? 'Locating…' : 'Locate me'}
           </button>
         </div>
         <div className="relative z-0 min-h-[340px] flex-1 lg:min-h-[calc(100svh-14rem)]">
           <div className="absolute inset-0">
             <LeafletMap
-              center={userPosition}
-              zoom={16}
+              center={userPosition || OVERVIEW_CENTER}
+              zoom={origin ? 16 : 4}
+              userLabel={isDevice ? 'Device location' : 'Selected starting point'}
+              onLocate={locate}
+              accuracy={origin?.accuracy}
               userPosition={userPosition}
               markers={mapMarkers}
-              showUserPulse={true}
+              showUserPulse={!!origin}
               draggableUser={true}
-              onUserPositionChange={(lat, lng) => onUserPositionChange?.(lat, lng)}
-              onMapClick={(lat, lng) => onUserPositionChange?.(lat, lng)}
+              onUserPositionChange={choosePoint}
               className="w-full h-full"
             />
           </div>
         </div>
-        <p className="p-3 text-center text-xs text-slate-600">Tap the map or drag the pin to set your starting point.</p>
+        <p className="p-3 text-center text-xs text-slate-600">{origin ? 'Tap the map or drag the pin to change your starting point.' : 'Zoom in and tap the map to set your starting point.'}</p>
       </section>
     </div>
   );

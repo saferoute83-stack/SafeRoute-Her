@@ -11,6 +11,7 @@ import {
   AppNotification
 } from './types';
 import { api, clearStoredSession, getAuthToken, SESSION_KEY, TOKEN_KEY, SessionExpiredError } from './services/api';
+import { coordinates, useDeviceLocation, type Point } from './useDeviceLocation';
 import { socket } from './services/socket';
 
 import { Navbar } from './components/Navbar';
@@ -73,23 +74,23 @@ export const App: React.FC = () => {
   const [facilitiesDegraded, setFacilitiesDegraded] = useState(false);
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
-  const [searchedDestination, setSearchedDestination] = useState<{
-    name: string;
-    coords: [number, number];
-  }>({
-    name: 'Central Street, Anna Nagar, Chennai',
-    coords: [13.0850, 80.2240]
-  });
+  const [searchedDestination, setSearchedDestination] = useState<{ name: string; coords: Point }>();
+  const { origin, locating, notice, locate, selectOrigin } = useDeviceLocation(isAuthenticated);
+  const userPosition = origin?.coords;
+  const currentAddress = origin?.address || (userPosition ? coordinates(userPosition) : '');
+  const [simulatedPosition, setSimulatedPosition] = useState<Point>();
+  const [facilitiesLoading, setFacilitiesLoading] = useState(false);
+  const [facilitiesAttempt, retryFacilities] = React.useReducer(n => n + 1, 0);
 
   // Run live routing from the user's position to real coordinates. All geometry
   // and metrics come from the backend (OSRM + OpenStreetMap) — nothing is
   // fabricated. When routing is unavailable we say so honestly instead of
   // drawing a made-up line.
-  const runRouting = async (destName: string, coords: [number, number]) => {
+  const runRouting = async (destName: string, coords: Point, start: Point) => {
     setSearchedDestination({ name: destName, coords });
     setRouteStatus({ loading: true, routingAvailable: true, safetyAvailable: false, disclaimer: '' });
 
-    const result = await api.calculateRoutes(userPosition, coords, destName);
+    const result = await api.calculateRoutes(start, coords, destName);
 
     if (!result.routingAvailable || result.routes.length === 0) {
       setRoutes([]);
@@ -122,57 +123,41 @@ export const App: React.FC = () => {
     );
   };
 
-  // Resolve a destination (from a facility pick with known coords, or a
-  // free-text search via Nominatim) and compute real routes to it.
-  const handleDestinationUpdate = async (destName: string, customCoords?: [number, number]) => {
+  const handleDestinationUpdate = async (destName: string, customCoords?: Point, start = userPosition) => {
+    if (!start) {
+      showToast('Choose a starting point before finding a route.');
+      return;
+    }
     let coords = customCoords;
     if (!coords) {
-      const matches = await api.searchPlaces(destName, userPosition);
+      const matches = await api.searchPlaces(destName, start);
       if (!matches.length) {
-        showToast(`❓ Couldn't find "${destName}". Try a more specific place or address.`);
+        showToast(`Couldn’t find “${destName}”. Try a more specific destination.`);
         return;
       }
       coords = [matches[0].lat, matches[0].lng];
     }
-    await runRouting(destName, coords);
+    setCurrentScreen('routes');
+    await runRouting(destName, coords, start);
   };
 
-  // Resolve a typed origin to real coordinates and move the user's position
-  // there (used when someone types an origin other than their live location).
-  const resolveAndSetOrigin = async (orig: string) => {
-    const matches = await api.searchPlaces(orig, userPosition);
-    if (matches.length) {
-      handleUserPositionChange(matches[0].lat, matches[0].lng, matches[0].shortName || orig);
-    } else {
-      showToast(`❓ Couldn't find origin "${orig}".`);
+  // Resolve typed starts before routing. A state update alone would leave
+  // this search using the previous location until React renders again.
+  const planFromHome = async (typedOrigin: string, destination: string) => {
+    let start = userPosition;
+    if (typedOrigin) {
+      const [match] = await api.searchPlaces(typedOrigin, userPosition);
+      if (!match) {
+        showToast('Starting point not found. Try a full address or tap the map.');
+        return false;
+      }
+      start = [match.lat, match.lng];
+      selectOrigin(...start, match.shortName || typedOrigin);
     }
+    if (destination) await handleDestinationUpdate(destination, undefined, start);
+    return true;
   };
 
-  // Live simulation & Real GPS states with persistent user preference
-  const [userPosition, setUserPosition] = useState<[number, number]>(() => {
-    try {
-      const saved = localStorage.getItem('safeher_user_custom_location');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
-          return [parsed.lat, parsed.lng];
-        }
-      }
-    } catch {}
-    return [13.0850, 80.2240];
-  });
-  const [gpsAccuracy, setGpsAccuracy] = useState<number>(15);
-  const [isLiveGps, setIsLiveGps] = useState<boolean>(true);
-  const [currentAddress, setCurrentAddress] = useState<string>(() => {
-    try {
-      const saved = localStorage.getItem('safeher_user_custom_location');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && parsed.address) return parsed.address;
-      }
-    } catch {}
-    return 'Anna Nagar, Chennai';
-  });
   const [isSimulatingGps, setIsSimulatingGps] = useState(false);
   const [batteryLevel, setBatteryLevel] = useState(72);
   const [isSosDistressActive, setIsSosDistressActive] = useState(false);
@@ -184,158 +169,6 @@ export const App: React.FC = () => {
   const [isSosModalOpen, setIsSosModalOpen] = useState(false);
 
   const waypointIndexRef = useRef(0);
-
-  // Reverse geocoding — resolves a real neighbourhood/locality name from GPS
-  // coordinates via the backend's Nominatim (OpenStreetMap) endpoint. If it is
-  // unavailable we show the raw coordinates, never an invented place name.
-  const reverseGeocode = async (lat: number, lng: number): Promise<string> => {
-    const place = await api.reverseGeocode(lat, lng);
-    if (place) {
-      const label =
-        place.area && place.city ? `${place.area}, ${place.city}`
-        : place.area || place.city || place.address;
-      if (label) {
-        setCurrentAddress(label);
-        return label;
-      }
-    }
-    const fallback = `${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E`;
-    setCurrentAddress(fallback);
-    return fallback;
-  };
-
-  // User position change handler (called from map click, dragging, or search)
-  const handleUserPositionChange = async (lat: number, lng: number, manualAddress?: string) => {
-    setUserPosition([lat, lng]);
-    setIsLiveGps(true);
-    let resolved = manualAddress;
-    if (!resolved) {
-      resolved = await reverseGeocode(lat, lng);
-    } else {
-      setCurrentAddress(resolved);
-    }
-    try {
-      localStorage.setItem('safeher_user_custom_location', JSON.stringify({
-        lat,
-        lng,
-        address: resolved,
-        updatedAt: new Date().toISOString()
-      }));
-    } catch {}
-    showToast(`📍 Live Location updated: ${resolved}`);
-  };
-
-  // Direct Live Hardware/Device GPS Detection with Dual Hardware and Direct IP Triangulation Fallback
-  const detectLiveGps = async (showToastMsg = true) => {
-    if (showToastMsg) showToast('🛰️ Acquiring real-time live GPS from your device...');
-    let positionLocked = false;
-
-    const applyLocationFix = async (lat: number, lng: number, acc: number, source: string) => {
-      positionLocked = true;
-      console.log(`[SafeHer GPS Lock - ${source}] ${lat}, ${lng} (±${acc}m)`);
-      setUserPosition([lat, lng]);
-      setGpsAccuracy(acc);
-      setIsLiveGps(true);
-
-      const areaName = await reverseGeocode(lat, lng);
-      try {
-        localStorage.setItem('safeher_user_custom_location', JSON.stringify({
-          lat,
-          lng,
-          address: areaName,
-          isGps: true,
-          accuracy: acc,
-          updatedAt: new Date().toISOString()
-        }));
-      } catch {}
-
-      if (showToastMsg) {
-        showToast(`🎯 Live Location locked: ${areaName} (±${acc}m accuracy)`);
-      }
-    };
-
-    // When the device cannot give a real GPS fix we do NOT guess the location
-    // from an IP address (which is often wrong by tens of kilometres and sends
-    // the user's address to a third party). We ask the user to set it manually.
-    const promptManualLocation = () => {
-      if (!positionLocked) {
-        showToast('📍 Location unavailable — tap anywhere on the map or drag the blue pin to set your position.');
-      }
-    };
-
-    // Real device hardware GPS / sensor only.
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      if (typeof navigator.permissions !== 'undefined' && navigator.permissions.query) {
-        navigator.permissions.query({ name: 'geolocation' }).then((status) => {
-          if (status.state === 'denied') {
-            console.warn('[SafeHer GPS] Geolocation permission is blocked in browser settings.');
-            showToast('⚠️ Location blocked in browser. Allow location access, or tap anywhere on the map to set your position.');
-          }
-        }).catch(() => {});
-      }
-
-      // Fast network/Wi-Fi fix (timeout 6s)
-      navigator.geolocation.getCurrentPosition(
-        (pos) => applyLocationFix(pos.coords.latitude, pos.coords.longitude, Math.round(pos.coords.accuracy || 15), 'Fast Network Fix'),
-        () => {},
-        { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
-      );
-
-      // High-Accuracy Sensor Fix (timeout 12s)
-      navigator.geolocation.getCurrentPosition(
-        (pos) => applyLocationFix(pos.coords.latitude, pos.coords.longitude, Math.round(pos.coords.accuracy || 8), 'High-Accuracy Sensor Fix'),
-        (err) => {
-          console.warn('[Browser GPS Warning]', err.message);
-          promptManualLocation();
-        },
-        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
-      );
-    } else {
-      promptManualLocation();
-    }
-  };
-
-  // Auto-acquire live GPS position immediately on mount and track movement
-  useEffect(() => {
-    // 1. Trigger live device GPS acquisition (silent on mount)
-    detectLiveGps(false);
-
-    // 2. Continuous real-time watchPosition for continuous tracking as user moves
-    let watchId: number | null = null;
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      watchId = navigator.geolocation.watchPosition(
-        async (pos) => {
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          const acc = Math.round(pos.coords.accuracy || 15);
-          setUserPosition([lat, lng]);
-          setGpsAccuracy(acc);
-          setIsLiveGps(true);
-          const areaName = await reverseGeocode(lat, lng);
-          try {
-            localStorage.setItem('safeher_user_custom_location', JSON.stringify({
-              lat,
-              lng,
-              address: areaName,
-              isGps: true,
-              accuracy: acc,
-              updatedAt: new Date().toISOString()
-            }));
-          } catch {}
-        },
-        (err) => {
-          console.warn('[SafeHer GPS Watch]', err.message);
-        },
-        { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
-      );
-    }
-
-    return () => {
-      if (watchId !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchId);
-      }
-    };
-  }, []);
 
   const endSession = useCallback((expired: boolean) => {
     clearStoredSession();
@@ -351,6 +184,9 @@ export const App: React.FC = () => {
     setContacts([]);
     setLiveSession(null);
     setActiveRoute(null);
+    setSearchedDestination(undefined);
+    setSimulatedPosition(undefined);
+    setIsSimulatingGps(false);
     setRoutes([]);
     setNotificationToast(null);
   }, []);
@@ -398,29 +234,32 @@ export const App: React.FC = () => {
     return () => { cancelled = true; };
   }, [sessionUser]);
 
-  // Load real nearby facilities from the user's live position (OpenStreetMap).
-  // Shared by SOS "Emergency Support" and as the Nearby Facilities seed. Honest
-  // degradation: on failure we keep the list empty and flag it, never invent POIs.
+  // Home and SOS share one lookup per area. Avoid requests for the overview
+  // or GPS jitter and discard responses for a previously selected position.
+  const nearbyLat = userPosition?.[0].toFixed(3);
+  const nearbyLng = userPosition?.[1].toFixed(3);
   useEffect(() => {
+    setFacilities([]);
+    setFacilitiesDegraded(false);
+    setFacilitiesLoading(false);
+    if (!isAuthenticated || !nearbyLat || !nearbyLng) return;
     let cancelled = false;
-    const [lat, lng] = userPosition;
-    if (typeof lat !== 'number' || typeof lng !== 'number') return;
-    (async () => {
-      const result = await api.getFacilities({ lat, lng });
+    setFacilitiesLoading(true);
+    const timer = setTimeout(async () => {
+      const result = await api.getFacilities({ lat: Number(nearbyLat), lng: Number(nearbyLng) });
       if (cancelled) return;
       setFacilities(result.facilities);
-      setFacilitiesDegraded(result.degraded);
-    })();
-    return () => { cancelled = true; };
-  }, [userPosition[0], userPosition[1]]);
+      setFacilitiesDegraded(!result.available || result.degraded);
+      setFacilitiesLoading(false);
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [isAuthenticated, nearbyLat, nearbyLng, facilitiesAttempt]);
 
   // Real-time Socket.IO Listeners
   useEffect(() => {
     // Real-time location stream from active traveler
     socket.on('location_update', (data: any) => {
-      if (data.current_lat && data.current_lng) {
-        setUserPosition([data.current_lat, data.current_lng]);
-      }
+      // A shared traveller's position is independent of this device's origin.
       if (data.battery_percent !== undefined) {
         setBatteryLevel(data.battery_percent);
       }
@@ -498,7 +337,7 @@ export const App: React.FC = () => {
     const interval = setInterval(() => {
       waypointIndexRef.current = (waypointIndexRef.current + 1) % coords.length;
       const nextPos = coords[waypointIndexRef.current];
-      setUserPosition(nextPos);
+      setSimulatedPosition(nextPos);
 
       // Decrement battery slightly during active GPS simulation
       setBatteryLevel((prev) => Math.max(15, prev - 1));
@@ -568,9 +407,9 @@ export const App: React.FC = () => {
           role={role}
           isSosActive={isSosDistressActive}
           onOpenSos={() => setIsSosModalOpen(true)}
-          userPosition={userPosition}
-          currentAddress={currentAddress}
-          onDetectGps={() => detectLiveGps(true)}
+          currentAddress={locating ? 'Locating…' : currentAddress}
+          deviceLocation={origin?.source === 'device' && !notice}
+          onDetectGps={locate}
           notifications={notifications}
           unreadCount={notifUnread}
           onMarkNotificationRead={handleMarkNotificationRead}
@@ -599,21 +438,16 @@ export const App: React.FC = () => {
               <HomeMap
                 displayName={profile?.full_name || sessionUser?.full_name || sessionUser?.name}
                 onNavigate={setCurrentScreen}
-                userPosition={userPosition}
-                currentAddress={currentAddress}
-                gpsAccuracy={gpsAccuracy}
-                onDetectGps={() => detectLiveGps(true)}
-                onUserPositionChange={handleUserPositionChange}
-                onUpdateOriginDestination={async (orig, dest, newOriginCoords) => {
-                  if (newOriginCoords) {
-                    handleUserPositionChange(newOriginCoords[0], newOriginCoords[1], orig);
-                  } else if (orig && !orig.startsWith('Current Location')) {
-                    await resolveAndSetOrigin(orig);
-                  }
-                  if (dest) {
-                    await handleDestinationUpdate(dest);
-                  }
-                }}
+                origin={origin}
+                locationNotice={notice}
+                locating={locating}
+                onDetectGps={locate}
+                onUserPositionChange={selectOrigin}
+                onUpdateOriginDestination={planFromHome}
+                facilities={facilities}
+                loadingFacilities={facilitiesLoading}
+                facilitiesDegraded={facilitiesDegraded}
+                retryFacilities={retryFacilities}
               />
             )}
 
@@ -622,7 +456,7 @@ export const App: React.FC = () => {
                 onNavigate={setCurrentScreen}
                 routes={routes}
                 routeStatus={routeStatus}
-                onRetry={() => handleDestinationUpdate(searchedDestination.name, searchedDestination.coords)}
+                onRetry={() => searchedDestination && handleDestinationUpdate(searchedDestination.name, searchedDestination.coords)}
                 destination={searchedDestination}
                 onSelectRouteForNavigation={(route) => {
                   setActiveRoute(route);
@@ -636,7 +470,7 @@ export const App: React.FC = () => {
               <LiveNavigation
                 onNavigate={setCurrentScreen}
                 activeRoute={activeRoute || routes[0]}
-                userPosition={userPosition}
+                userPosition={(isSimulatingGps && simulatedPosition) || userPosition || (activeRoute || routes[0]).coordinates[0]}
                 destination={searchedDestination}
                 isSimulating={isSimulatingGps}
                 onToggleSimulation={handleToggleGps}
@@ -656,7 +490,14 @@ export const App: React.FC = () => {
               </div>
             ) : null}
 
-            {currentScreen === 'share' && (
+            {currentScreen === 'share' && (origin?.source !== 'device' || notice || locating ? (
+              <div className="mx-auto max-w-sm space-y-4 p-6 text-center">
+                <p>{notice || 'Confirm your device location before sharing it.'}</p>
+                <button type="button" className="primary-action" disabled={locating} onClick={locate}>
+                  {locating ? 'Locating…' : 'Locate me'}
+                </button>
+              </div>
+            ) : (
               <ShareLiveLocation
                 onNavigate={setCurrentScreen}
                 session={liveSession}
@@ -668,20 +509,24 @@ export const App: React.FC = () => {
                   showToast('Live location sharing has stopped.');
                 }}
               />
-            )}
+            ))}
 
             {currentScreen === 'facilities' && (
               <NearbyFacilities
                 facilities={facilities}
+                loading={facilitiesLoading}
+                degraded={facilitiesDegraded}
+                onRetry={retryFacilities}
                 onNavigate={setCurrentScreen}
                 onSelectDestination={(dest, coords) => {
                   handleDestinationUpdate(dest, coords);
                   showToast(`🎯 Routing to ${dest} via real road corridors`);
                 }}
-                userPosition={userPosition}
-                currentAddress={currentAddress}
-                onDetectGps={() => detectLiveGps(true)}
-                onUserPositionChange={(lat, lng, addr) => handleUserPositionChange(lat, lng, addr)}
+                origin={origin}
+                locationNotice={notice}
+                locating={locating}
+                onDetectGps={locate}
+                onUserPositionChange={selectOrigin}
               />
             )}
 
@@ -692,7 +537,7 @@ export const App: React.FC = () => {
                 facilities={facilities}
                 userPosition={userPosition}
                 currentAddress={currentAddress}
-                destination={{
+                destination={searchedDestination && {
                   name: searchedDestination.name,
                   lat: searchedDestination.coords[0],
                   lng: searchedDestination.coords[1]

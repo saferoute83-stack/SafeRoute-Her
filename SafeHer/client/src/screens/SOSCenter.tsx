@@ -484,7 +484,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
             <PhoneCall size={20} aria-hidden="true" className="text-brand-700" />
             Emergency Support
           </h2>
-          <p className="flex items-center gap-1 text-xs text-slate-600 mb-4"><MapPin size={15} className="shrink-0 text-red-600" aria-hidden="true" /> Near {currentAddress || 'your map location'}.</p>
+          <p className="flex items-center gap-1 text-xs text-slate-600 mb-4"><MapPin size={15} className="shrink-0 text-red-600" aria-hidden="true" /> {currentAddress ? `Near ${currentAddress}.` : 'Location not set.'}</p>
 
           {/* National hotlines */}
           <div className="grid grid-cols-2 gap-2 mb-5">

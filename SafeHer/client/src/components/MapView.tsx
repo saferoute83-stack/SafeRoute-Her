@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { routeMotionEnabled } from '../routeMotion';
+
+// Leaflet popup strings are HTML. Facility names come from public map data.
+function escaped(value: string) {
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
 
 export interface MapMarkerItem {
   id: string;
@@ -22,6 +29,9 @@ export interface MapViewProps {
   navigationView?: boolean;
   showUserPulse?: boolean;
   userPosition?: [number, number];
+  userLabel?: string;
+  accuracy?: number;
+  onLocate?: () => void;
   className?: string;
   onMarkerClick?: (marker: MapMarkerItem) => void;
   interactive?: boolean;
@@ -39,7 +49,7 @@ export interface MapViewProps {
  * Google's terms). Attribution is always shown, as the tile licences require.
  */
 export const MapView: React.FC<MapViewProps> = ({
-  center = [13.0848, 80.2140],
+  center = [21, 79],
   zoom = 15,
   markers = [],
   routeCoordinates,
@@ -48,6 +58,9 @@ export const MapView: React.FC<MapViewProps> = ({
   navigationView = false,
   showUserPulse = true,
   userPosition,
+  userLabel = 'Starting point',
+  accuracy,
+  onLocate,
   className = 'w-full h-full min-h-[400px]',
   onMarkerClick,
   interactive = true,
@@ -60,6 +73,7 @@ export const MapView: React.FC<MapViewProps> = ({
   const routeLayerGroupRef = useRef<L.FeatureGroup | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const baseLayersRef = useRef<{ [key: string]: L.TileLayer }>({});
+  const [tileError, setTileError] = useState(false);
   const [mapType, setMapType] = useState<'standard' | 'satellite'>('standard');
 
   // Initialise the map with OpenStreetMap tiles.
@@ -79,14 +93,10 @@ export const MapView: React.FC<MapViewProps> = ({
         doubleClickZoom: interactive
       });
 
-      // Standard base map: CARTO "Voyager" raster tiles. These render
-      // OpenStreetMap data but are served on a CDN that permits application
-      // use — unlike openstreetmap.org's raw tiles, whose usage policy blocks
-      // apps (they return a "403 / Access blocked" tile). Free, no API key.
-      const standard = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', {
-        maxZoom: 20,
-        subdomains: ['a', 'b', 'c', 'd'],
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'
+      // Use the canonical OSM endpoint, normal browser caching and visible credit.
+      const standard = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
       });
 
       // Esri World Imagery for an optional satellite view (free, attribution required).
@@ -99,7 +109,7 @@ export const MapView: React.FC<MapViewProps> = ({
       );
 
       baseLayersRef.current = { standard, satellite };
-      standard.addTo(map);
+
 
       markersLayerRef.current = L.layerGroup().addTo(map);
       routeLayerGroupRef.current = L.featureGroup().addTo(map);
@@ -107,21 +117,34 @@ export const MapView: React.FC<MapViewProps> = ({
     }
 
     const map = mapInstanceRef.current;
-    const timer = setTimeout(() => {
-      try { map.invalidateSize(); } catch { /* ignore */ }
-    }, 200);
-    return () => clearTimeout(timer);
+    const resize = new ResizeObserver(() => map.invalidateSize({ animate: false }));
+    resize.observe(mapContainerRef.current);
+    return () => {
+      resize.disconnect();
+      map.remove();
+      mapInstanceRef.current = null;
+      markersLayerRef.current = null;
+      routeLayerGroupRef.current = null;
+      baseLayersRef.current = {};
+    };
   }, []);
 
   // Base-layer switching (Standard / Satellite).
   useEffect(() => {
     if (!mapInstanceRef.current || !baseLayersRef.current) return;
     const map = mapInstanceRef.current;
-    const layers = baseLayersRef.current;
-    Object.values(layers).forEach((layer) => {
+    const layer = baseLayersRef.current[mapType];
+    setTileError(false);
+    const checkTiles = () => {
+      const tiles = layer.getContainer()?.querySelectorAll('img');
+      if (tiles?.length) setTileError(!Array.from(tiles).some(tile => tile.naturalWidth > 0));
+    };
+    layer.on('load', checkTiles);
+    layer.addTo(map);
+    return () => {
+      layer.off('load', checkTiles);
       if (map.hasLayer(layer)) map.removeLayer(layer);
-    });
-    (layers[mapType] || layers.standard).addTo(map);
+    };
   }, [mapType]);
 
   // Map click → report position.
@@ -141,7 +164,8 @@ export const MapView: React.FC<MapViewProps> = ({
     if (!mapInstanceRef.current) return;
     const target = userPosition || center;
     mapInstanceRef.current.invalidateSize();
-    mapInstanceRef.current.flyTo(target, zoom, { animate: routeMotionEnabled(), duration: 0.35 });
+    // Jump directly from the overview to a fix to avoid loading tiles along the way.
+    mapInstanceRef.current.setView(target, zoom, { animate: false });
   }, [center[0], center[1], zoom, userPosition?.[0], userPosition?.[1]]);
 
   // Keep the full line visible underneath the animated route trace.
@@ -185,32 +209,34 @@ export const MapView: React.FC<MapViewProps> = ({
     const layer = markersLayerRef.current;
     layer.clearLayers();
 
-    const effectiveUserPos = userPosition || center;
+    const effectiveUserPos = userPosition;
 
     if (showUserPulse && effectiveUserPos) {
-      L.circle(effectiveUserPos, {
-        radius: 45, color: '#059669', weight: 1.5, fillColor: '#10b981', fillOpacity: 0.16
-      }).addTo(layer);
+      if (accuracy && accuracy > 0) {
+        L.circle(effectiveUserPos, {
+          radius: accuracy, color: '#059669', weight: 1.5, fillColor: '#10b981', fillOpacity: 0.16
+        }).addTo(layer);
+      }
 
       const userIcon = L.divIcon({
         className: 'custom-user-marker',
         html: `
-          <div class="relative flex items-center justify-center w-12 h-12 -translate-x-1/2 -translate-y-1/2 pointer-events-none select-none">
+          <div class="relative flex items-center justify-center w-12 h-12 pointer-events-none select-none">
             <div class="absolute w-12 h-12 rounded-full bg-emerald-500/30 user-pulse-ring"></div>
             <div class="w-6 h-6 rounded-full bg-emerald-600 border-2 border-white shadow-lg flex items-center justify-center">
               <div class="w-2.5 h-2.5 rounded-full bg-white"></div>
             </div>
           </div>
         `,
-        iconSize: [0, 0],
-        iconAnchor: [0, 0]
+        iconSize: [48, 48],
+        iconAnchor: [24, 24]
       });
 
       const userMarker = L.marker(effectiveUserPos, {
         icon: userIcon,
         zIndexOffset: 1000,
-        draggable: draggableUser,
-        title: 'Your Live GPS Location (Drag or tap map to adjust)'
+        draggable: draggableUser && !!onUserPositionChange,
+        title: userLabel
       }).addTo(layer);
 
       if (draggableUser && onUserPositionChange) {
@@ -223,10 +249,9 @@ export const MapView: React.FC<MapViewProps> = ({
       userMarker.bindPopup(`
         <div class="p-3 text-xs min-w-[190px]">
           <div class="font-bold text-slate-900 text-sm mb-1 flex items-center gap-1.5">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span> Live GPS
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span> ${escaped(userLabel)}
           </div>
-          <p class="text-slate-600 font-mono text-[11px] mb-1 font-semibold">${effectiveUserPos[0].toFixed(5)}° N, ${effectiveUserPos[1].toFixed(5)}° E</p>
-          <span class="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 uppercase tracking-wider">● Your location</span>
+          <p class="text-slate-600 font-mono text-[11px] mb-1 font-semibold">${effectiveUserPos[0].toFixed(5)}°, ${effectiveUserPos[1].toFixed(5)}°</p>
         </div>
       `);
     }
@@ -244,26 +269,26 @@ export const MapView: React.FC<MapViewProps> = ({
         `;
       } else if (m.type === 'police') {
         iconHtml = `
-          <div class="w-8 h-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-700 shadow-md flex items-center justify-center text-white ring-2 ring-white hover:scale-110 transition-transform cursor-pointer" title="${m.title}">
+          <div class="w-8 h-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-700 shadow-md flex items-center justify-center text-white ring-2 ring-white hover:scale-110 transition-transform cursor-pointer" title="${escaped(m.title)}">
             <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 15l-4-4 1.41-1.41L10 13.17l6.59-6.59L18 8l-8 8z"></path></svg>
           </div>
         `;
       } else if (m.type === 'hospital') {
         iconHtml = `
-          <div class="w-7 h-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 shadow-md flex items-center justify-center text-white ring-2 ring-white hover:scale-110 transition-transform cursor-pointer" title="${m.title}">
+          <div class="w-7 h-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500 shadow-md flex items-center justify-center text-white ring-2 ring-white hover:scale-110 transition-transform cursor-pointer" title="${escaped(m.title)}">
             <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M19 10.5h-5.5V5h-3v5.5H5v3h5.5V19h3v-5.5H19v-3z"></path></svg>
           </div>
         `;
       } else if (m.type === 'metro') {
         iconHtml = `
-          <div class="w-7 h-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-purple-600 shadow-md flex items-center justify-center text-white ring-2 ring-white hover:scale-110 transition-transform cursor-pointer" title="${m.title}">
+          <div class="w-7 h-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-purple-600 shadow-md flex items-center justify-center text-white ring-2 ring-white hover:scale-110 transition-transform cursor-pointer" title="${escaped(m.title)}">
             <svg class="w-4 h-4 fill-none stroke-current" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="13" rx="2"></rect><path d="M16 19l2 2m-12 0l2-2m-2-7h12"></path></svg>
           </div>
         `;
       } else {
         // pharmacy / other support facility
         iconHtml = `
-          <div class="w-7 h-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-teal-600 shadow-md flex items-center justify-center text-white ring-2 ring-white hover:scale-110 transition-transform cursor-pointer" title="${m.title}">
+          <div class="w-7 h-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-teal-600 shadow-md flex items-center justify-center text-white ring-2 ring-white hover:scale-110 transition-transform cursor-pointer" title="${escaped(m.title)}">
             <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"></path></svg>
           </div>
         `;
@@ -274,23 +299,24 @@ export const MapView: React.FC<MapViewProps> = ({
 
       leafletMarker.bindPopup(`
         <div class="p-3.5 max-w-xs font-sans">
-          <div class="font-bold text-slate-900 text-sm mb-1">${m.title}</div>
-          ${m.subtitle ? `<div class="text-xs text-slate-500 mb-2">${m.subtitle}</div>` : ''}
-          ${m.phone ? `<a href="tel:${m.phone}" class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">📞 Call ${m.phone}</a>` : ''}
+          <div class="font-bold text-slate-900 text-sm mb-1">${escaped(m.title)}</div>
+          ${m.subtitle ? `<div class="text-xs text-slate-500 mb-2">${escaped(m.subtitle)}</div>` : ''}
+          ${m.phone ? `<a href="tel:${m.phone.replace(/[^0-9+]/g, '')}" class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">📞 Call ${escaped(m.phone)}</a>` : ''}
         </div>
       `);
 
       leafletMarker.on('click', () => { onMarkerClick?.(m); });
     });
-  }, [markers, userPosition, showUserPulse, onMarkerClick]);
+  }, [markers, userPosition, userLabel, accuracy, showUserPulse, draggableUser, onMarkerClick, onUserPositionChange]);
 
   const handleZoomIn = () => mapInstanceRef.current?.zoomIn(1, { animate: routeMotionEnabled() });
   const handleZoomOut = () => mapInstanceRef.current?.zoomOut(1, { animate: routeMotionEnabled() });
   const handleRecenter = () => {
+    onLocate?.();
     const target = userPosition || center;
     if (mapInstanceRef.current) {
       mapInstanceRef.current.invalidateSize();
-      mapInstanceRef.current.flyTo(target, 16, { animate: routeMotionEnabled(), duration: 0.35 });
+      mapInstanceRef.current.flyTo(target, userPosition ? 16 : zoom, { animate: routeMotionEnabled(), duration: 0.35 });
     }
   };
 
@@ -313,6 +339,18 @@ export const MapView: React.FC<MapViewProps> = ({
           </select>
         </div>
       </div>
+
+      {tileError && (
+        <div role="status" className="absolute top-20 left-3 right-3 z-20 mx-auto max-w-xs rounded-xl bg-white p-3 text-center text-sm text-slate-800 shadow-md">
+          Map tiles unavailable.
+          <button type="button" className="ml-2 font-semibold text-brand-700"
+            onClick={() => { setTileError(false); baseLayersRef.current[mapType].redraw(); }}>Retry</button>
+          <button type="button" className="mt-1 block w-full font-semibold text-brand-700"
+            onClick={() => setMapType(mapType === 'standard' ? 'satellite' : 'standard')}>
+            Switch to {mapType === 'standard' ? 'satellite' : 'street map'}
+          </button>
+        </div>
+      )}
 
       {/* Zoom controls */}
       <div className="map-zoom absolute right-4 bottom-24 sm:bottom-28 z-20 flex flex-col space-y-2 pointer-events-auto">

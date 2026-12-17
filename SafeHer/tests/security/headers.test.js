@@ -59,6 +59,14 @@ describe('Security :: HTTP response headers', () => {
     expect(res.headers['cross-origin-opener-policy']).to.equal('same-origin');
   });
 
+  it('allows street tiles on both the main map and the standalone tracker', async () => {
+    for (const path of ['/', '/t/header-test']) {
+      const res = await http.get(path);
+      const images = res.headers['content-security-policy'].split(';').find(rule => rule.trim().startsWith('img-src '));
+      expect(images.split(/\s+/)).to.include('https://tile.openstreetmap.org');
+    }
+  });
+
   it('serves the API as JSON content type', async () => {
     const res = await api.get('/health');
     expect(res.headers['content-type']).to.match(/application\/json/);

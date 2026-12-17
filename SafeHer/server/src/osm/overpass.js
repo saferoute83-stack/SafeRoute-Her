@@ -3,15 +3,15 @@
 //
 // The public Overpass endpoints are frequently overloaded, so we try a list of
 // mirrors in order (OVERPASS_URLS, comma-separated) and cache results for a day.
-// If every mirror fails we throw — callers degrade honestly and NEVER fabricate
-// facilities.
+// A point lookup can fall back to Photon. Route scoring always requires
+// a successful corridor query and never infers counts from nearby places.
 
 import { TtlCache } from './cache.js';
-import { USER_AGENT } from './http.js';
-import { downsamplePolyline } from './geo.js';
+import { USER_AGENT, fetchJson } from './http.js';
+import { downsamplePolyline, haversineMeters } from './geo.js';
 
 const OVERPASS_URLS = (process.env.OVERPASS_URLS ||
-  'https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter,https://overpass.kumi.systems/api/interpreter')
+  'https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter')
   .split(',').map((s) => s.trim()).filter(Boolean);
 
 const TIMEOUT_MS = Number(process.env.OVERPASS_TIMEOUT_MS || 25000);
@@ -59,15 +59,15 @@ const MAX_RESULTS = Number(process.env.OVERPASS_MAX_RESULTS || 200);
 
 function buildQuery(aroundBody) {
   const body = SELECTORS.map((s) => '  ' + s.replace('{AROUND}', aroundBody) + ';').join('\n');
-  return `[out:json][timeout:${QUERY_TIMEOUT_S}];\n(\n${body}\n);\nout tags center ${MAX_RESULTS};`;
+  return `[out:json][timeout:${QUERY_TIMEOUT_S}];\n(\n${body}\n);\nout center ${MAX_RESULTS};`;
 }
 
 const MAX_ROUNDS = Number(process.env.OVERPASS_ROUNDS || 2);
 
-async function tryMirror(url, query) {
+async function tryMirror(url, query, signal) {
   const res = await fetch(url, {
     method: 'POST',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
     headers: { 'User-Agent': USER_AGENT, 'Content-Type': 'application/x-www-form-urlencoded' },
     body: 'data=' + encodeURIComponent(query)
   });
@@ -76,19 +76,24 @@ async function tryMirror(url, query) {
   // Overpass returns an HTML page on runtime/backend errors.
   if (!text.trim().startsWith('{')) throw new Error('Overpass non-JSON response');
   const data = JSON.parse(text);
-  if (!Array.isArray(data.elements)) throw new Error('Overpass malformed response');
+  if (data.remark || !Array.isArray(data.elements)) throw new Error('Overpass malformed response');
   return data.elements;
 }
 
 // Run a query against the mirrors (in order), retrying the whole list up to
 // MAX_ROUNDS times — the public endpoints are individually flaky.
-async function runOverpass(query) {
+async function runOverpass(query, budgetMs = 12000) {
+  // Bound the whole lookup, including retries, so a stalled mirror cannot
+  // prevent displaying a route or trying another source of nearby places.
+  const signal = AbortSignal.timeout(budgetMs);
   let lastErr;
   for (let round = 0; round < MAX_ROUNDS; round++) {
     for (const url of OVERPASS_URLS) {
       try {
-        return await tryMirror(url, query);
+        signal.throwIfAborted();
+        return await tryMirror(url, query, signal);
       } catch (err) {
+        if (signal.aborted) throw err;
         lastErr = err;
       }
     }
@@ -136,14 +141,66 @@ export function parseElements(elements) {
   return out;
 }
 
-// All facilities within `radiusM` of a point.
+// Photon also indexes OpenStreetMap. Keep a configured private Overpass
+// deployment private unless the operator explicitly enables a fallback.
+const PHOTON_URL = process.env.PHOTON_URL ?? (process.env.OVERPASS_URLS ? '' : 'https://photon.komoot.io');
+const POI_TAGS = [
+  'amenity:police', 'amenity:hospital', 'amenity:clinic', 'healthcare:clinic',
+  'amenity:pharmacy', 'railway:station', 'railway:subway_entrance',
+  'station:subway', 'amenity:bus_station', 'amenity:fuel'
+];
+
+async function photonFacilities(lat, lng, radiusM) {
+  const url = new URL('reverse', PHOTON_URL.replace(/\/+$/, '') + '/');
+  url.searchParams.set('lat', lat);
+  url.searchParams.set('lon', lng);
+  url.searchParams.set('radius', String(radiusM / 1000));
+  url.searchParams.set('limit', '50');
+  for (const tag of POI_TAGS) url.searchParams.append('osm_tag', tag);
+  const data = await fetchJson(url.href, { timeoutMs: 6000 });
+  if (!Array.isArray(data?.features)) throw new Error('Invalid nearby response');
+  const elements = [];
+  for (const feature of data.features) {
+    const props = feature?.properties;
+    const type = { N: 'node', W: 'way', R: 'relation' }[props?.osm_type];
+    if (!type || !props.osm_id || feature.geometry?.type !== 'Point') continue;
+    const [lon, lat] = feature.geometry.coordinates || [];
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    if (!POI_TAGS.includes(`${props.osm_key}:${props.osm_value}`)) continue;
+    elements.push({
+      type, id: props.osm_id, lat, lon,
+      tags: {
+        [props.osm_key]: props.osm_value,
+        name: props.name, 'addr:street': props.street,
+        'addr:suburb': props.locality, 'addr:city': props.city
+      }
+    });
+  }
+  return parseElements(elements);
+}
+
+const pendingAreas = new Map();
+
 export async function facilitiesNearPoint(lat, lng, radiusM = 2500) {
-  const key = `pt:${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}:${radiusM}`;
-  return cache.wrap(key, async () => {
-    const around = `around:${radiusM},${lat},${lng}`;
-    const elements = await runOverpass(buildQuery(around));
-    return parseElements(elements);
-  });
+  // Nearby queries need only an approximate centre. Expand by the maximum
+  // rounding offset, then filter locally against the requested circle.
+  const y = Number(lat).toFixed(3), x = Number(lng).toFixed(3);
+  const key = `pt:${y},${x}:${radiusM}`;
+  if (!pendingAreas.has(key)) {
+    const pending = cache.wrap(key, async () => {
+      const padded = radiusM + 80;
+      try {
+        const elements = await runOverpass(buildQuery(`around:${padded},${y},${x}`), 4500);
+        return parseElements(elements);
+      } catch (error) {
+        if (!PHOTON_URL) throw error;
+        return photonFacilities(y, x, padded);
+      }
+    }).finally(() => pendingAreas.delete(key));
+    pendingAreas.set(key, pending);
+  }
+  const facilities = await pendingAreas.get(key);
+  return facilities.filter(f => haversineMeters(lat, lng, f.lat, f.lng) <= radiusM);
 }
 
 // All facilities within `radiusM` of a route polyline (array of [lat,lng]).

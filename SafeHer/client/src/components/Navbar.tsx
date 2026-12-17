@@ -10,7 +10,7 @@ interface NavbarProps {
   role?: UserRole;
   isSosActive?: boolean;
   onOpenSos: () => void;
-  userPosition?: [number, number];
+  deviceLocation: boolean;
   currentAddress?: string;
   onDetectGps?: () => void;
   notifications?: AppNotification[];
@@ -31,7 +31,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   role = 'user',
   isSosActive = false,
   onOpenSos,
-  userPosition,
+  deviceLocation,
   currentAddress,
   onDetectGps,
   notifications = [],
@@ -73,15 +73,15 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Right Section: User Profile & Emergency Shortcut */}
         <div className="flex items-center gap-2 sm:gap-3">
           {/* Live GPS Status & Locate Button */}
-          {userPosition && (
+          {onDetectGps && (
             <button
               type="button"
               onClick={onDetectGps}
               className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100 transition cursor-pointer shadow-2xs"
-              title="Click to refresh live GPS fix"
+              title="Use device location"
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-600 animate-ping"></span>
-              <span className="truncate max-w-[140px] font-bold">{currentAddress || `${userPosition[0].toFixed(3)}°, ${userPosition[1].toFixed(3)}°`}</span>
+              <span className={`w-2 h-2 rounded-full ${deviceLocation ? 'bg-emerald-600 animate-ping' : 'bg-slate-400'}`}></span>
+              <span className="truncate max-w-[140px] font-bold">{currentAddress || 'Locate me'}</span>
             </button>
           )}
 

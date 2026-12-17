@@ -1,14 +1,19 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Facility, ScreenType } from '../types';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
+import { coordinates, OVERVIEW_CENTER, type Origin } from '../useDeviceLocation';
 import { api } from '../services/api';
 
 interface NearbyFacilitiesProps {
   facilities: Facility[];
   onNavigate: (screen: ScreenType) => void;
   onSelectDestination: (destName: string, destCoords?: [number, number]) => void;
-  userPosition: [number, number];
-  currentAddress?: string;
+  origin: Origin | null;
+  locating: boolean;
+  locationNotice: string;
+  loading: boolean;
+  degraded: boolean;
+  onRetry: () => void;
   onDetectGps?: () => void;
   onUserPositionChange?: (lat: number, lng: number, address?: string) => void;
 }
@@ -21,59 +26,34 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
   facilities: initialFacilities,
   onNavigate,
   onSelectDestination,
-  userPosition,
-  currentAddress,
+  origin,
+  locating,
+  locationNotice,
+  loading,
+  degraded,
+  onRetry,
   onDetectGps,
   onUserPositionChange
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [facilities, setFacilities] = useState<Facility[]>(initialFacilities || []);
-  const [loading, setLoading] = useState(false);
-  const [degraded, setDegraded] = useState(false);
-  const [activeFacilityId, setActiveFacilityId] = useState<string | null>(initialFacilities?.[0]?.id || null);
+  const userPosition = origin?.coords;
+  const facilities = useMemo(() => {
+    const query = searchQuery.toLowerCase().trim();
+    return initialFacilities.filter(f => (selectedCategory === 'All' || f.category === selectedCategory)
+      && (!query || [f.name, f.address, f.category].some(value => value?.toLowerCase().includes(query))));
+  }, [initialFacilities, selectedCategory, searchQuery]);
+  const [activeFacilityId, setActiveFacilityId] = useState<string | null>(null);
   const [routeWaypoints, setRouteWaypoints] = useState<[number, number][] | undefined>(undefined);
   const [isRouteActive, setIsRouteActive] = useState<boolean>(true);
   const [routeUnavailable, setRouteUnavailable] = useState(false);
 
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Fetch REAL facilities from OpenStreetMap whenever the location, category or
-  // search changes (search is debounced). No fabricated data: on failure we
-  // show an honest "unavailable" notice and keep the list empty.
-  useEffect(() => {
-    const [lat, lng] = userPosition;
-    if (typeof lat !== 'number' || typeof lng !== 'number') return;
-
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(async () => {
-      setLoading(true);
-      const cleanCategory = selectedCategory.replace(/[^\w\s]/g, '').trim();
-      const result = await api.getFacilities({
-        lat,
-        lng,
-        category: cleanCategory === 'All' ? undefined : cleanCategory,
-        search: searchQuery.trim() || undefined
-      });
-      setFacilities(result.facilities);
-      setDegraded(result.degraded);
-      setLoading(false);
-      setActiveFacilityId((prev) =>
-        prev && result.facilities.some((f) => f.id === prev) ? prev : result.facilities[0]?.id || null
-      );
-    }, 400);
-
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [userPosition[0], userPosition[1], selectedCategory, searchQuery]);
-
-  const activeFacility = facilities.find((f) => f.id === activeFacilityId) || facilities[0] || null;
+  const activeFacility = facilities.find((f) => f.id === activeFacilityId) || null;
 
   // Draw the REAL road route from the user to the active facility (OSRM). If
   // routing is unavailable we draw no line rather than a fake one.
   useEffect(() => {
-    if (!activeFacility || !isRouteActive) {
+    if (!userPosition || !activeFacility || !isRouteActive) {
       setRouteWaypoints(undefined);
       setRouteUnavailable(false);
       return;
@@ -95,7 +75,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
       }
     })();
     return () => { cancelled = true; };
-  }, [activeFacility?.id, userPosition[0], userPosition[1], isRouteActive]);
+  }, [activeFacility?.id, userPosition?.[0], userPosition?.[1], isRouteActive]);
 
   const facilityMarkers: MapMarkerItem[] = facilities.map((f) => {
     let type: MapMarkerItem['type'] = 'pharmacy';
@@ -125,10 +105,10 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
   };
 
   return (
-    <div className="flex-1 flex overflow-hidden max-w-7xl w-full mx-auto p-3 sm:p-4 md:p-6 pb-20">
-      <div className="bg-white w-full rounded-2xl shadow-xs border border-gray-200 overflow-hidden flex flex-col md:flex-row min-h-[640px] h-[calc(100vh-6.5rem)]">
+    <div className="flex-1 flex overflow-hidden max-w-7xl w-full mx-auto p-3 sm:p-4 md:p-6">
+      <div className="bg-white w-full rounded-2xl shadow-xs border border-gray-200 overflow-hidden flex flex-col md:flex-row min-h-[740px] h-[calc(100dvh-9rem)] md:min-h-[640px] lg:h-[calc(100dvh-6.5rem)]">
         {/* Left directory panel */}
-        <section className="w-full md:w-[48%] lg:w-[46%] flex flex-col border-b md:border-b-0 md:border-r border-gray-200 bg-white z-10">
+        <section className="min-h-0 flex-1 md:flex-none w-full md:w-[48%] lg:w-[46%] flex flex-col border-b md:border-b-0 md:border-r border-gray-200 bg-white z-10">
           <div className="p-4 sm:p-5 pb-3">
             <h1 className="text-xl font-bold text-gray-900 tracking-tight mb-3">Nearby Facilities</h1>
 
@@ -167,21 +147,13 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
             </div>
           </div>
 
-          {/* Live GPS strip */}
-          <div className="px-4 sm:px-5 py-2.5 bg-emerald-50/80 border-y border-emerald-100 flex items-center justify-between text-xs gap-2">
-            <div className="flex items-center gap-2 truncate text-emerald-950 font-medium">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-ping shrink-0"></span>
-              <span className="truncate font-semibold">
-                Live GPS: <strong className="text-emerald-950 font-bold">{currentAddress || 'Acquiring GPS...'}</strong> ({userPosition[0].toFixed(4)}°, {userPosition[1].toFixed(4)}°)
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={onDetectGps}
-              className="text-[10px] text-emerald-800 bg-emerald-100/90 hover:bg-emerald-200 px-2.5 py-1 rounded-full font-bold uppercase shrink-0 transition flex items-center gap-1 cursor-pointer shadow-2xs"
-              title="Refresh live GPS fix"
-            >
-              🎯 Live GPS
+          <div className="flex items-center justify-between gap-2 border-y border-emerald-100 bg-emerald-50/80 px-4 py-3 text-xs text-emerald-950">
+            <span role="status">{locationNotice || (origin
+              ? `${origin.source === 'device' ? 'Device location' : 'Starting point'} · ${origin.address || coordinates(origin.coords)}`
+              : 'Choose a starting point on the map.')}</span>
+            <button type="button" onClick={onDetectGps} disabled={locating}
+              className="shrink-0 rounded-lg bg-emerald-100 px-3 py-2 font-semibold text-emerald-800">
+              {locating ? 'Locating…' : 'Locate me'}
             </button>
           </div>
 
@@ -196,7 +168,8 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
 
             {degraded && !loading && (
               <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-4">
-                ⚠️ Live facility data is temporarily unavailable. The emergency hotlines in SOS &amp; Safety still work.
+                Nearby places are temporarily unavailable. The emergency hotlines still work.
+                <button type="button" className="ml-2 font-semibold underline" onClick={onRetry}>Retry</button>
               </div>
             )}
 
@@ -207,7 +180,8 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
               </div>
             ) : facilities.length === 0 ? (
               <div className="text-center py-10 text-slate-400 text-sm">
-                {degraded ? 'No facility data available right now.' : 'No facilities of this type were found nearby. Try another category or move the map pin.'}
+                {!origin ? <button type="button" className="font-semibold text-brand-800" onClick={() => onNavigate('home')}>Enter a starting address</button>
+                  : !degraded && 'No matching places found nearby. Try another category or move the pin.'}
               </div>
             ) : (
               facilities.map((facility) => {
@@ -242,7 +216,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between mt-3 pt-3 border-t border-slate-100 text-xs">
+                    <div className="flex flex-wrap gap-2 items-center justify-between mt-3 pt-3 border-t border-slate-100 text-xs">
                       <div className="flex items-center gap-1.5 text-slate-500">
                         {facility.is_open_24_7 === true ? (
                           <><span className="w-2 h-2 rounded-full bg-emerald-500"></span><span>Open 24/7</span></>
@@ -251,7 +225,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {facility.phone && (
                           <a
                             href={`tel:${facility.phone}`}
@@ -285,40 +259,31 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
         </section>
 
         {/* Right map panel */}
-        <section className="flex-1 relative h-64 md:h-auto overflow-hidden bg-slate-100">
-          <div className="absolute top-4 right-4 z-20">
-            <button
-              type="button"
-              onClick={onDetectGps}
-              className="px-3 py-2 bg-white/95 hover:bg-white text-emerald-950 font-bold rounded-xl shadow-lg border border-slate-200 text-xs flex items-center gap-1.5 backdrop-blur-md transition hover:scale-105 cursor-pointer"
-              title="Center Map to Live GPS"
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-600 animate-ping"></span>
-              🎯 Center Live GPS
-            </button>
-          </div>
-
+        <section className="h-72 shrink-0 md:h-auto md:flex-1 relative overflow-hidden bg-slate-100">
           <LeafletMap
-            center={activeFacility ? [activeFacility.lat, activeFacility.lng] : userPosition}
-            zoom={15}
+            center={userPosition || OVERVIEW_CENTER}
+            zoom={origin ? 15 : 4}
+            accuracy={origin?.accuracy}
             userPosition={userPosition}
+            showUserPulse={!!origin}
+            userLabel={origin?.source === 'device' ? 'Device location' : 'Selected starting point'}
+            onLocate={onDetectGps}
             routeCoordinates={isRouteActive ? routeWaypoints : undefined}
             markers={facilityMarkers}
             onMarkerClick={(m) => selectFacility(m.id)}
             draggableUser={true}
-            onUserPositionChange={(lat, lng) => onUserPositionChange?.(lat, lng)}
-            onMapClick={(lat, lng) => onUserPositionChange?.(lat, lng)}
+            onUserPositionChange={onUserPositionChange}
             className="w-full h-full"
           />
 
           {/* Active facility HUD */}
           {activeFacility && isRouteActive && (
-            <div className="absolute top-4 left-4 z-20 bg-white/95 backdrop-blur-md p-3.5 rounded-2xl shadow-xl border border-emerald-200 max-w-sm animate-in fade-in slide-in-from-top-2 duration-150">
+            <div className="absolute top-16 left-4 right-16 md:right-4 z-20 bg-white/95 backdrop-blur-md p-2 md:p-3.5 rounded-2xl shadow-xl border border-emerald-200 max-w-sm animate-in fade-in slide-in-from-top-2 duration-150">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-800 uppercase tracking-wider mb-0.5">
+                  <div className="hidden md:flex items-center gap-1.5 text-[10px] font-bold text-emerald-800 uppercase tracking-wider mb-0.5">
                     <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
-                    <span>Route from your location</span>
+                    <span>Route from {origin?.source === 'device' ? 'your location' : 'selected starting point'}</span>
                   </div>
                   <h3 className="text-sm font-bold text-slate-900 leading-snug truncate">{activeFacility.name}</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
@@ -335,7 +300,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                   &times;
                 </button>
               </div>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-2">
+              <div className="mt-3 pt-2.5 border-t border-slate-100 hidden md:flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleDirections(activeFacility)}

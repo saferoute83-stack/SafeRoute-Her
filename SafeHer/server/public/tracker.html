@@ -125,8 +125,8 @@
     // ---- map rendering (Leaflet by default, Google Maps when key present) ----
     function initLeaflet() {
       map = L.map('map', { zoomControl: true, attributionControl: true }).setView([13.0827, 80.2707], 13);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19, attribution: '© OpenStreetMap'
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
       }).addTo(map);
     }
     function renderLeaflet(lat, lng, acc) {
