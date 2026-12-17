@@ -5,13 +5,15 @@
   "description": "Capacitor Android wrapper for the SafeHer Route web UI (for Appium testing).",
   "scripts": {
     "prepare:www": "node scripts/prepare-www.mjs",
-    "add:android": "npm run prepare:www && npx cap add android",
-    "sync": "npm run prepare:www && npx cap sync android",
+    "patch:android": "node scripts/patch-android.mjs",
+    "add:android": "npm run prepare:www && npx cap add android && npm run patch:android",
+    "sync": "npm run prepare:www && npx cap sync android && npm run patch:android",
     "build:apk": "cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
-    "@capacitor/core": "^6.2.0"
+    "@capacitor/core": "^6.2.0",
+    "cordova-sms-plugin": "^1.0.5"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.2.0"

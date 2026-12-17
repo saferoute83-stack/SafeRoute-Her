@@ -4,6 +4,7 @@ import { TrustedContact, Facility } from '../types';
 import { api } from '../services/api';
 import { DeliveryStatus, type DeliveryState } from '../components/DeliveryStatus';
 import { EditContactModal } from '../components/EditContactModal';
+import { isSmsAvailable, sendSmsDirect } from '../services/nativeSms';
 
 interface SOSCenterProps {
   contacts: TrustedContact[];
@@ -58,6 +59,21 @@ function buildWhatsAppUrl(phone: string, trackingUrl: string, emergency = false)
       `Track me live here:\n${trackingUrl}\n\n` +
       `The map updates automatically while I'm travelling. Please keep an eye on me until I reach safely. 💚`;
   return `https://wa.me/${waPhone(phone)}?text=${encodeURIComponent(msg)}`;
+}
+
+// E.164 number for a direct SMS (keeps GSM-friendly '+<country><number>').
+function smsNumber(raw: string): string {
+  return '+' + waPhone(raw);
+}
+
+// Plain-text SMS body for the auto-send SOS alert. Kept ASCII (no emoji) so it
+// stays GSM-7 encoded — shorter, cheaper and readable on any phone.
+function buildSmsBody(trackingUrl: string): string {
+  return (
+    `SOS - I need help. This is an emergency alert sent via SafeHer Route. ` +
+    `My live location (updates as I move): ${trackingUrl} ` +
+    `Please call me now. If you can't reach me, contact local emergency services - in India, dial 112.`
+  );
 }
 
 // Get a single GPS fix, with friendly errors for the two common failures
@@ -138,7 +154,11 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     autoShareFiredRef.current = true;
     if (contacts.length === 0) {
       showToast('Add a trusted contact to send an SOS alert with your live location.');
+    } else if (isSmsAvailable()) {
+      // Packaged Android app: text every contact automatically, no tap.
+      alertAllBySms();
     } else {
+      // Website: open WhatsApp for each contact; the user presses Send.
       shareWithAll(true);
     }
     onAutoShareHandled?.();
@@ -286,6 +306,55 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       if (win) win.close();
       mark(reachable[0], 'failed');
       showToast(e.message || 'Could not start sharing.');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  // Packaged Android app only: send the SOS text to every reachable contact
+  // directly from the SIM, no tap. A successful plugin callback means the
+  // message was actually handed to the carrier, so we mark it 'sent' honestly.
+  // If SMS is blocked or fails for everyone, fall back to the WhatsApp flow so
+  // the alert can still go out.
+  async function alertAllBySms() {
+    const reachable = contacts.filter((c) => hasValidWaPhone(c.phone));
+    if (reachable.length === 0) {
+      showToast('None of your contacts have a valid mobile number yet. Edit a contact to add one.');
+      return;
+    }
+    setQueue(null);
+    setStarting(true);
+    try {
+      const s = await ensureSession();
+      const body = buildSmsBody(s.trackingUrl);
+      let sent = 0;
+      let permissionDenied = false;
+      for (const c of reachable) {
+        mark(c, 'preparing');
+        try {
+          await sendSmsDirect(smsNumber(c.phone), body);
+          mark(c, 'sent');
+          sent += 1;
+        } catch (e: any) {
+          mark(c, 'failed');
+          if (/permission|denied/i.test(e?.message || '')) permissionDenied = true;
+        }
+      }
+      if (sent > 0) {
+        const skipped = contacts.length - reachable.length;
+        showToast(
+          `🚨 SOS text sent automatically to ${sent} contact${sent > 1 ? 's' : ''}. Your live location is now sharing.` +
+          (skipped > 0 ? ` (${skipped} skipped — no mobile number.)` : '')
+        );
+      } else if (permissionDenied) {
+        showToast('SMS permission is off — opening WhatsApp instead. Press Send.');
+        await shareWithAll(true);
+      } else {
+        showToast('Could not send the SOS texts — opening WhatsApp instead. Press Send.');
+        await shareWithAll(true);
+      }
+    } catch (e: any) {
+      showToast(e.message || 'Could not start the SOS alert.');
     } finally {
       setStarting(false);
     }

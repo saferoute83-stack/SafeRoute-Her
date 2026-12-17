@@ -88,3 +88,33 @@ never in client code, `VITE_*` vars, or git.
   `mobile/www/` (verified `index.html` + hashed assets present).
 - Supabase path exercised with no credentials (mirror calls are inert) — in-
   memory behaviour and all tests unaffected.
+
+## One-tap SOS: automatic SMS on Android (WhatsApp on web)
+
+The SOS emergency panel's "share live location" action alerts every trusted
+contact in one tap. The channel depends on where the app runs:
+
+- **Website / PWA:** opens WhatsApp for each contact with an SOS message and the
+  live tracking link. The user presses **Send** (WhatsApp links can never
+  auto-send). Each contact is only marked "sent" after the user confirms.
+- **Packaged Android app:** sends the SOS text **directly from the user's SIM**
+  with no compose screen and no tap, via `cordova-sms-plugin`
+  (`client/src/services/nativeSms.ts` probes the runtime globals `window.Capacitor`
+  and `window.sms`; the web bundle never imports it, so the website is
+  unchanged). If SMS is blocked or fails, it falls back to the WhatsApp flow.
+
+The app still contacts **no one on its own** and is **not** a replacement for
+official emergency services — on Android the user triggers SOS, the text then
+goes to the contacts they chose.
+
+### Build notes / caveats
+- `mobile/package.json` adds `cordova-sms-plugin`; `npm run sync` (and
+  `add:android`) run `scripts/patch-android.mjs`, which injects
+  `android.permission.SEND_SMS` into the generated `AndroidManifest.xml` (the
+  plugin itself only declares the telephony *feature*, not the permission).
+- Standard carrier SMS rates apply to the user's own number.
+- **Google Play restricts SMS-sending apps** (`SEND_SMS`). This is fine for a
+  sideloaded / internally-distributed APK; a Play Store listing would need
+  Google's SMS-permission declaration/approval. The web build carries no SMS
+  permission and is unaffected.
+- Not verifiable in CI/headless: sending a real SMS needs a device with a SIM.
