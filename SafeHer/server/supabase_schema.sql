@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "profiles_open_policy" ON public.profiles;
-CREATE POLICY "profiles_open_policy" ON public.profiles FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "profiles_service_only" ON public.profiles;
+CREATE POLICY "profiles_service_only" ON public.profiles FOR ALL USING (false) WITH CHECK (false);
 
 INSERT INTO public.profiles (id, full_name, email, phone, avatar_url, emergency_notes, home_address, work_address, battery_level, status)
 VALUES (
@@ -74,7 +75,8 @@ CREATE TABLE IF NOT EXISTS public.nearby_facilities (
 
 ALTER TABLE public.nearby_facilities ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "facilities_open_policy" ON public.nearby_facilities;
-CREATE POLICY "facilities_open_policy" ON public.nearby_facilities FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "facilities_service_only" ON public.nearby_facilities;
+CREATE POLICY "facilities_service_only" ON public.nearby_facilities FOR ALL USING (false) WITH CHECK (false);
 
 INSERT INTO public.nearby_facilities (id, name, category, address, phone, lat, lng, distance_km, is_open_24_7, rating)
 VALUES
@@ -111,7 +113,8 @@ CREATE TABLE IF NOT EXISTS public.trusted_contacts (
 
 ALTER TABLE public.trusted_contacts ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "contacts_open_policy" ON public.trusted_contacts;
-CREATE POLICY "contacts_open_policy" ON public.trusted_contacts FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "contacts_service_only" ON public.trusted_contacts;
+CREATE POLICY "contacts_service_only" ON public.trusted_contacts FOR ALL USING (false) WITH CHECK (false);
 
 INSERT INTO public.trusted_contacts (id, user_id, name, phone, relationship, is_active, avatar)
 VALUES
@@ -146,7 +149,8 @@ CREATE TABLE IF NOT EXISTS public.live_sessions (
 
 ALTER TABLE public.live_sessions ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "sessions_open_policy" ON public.live_sessions;
-CREATE POLICY "sessions_open_policy" ON public.live_sessions FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "sessions_service_only" ON public.live_sessions;
+CREATE POLICY "sessions_service_only" ON public.live_sessions FOR ALL USING (false) WITH CHECK (false);
 
 INSERT INTO public.live_sessions (id, user_name, current_lat, current_lng, destination_name, destination_lat, destination_lng, current_address, battery_percent, is_active, expires_in_hours, sharing_duration)
 VALUES (
@@ -183,7 +187,8 @@ CREATE TABLE IF NOT EXISTS public.sos_events (
 
 ALTER TABLE public.sos_events ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "sos_open_policy" ON public.sos_events;
-CREATE POLICY "sos_open_policy" ON public.sos_events FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "sos_service_only" ON public.sos_events;
+CREATE POLICY "sos_service_only" ON public.sos_events FOR ALL USING (false) WITH CHECK (false);
 
 
 -- ------------------------------------------------------------------------------
@@ -203,7 +208,8 @@ CREATE TABLE IF NOT EXISTS public.support_zones (
 
 ALTER TABLE public.support_zones ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "zones_open_policy" ON public.support_zones;
-CREATE POLICY "zones_open_policy" ON public.support_zones FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "zones_service_only" ON public.support_zones;
+CREATE POLICY "zones_service_only" ON public.support_zones FOR ALL USING (false) WITH CHECK (false);
 
 INSERT INTO public.support_zones (id, name, description, safety_score, cctv_coverage, lighting_rating, police_patrol_freq, polygon)
 VALUES
@@ -280,7 +286,8 @@ CREATE TABLE IF NOT EXISTS public.activity_logs (
 
 ALTER TABLE public.activity_logs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "logs_open_policy" ON public.activity_logs;
-CREATE POLICY "logs_open_policy" ON public.activity_logs FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "logs_service_only" ON public.activity_logs;
+CREATE POLICY "logs_service_only" ON public.activity_logs FOR ALL USING (false) WITH CHECK (false);
 
 
 -- ------------------------------------------------------------------------------
@@ -301,7 +308,8 @@ ALTER TABLE public.audit_logs ALTER COLUMN target DROP NOT NULL;
 
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "audit_open_policy" ON public.audit_logs;
-CREATE POLICY "audit_open_policy" ON public.audit_logs FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "audit_service_only" ON public.audit_logs;
+CREATE POLICY "audit_service_only" ON public.audit_logs FOR ALL USING (false) WITH CHECK (false);
 
 
 -- ------------------------------------------------------------------------------
@@ -325,7 +333,8 @@ CREATE TABLE IF NOT EXISTS public.announcements (
 
 ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "announcements_open_policy" ON public.announcements;
-CREATE POLICY "announcements_open_policy" ON public.announcements FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "announcements_service_only" ON public.announcements;
+CREATE POLICY "announcements_service_only" ON public.announcements FOR ALL USING (false) WITH CHECK (false);
 
 
 -- ------------------------------------------------------------------------------
@@ -347,5 +356,6 @@ CREATE INDEX IF NOT EXISTS notifications_user_id_idx ON public.notifications (us
 
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "notifications_open_policy" ON public.notifications;
-CREATE POLICY "notifications_open_policy" ON public.notifications FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "notifications_service_only" ON public.notifications;
+CREATE POLICY "notifications_service_only" ON public.notifications FOR ALL USING (false) WITH CHECK (false);
 
