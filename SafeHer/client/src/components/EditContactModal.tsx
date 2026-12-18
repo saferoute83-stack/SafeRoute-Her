@@ -1,3 +1,4 @@
+import { FormDialog } from './FormDialog';
 import React, { useState } from 'react';
 import { api } from '../services/api';
 import { TrustedContact } from '../types';
@@ -41,17 +42,17 @@ export const EditContactModal: React.FC<EditContactModalProps> = ({ contact, onC
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-      <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
+    <FormDialog titleId="EditContactModal-title" onClose={onClose}>
+      <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
-          <h2 className="text-xl font-bold text-slate-900">Edit Trusted Contact</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-2xl leading-none p-1">&times;</button>
+          <h2 id="EditContactModal-title" className="text-xl font-bold text-slate-900">Edit Trusted Contact</h2>
+          <button aria-label="Close dialog" onClick={onClose} className="text-slate-600 hover:text-slate-600 text-2xl leading-none p-1">&times;</button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Full Name</label>
-            <input
+            <label htmlFor="EditContactModal-name" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Full Name</label>
+            <input id="EditContactModal-name"
               type="text"
               required
               value={name}
@@ -60,8 +61,8 @@ export const EditContactModal: React.FC<EditContactModalProps> = ({ contact, onC
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Phone Number</label>
-            <input
+            <label htmlFor="EditContactModal-phone" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Phone Number</label>
+            <input id="EditContactModal-phone"
               type="tel"
               required
               value={phone}
@@ -71,8 +72,8 @@ export const EditContactModal: React.FC<EditContactModalProps> = ({ contact, onC
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Relationship</label>
-            <select
+            <label htmlFor="EditContactModal-relationship" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Relationship</label>
+            <select id="EditContactModal-relationship"
               value={relationship}
               onChange={(e) => setRelationship(e.target.value)}
               className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 bg-white"
@@ -102,6 +103,6 @@ export const EditContactModal: React.FC<EditContactModalProps> = ({ contact, onC
           </div>
         </form>
       </div>
-    </div>
+    </FormDialog>
   );
 };

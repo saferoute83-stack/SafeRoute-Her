@@ -1,3 +1,4 @@
+import { FormDialog } from './FormDialog';
 import React, { useState } from 'react';
 import { api } from '../services/api';
 import { TrustedContact } from '../types';
@@ -36,8 +37,8 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-      <div className="max-h-[92svh] overflow-y-auto bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
+    <FormDialog titleId="AddContactModal-title" onClose={onClose}>
+      <div className="max-h-[92svh] overflow-y-auto bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
@@ -45,12 +46,12 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                 <path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z" />
               </svg>
             </div>
-            <h2 className="text-xl font-bold text-slate-900">Add Trusted Contact</h2>
+            <h2 id="AddContactModal-title" className="text-xl font-bold text-slate-900">Add Trusted Contact</h2>
           </div>
           <button
             aria-label="Close dialog"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 text-2xl leading-none p-1"
+            className="text-slate-600 hover:text-slate-600 text-2xl leading-none p-1"
           >
             &times;
           </button>
@@ -128,6 +129,6 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </FormDialog>
   );
 };

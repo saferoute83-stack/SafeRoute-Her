@@ -52,6 +52,18 @@ export function pointToPolylineMeters(pLat, pLng, polyline) {
   return min;
 }
 
+// Total length of a polyline in metres (sum of consecutive great-circle hops).
+// Used to normalise facility counts by route length so a longer route does not
+// score higher merely by sweeping a bigger corridor.
+export function polylineLengthMeters(polyline) {
+  if (!Array.isArray(polyline) || polyline.length < 2) return 0;
+  let total = 0;
+  for (let i = 0; i < polyline.length - 1; i++) {
+    total += haversineMeters(polyline[i][0], polyline[i][1], polyline[i + 1][0], polyline[i + 1][1]);
+  }
+  return total;
+}
+
 // Axis-aligned bounding box of a polyline, expanded by paddingMeters on all sides.
 export function polylineBBox(polyline, paddingMeters = 0) {
   let minLat = Infinity, minLng = Infinity, maxLat = -Infinity, maxLng = -Infinity;

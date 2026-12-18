@@ -126,7 +126,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
               </div>
               <input
                 className="w-full rounded-xl border border-gray-200 bg-gray-50 py-2.5 pl-10 pr-4 text-sm text-gray-800 placeholder-gray-400 focus:bg-white focus:border-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-700 transition"
-                placeholder="Search nearby places or hospitals..."
+                aria-label="Search nearby facilities" placeholder="Search nearby places or hospitals..."
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}

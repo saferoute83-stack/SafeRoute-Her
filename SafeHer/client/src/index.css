@@ -222,6 +222,7 @@
   .home-banner > p:last-child { display: none; }
 }
 
+html:has(dialog[open]) { overflow: hidden; }
 /* Mode controls share the same keyboard and touch targets in both layouts. */
 .travel-modes {
   container-type: inline-size;
@@ -504,7 +505,24 @@
   font-weight: 600;
   background-color: #ffffff17;
 }
-.direction-controls button:first-child { padding-inline: 12px; font-size: 14px; }
+.direction-controls button:first-child { padding-inline: 9px; font-size: 13px; }
+.direction-controls button[aria-pressed=true] { color: #05462e; background: #bcfadd; }
+@media (max-width: 370px) {
+  .direction-controls button:first-child { font-size: 0; gap: 0; }
+}
+.skip-content { position: fixed; top: -100px; left: 10px; z-index: 100; padding: 12px; background: #005942; color: white; }
+.skip-content:focus { top: 8px; }
+#web-main:focus { outline: none; }
+#web-main:has(.sharing-strip) .navigation-view { height: calc(100dvh - 12rem - env(safe-area-inset-bottom)); }
+@media (min-width: 1024px) {
+  #web-main:has(.sharing-strip) .navigation-view { height: calc(100dvh - 9.5rem); }
+}
+:where(button, a, select, summary, input, textarea, [tabindex]):focus-visible {
+  outline: 3px solid #1761af;
+  outline-offset: 2px;
+}
+[data-theme="dark"] :focus-visible, .directions-bar button:focus-visible { outline-color: #73e9ce; }
+:where(button, a, input, select, textarea, summary) { scroll-margin-block: 6rem; }
 .direction-controls button:hover:not(:disabled) { background-color: #ffffff30; }
 .direction-controls button:disabled { opacity: .45; }
 .trip-destination { flex: 1; }

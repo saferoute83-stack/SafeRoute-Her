@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Origin } from '../useDeviceLocation';
+import type { RouteOption, RouteResult, TravelMode } from '../types';
+import { api } from '../services/api';
+import { computeNavState, formatDistance } from '../services/navEngine';
+
+interface NavigationInput {
+  route: RouteOption;
+  mode: TravelMode;
+  destination?: { name: string; coords: [number, number] };
+  origin: Origin | null;
+  locationNotice: string;
+  onReroute: (result: RouteResult) => void;
+}
+
+// Use the app's existing GPS watch. Reverse geocoding and screen changes are
+// not new fixes. A typed origin or a stale GPS marker must never advance a trip.
+export function useNavigation({route, mode, destination, origin, locationNotice, onReroute}: NavigationInput) {
+  const [expired, setExpired] = useState<number>();
+  const [reroute, setReroute] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const pending = useRef<AbortController | null>(null);
+  const last = useRef({timestamp: 0, misses: 0});
+  const [finished, setFinished] = useState<RouteOption>();
+  const time = origin?.timestamp ?? 0;
+  useEffect(() => {
+    if (!time) return;
+    const timer = window.setTimeout(() => setExpired(time), Math.max(0, time + 30000 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [time]);
+
+  const problem = locationNotice || (origin?.source !== 'device' ? 'Preview from selected start' :
+    !time || expired === time || Date.now() - time > 30000 ? 'Waiting for a fresh GPS fix' :
+    !origin.accuracy || origin.accuracy > 45 ? 'GPS accuracy is too low for guidance' : '');
+  const path = useMemo(() => ({
+    coordinates: route.coordinates, distanceKm: route.distance_km, durationMin: route.duration_min,
+    steps: (route.steps ?? []).map(step => ({ ...step, distanceM: step.distance_m }))
+  }), [route]);
+  const state = useMemo(() => !problem && origin ? computeNavState(path, origin.coords, {
+    arriveThresholdM: Math.min(30, Math.max(1, 60 - origin.accuracy!))
+  }) : null, [path, problem, origin?.coords]);
+  const arrived = finished === route || !!state?.arrived;
+  const offRoute = !arrived && !!state?.offRoute;
+
+  const cancel = useCallback(() => {
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
+  useEffect(() => {
+    last.current = { timestamp: 0, misses: 0 };
+    setReroute('idle');
+    return cancel;
+  }, [route, cancel]);
+
+  const recalculate = useCallback(async () => {
+    if (!destination || !origin || !offRoute || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setReroute('loading');
+    const timeout = window.setTimeout(() => controller.abort(), 25000);
+    const result = await api.calculateRoutes(origin.coords, destination.coords, destination.name, mode, controller.signal);
+    clearTimeout(timeout);
+    if (pending.current !== controller) return;
+    pending.current = null;
+    if (!result.routes.length || controller.signal.aborted) { setReroute('failed'); return; }
+    setReroute('idle');
+    onReroute(result);
+  }, [destination, origin, offRoute, mode, onReroute]);
+
+  useEffect(() => {
+    if (state?.arrived) setFinished(route);
+    if (!offRoute) {
+      last.current = { timestamp: time, misses: 0 };
+      cancel();
+      setReroute('idle');
+    } else if (last.current.timestamp !== time) {
+      last.current.timestamp = time;
+      if (++last.current.misses === 3) void recalculate();
+    }
+  }, [time, state, route, offRoute, cancel, recalculate]);
+
+  // An OSRM step describes the road entered at its START. The distance to the
+  // next maneuver belongs to the following turn, never to the previous one.
+  const live = !arrived && !offRoute ? state : null;
+  const current = live?.stepIndex ?? 0;
+  const hasLengths = path.steps.slice(0, -1).every(s => s.distanceM != null);
+  const upcoming = live && hasLengths && current >= 0 && current + 1 < path.steps.length &&
+    live.distanceToNextManeuverM <= 120 && !/^arriv/i.test(path.steps[current + 1].text);
+  const stepIndex = !hasLengths || current < 0 ? 0 : current + (upcoming ? 1 : 0);
+  const turnDistance = upcoming ? formatDistance(live!.distanceToNextManeuverM) : '';
+  const notice = arrived ? 'You have arrived at your destination.' : problem || (offRoute ?
+    (reroute === 'loading' ? 'Off route. Recalculating…' : reroute === 'failed' ?
+      'Couldn’t recalculate the route.' : 'Off route. Checking your position…') : '');
+  return { live, arrived, offRoute, stepIndex, turnDistance, notice, problem,
+    canRetry: offRoute && reroute === 'failed', recalculate, hasLengths };
+}

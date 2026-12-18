@@ -18,11 +18,13 @@ export function createShareRouter(io) {
   // CREATE a sharing session (authenticated owner).
   router.post('/', authenticate, (req, res) => {
     try {
-      const { destination, contactIds } = req.body || {};
+      const { destination, contactIds, drill, notifyOnArrival } = req.body || {};
       const session = db.createShareSession(req.user.sub, {
         ownerName: req.user.name || req.user.email || 'A SafeHer user',
         destination,
-        contactIds
+        contactIds,
+        drill,                 // practice run — tracked, but the client must not message contacts
+        notifyOnArrival        // user consent for a safe-arrival notification
       });
       // Build an absolute tracking URL from the request so it works on LAN/phones.
       const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
@@ -32,7 +34,9 @@ export function createShareRouter(io) {
         success: true,
         token: session.token,
         trackingUrl,
-        expiresAt: session.expiresAt
+        expiresAt: session.expiresAt,
+        drill: session.drill,
+        notifyOnArrival: session.notifyOnArrival
       });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -80,6 +84,8 @@ export function createShareRouter(io) {
     res.json({
       success: true,
       arrived: result.arrived,
+      drill: result.drill,
+      notifyOnArrival: result.notifyOnArrival,
       active: result.session.active,
       stoppedReason: result.session.stoppedReason,
       arrivalStreak: result.arrivalStreak,

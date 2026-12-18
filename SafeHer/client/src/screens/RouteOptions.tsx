@@ -115,10 +115,10 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
-              onClick={routeStatus.modeUnavailable && mode !== 'driving' ? () => onModeChange('driving') : onRetry}
+              onClick={routeStatus.modeUnavailable && mode !== 'car' ? () => onModeChange('car') : onRetry}
               className="px-3 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold transition"
             >
-              {routeStatus.modeUnavailable && mode !== 'driving' ? 'Find car routes' : 'Try again'}
+              {routeStatus.modeUnavailable && mode !== 'car' ? 'Find car routes' : 'Try again'}
             </button>
             <button
               type="button"
@@ -170,9 +170,15 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
   return (
     <div className="mx-auto w-full max-w-[1440px] p-4 sm:px-6">
       {Header}
+      {mode === 'two_wheeler' && <p className="mb-4 text-sm text-slate-600">
+        Routes and times use the car road network. Check local two-wheeler restrictions.
+      </p>}
+      {routes.some(r => r.data_complete === false && r.facilities_available) && (
+        <p className="mb-4 text-sm text-amber-800">Nearby counts are estimates based on samples along the route.</p>
+      )}
       {routes.length > 1 && !routeStatus.safetyAvailable && (
         <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Some support scores are missing. Compare travel times and distances instead.
+          Support data is incomplete. Compare travel times and distances instead.
         </p>
       )}
       <div className="trip-list" role="group" aria-label="Compare routes">

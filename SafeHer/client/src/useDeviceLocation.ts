@@ -7,6 +7,7 @@ export type Origin = {
   source: 'device' | 'manual';
   address?: string;
   accuracy?: number;
+  timestamp?: number;
 };
 
 export const coordinates = ([lat, lng]: Point) => `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
@@ -53,15 +54,15 @@ export function useDeviceLocation(enabled: boolean) {
     };
     if (!geo) { fail(); return; }
 
-    const apply = ({ coords }: GeolocationPosition) => {
+    const apply = ({ coords, timestamp }: GeolocationPosition) => {
+      const positionTime = timestamp || Date.now();
       if (generation.current !== request) return;
       const { latitude: lat, longitude: lng, accuracy } = coords;
       setLocating(false);
       setNotice('');
-      setOrigin(prev => {
+      setOrigin(() => {
         const metres = Number.isFinite(accuracy) ? Math.ceil(accuracy) : undefined;
-        if (prev?.source === 'device' && prev.coords[0] === lat && prev.coords[1] === lng && prev.accuracy === metres) return prev;
-        return { coords: [lat, lng], source: 'device', accuracy: metres };
+        return { coords: [lat, lng], source: 'device', accuracy: metres, timestamp: positionTime };
       });
     };
 

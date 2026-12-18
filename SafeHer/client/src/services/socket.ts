@@ -10,7 +10,7 @@ const SOCKET_URL = envSocket
   : window.location.hostname === 'localhost' ? 'http://localhost:5000' : '/';
 
 export const socket: Socket = io(SOCKET_URL, {
-  autoConnect: true,
+  autoConnect: false,
   reconnection: true,
   reconnectionAttempts: 10,
   reconnectionDelay: 1000

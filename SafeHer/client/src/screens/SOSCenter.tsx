@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Ambulance, MapPin, PhoneCall, Share2, Siren, UsersRound } from 'lucide-react';
+import { useCheckInReminders } from '../hooks/useCheckInReminders';
 import { SOSDistressModal, type EmergencyAction } from '../components/SOSDistressModal';
 import { TrustedContact, Facility, ScreenType } from '../types';
 import { api } from '../services/api';
@@ -24,6 +25,7 @@ interface SOSCenterProps {
   showToast: (msg: string) => void;
 }
 
+type Share = Awaited<ReturnType<typeof api.startShare>> & { startedAt: number };
 const MAX_CONTACTS = 5;
 
 // ---- small helpers -------------------------------------------------------
@@ -120,7 +122,15 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   showToast
 }) => {
   // Active sharing session (null when not sharing).
-  const [share, setShare] = useState<{ token: string; trackingUrl: string } | null>(null);
+  const [share, setShare] = useState<Share | null>(null);
+  const [notifyArrival, setNotifyArrival] = useState(false);
+  const [arrivalPrompt, setArrivalPrompt] = useState(false);
+  const [reminders, setReminders] = useState(false);
+  const checkIn = useCheckInReminders({ enabled: !!share && reminders, startMs: share?.startedAt });
+  const drill = share?.drill === true;
+  const cancelPush = useRef<() => void>(() => {});
+  const lastDestination = String(destination?.lat) + ',' + destination?.lng;
+  useEffect(() => { setNotifyArrival(false); }, [lastDestination]);
   const [starting, setStarting] = useState(false);
   const [editing, setEditing] = useState<TrustedContact | null>(null);
   // Sequential "share with all" queue state. `emergency` chooses the SOS-worded
@@ -139,7 +149,6 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   }
 
   const watchIdRef = useRef<number | null>(null);
-  const lastPostRef = useRef<number>(0);
   const arrivalHintShownRef = useRef<boolean>(false);
   const [stopping, setStopping] = useState(false);
   const [stopFailed, setStopFailed] = useState(false);
@@ -154,7 +163,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   function handleEmergency(action: EmergencyAction) {
     onCloseModal();
     onNavigate('sos');
-    if (starting || stopping) return;
+    if (starting || stopping || drill) return;
     if (action === 'sms') {
       if (isSmsAvailable()) void alertAllBySms();
       else showToast('SMS unavailable. Choose WhatsApp or call 112.');
@@ -164,60 +173,112 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   }
 
   function stopWatching() {
+    cancelPush.current();
     if (watchIdRef.current !== null && navigator.geolocation) {
       navigator.geolocation.clearWatch(watchIdRef.current);
     }
     watchIdRef.current = null;
   }
 
-  // Begin streaming the device's GPS to the active session every ~4s.
-  function startWatching(token: string) {
+  // Serialize updates and keep only the freshest pending fix. Never resend a
+  // position after Stop, a permission error, or a switch to another session.
+  function startWatching(session: Share) {
     if (!navigator.geolocation) return;
     stopWatching();
-    lastPostRef.current = Date.now();
-    const id = navigator.geolocation.watchPosition(
-      async (pos) => {
-        const now = Date.now();
-        if (now - lastPostRef.current < 4000) return;
-        lastPostRef.current = now;
-        try {
-          const result = await api.updateShareLocation(token, {
-            lat: pos.coords.latitude, lng: pos.coords.longitude,
-            accuracy: Math.round(pos.coords.accuracy || 20)
-          });
-          if (watchIdRef.current !== id) return;
-          if (result.active === false) {
-            finishSharing();
-            showToast(result.arrived ? 'You arrived. Live sharing stopped.' : 'Live location sharing ended.');
-            return;
-          }
-          setPaused(false);
-          setUpdated(new Date());
-          if (result.arrivalStreak && !arrivalHintShownRef.current) {
-            showToast('Checking for arrival before sharing stops.');
-          }
-          arrivalHintShownRef.current = Boolean(result.arrivalStreak);
-        } catch {
-          if (watchIdRef.current === id) setPaused(true);
+    let stopped = false;
+    let sending = false;
+    let lastPost = Date.now();
+    let timer: number | undefined;
+    let latest: GeolocationPosition | null = null;
+    let controller: AbortController | undefined;
+    const schedule = (wait: number) => {
+      clearTimeout(timer);
+      timer = window.setTimeout(push, wait);
+    };
+    async function push() {
+      if (stopped || sending || !latest) return;
+      const fix = latest;
+      latest = null;
+      if (Date.now() - fix.timestamp > 30000) { setPaused(true); return; }
+      sending = true;
+      lastPost = Date.now();
+      controller = new AbortController();
+      const timeout = window.setTimeout(() => controller?.abort(), 10000);
+      try {
+        const result = await api.updateShareLocation(session.token, {
+          lat: fix.coords.latitude, lng: fix.coords.longitude, accuracy: Math.ceil(fix.coords.accuracy)
+        }, controller.signal);
+        if (stopped || !mounted.current) return;
+        if (result.active === false) {
+          const offer = result.arrived && session.notifyOnArrival === true && result.notifyOnArrival !== false &&
+            !session.drill && !result.drill;
+          finishSharing();
+          setArrivalPrompt(!!offer);
+          showToast(session.drill ? 'Practice ended.' : result.arrived ? 'You arrived. Live sharing stopped.' : 'Live location sharing ended.');
+          return;
         }
+        setPaused(false);
+        setUpdated(new Date());
+        if (result.arrivalStreak && !arrivalHintShownRef.current) showToast('Checking for arrival before sharing stops.');
+        arrivalHintShownRef.current = Boolean(result.arrivalStreak);
+      } catch {
+        if (!stopped && !controller.signal.aborted) latest ??= fix;
+        if (!stopped) setPaused(true);
+      } finally {
+        clearTimeout(timeout);
+        sending = false;
+        if (!stopped && latest) schedule(4000);
+      }
+    }
+    cancelPush.current = () => {
+      stopped = true;
+      clearTimeout(timer);
+      latest = null;
+      controller?.abort();
+    };
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      pos => {
+        if (stopped) return;
+        latest = pos;
+        if (!sending) schedule(Math.max(0, 4000 - (Date.now() - lastPost)));
       },
-      () => { if (watchIdRef.current === id) setPaused(true); },
+      () => {
+        if (stopped) return;
+        latest = null;
+        clearTimeout(timer);
+        controller?.abort();
+        setPaused(true);
+      },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
     );
-    watchIdRef.current = id;
+  }
+
+  async function startPractice() {
+    if (share || busy || (queue && queue.index < queue.list.length)) return;
+    setStarting(true);
+    try { await ensureSession(true); }
+    catch { showToast('Could not start practice. Check location access and try again.'); }
+    finally { setStarting(false); }
   }
 
   // Publish a link only after the first position was accepted.
-  async function ensureSession() {
+  async function ensureSession(practice = false) {
+    if (share && (practice || share.drill)) throw new Error('End practice before sharing.');
+    setArrivalPrompt(false);
     if (share && !paused) return share;
     const fix = await getGpsOnce();
     if (!mounted.current) throw new Error('Session closed.');
-    const session = share ?? await api.startShare({
-      destination: destination ?? null,
-      contactIds: contacts.map(c => c.id)
-    });
+    const consent = !practice && !!destination && notifyArrival;
+    const session: Share = share ?? {
+      ...await api.startShare({
+        destination: destination ?? null, drill: practice, notifyOnArrival: consent,
+        contactIds: practice ? [] : eligible.map(c => c.id)
+      }),
+      startedAt: Date.now()
+    };
     try {
-      if (!mounted.current) throw new Error();
+      if (!mounted.current || !!session.drill !== practice) throw new Error();
+      if (practice) { setDelivery({}); setQueue(null); }
       const result = await api.updateShareLocation(session.token, fix);
       if (result.active === false || !mounted.current) {
         finishSharing();
@@ -231,13 +292,14 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     setShare(session);
     setPaused(false);
     setUpdated(new Date());
-    startWatching(session.token);
+    startWatching(session);
     return session;
   }
 
   // Individual share: reserve a popup within the click gesture, then fill it
   // with the WhatsApp URL once the session + GPS are ready (avoids popup blockers).
   async function shareWithContact(contact: TrustedContact, emergency = false) {
+    if (busy) return;
     // Req #7: if the number can't form a WhatsApp chat, fail clearly up-front.
     if (!hasValidWaPhone(contact.phone)) {
       showToast(`${contact.name} doesn't have a valid WhatsApp number. Edit the contact and try again.`);
@@ -269,6 +331,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   // queue the rest so the user sends each one manually (WhatsApp can't preselect
   // multiple recipients from a link).
   async function shareWithAll(emergency = false, withoutLocation = false) {
+    if (busy) return;
     // Only contacts with a usable WhatsApp number can be messaged (req #7).
     const reachable = eligible;
     if (reachable.length === 0) {
@@ -307,6 +370,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   // message was actually handed to the carrier, so we mark it 'sent' honestly.
   // If SMS fails, the user can choose a different channel explicitly.
   async function alertAllBySms() {
+    if (busy) return;
     const reachable = eligible;
     if (reachable.length === 0) {
       showToast('None of your contacts have a valid mobile number yet. Edit a contact to add one.');
@@ -350,7 +414,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
 
   // Open WhatsApp for the next queued contact (direct user gesture → no popup block).
   function sendToNext() {
-    if (!queue) return;
+    if (busy || !queue) return;
     const c = queue.list[queue.index];
     if (!c) { setQueue(null); return; }
     if (!eligible.some(contact => contactKey(c) === contactKey(contact))) {
@@ -369,6 +433,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   function finishSharing() {
     stopWatching();
     setShare(null);
+    setNotifyArrival(false);
     setQueue(null);
     setDelivery({});
     setPaused(false);
@@ -385,7 +450,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     try {
       await api.stopShare(share.token);
       finishSharing();
-      showToast('You stopped sharing your live location.');
+      showToast(drill ? 'Practice ended.' : 'You stopped sharing your live location.');
     } catch {
       setStopFailed(true);
     } finally {
@@ -415,7 +480,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   const mapsLink = (f: Facility) =>
     `https://www.google.com/maps/search/?api=1&query=${f.lat},${f.lng}`;
 
-  const busy = starting || stopping || stopFailed;
+  const busy = starting || stopping || stopFailed || drill;
   const ready = contactStatus === 'ready';
   const eligible = contacts.filter(c => c.is_active !== false && hasValidWaPhone(c.phone));
   return <>
@@ -423,18 +488,38 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       onShare={handleEmergency} onClose={onCloseModal}
       onContacts={() => { onCloseModal(); onNavigate('contacts'); }} busy={busy} />}
     {share && (
-      <div className="sticky top-[57px] lg:top-[81px] z-40 flex items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50 px-3 py-2 sm:px-6">
+      <div className="sharing-strip sticky top-[57px] lg:top-[81px] z-40 flex items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50 px-3 py-2 sm:px-6">
         <div role="status" className="min-w-0 text-xs text-slate-800">
           <p className="font-bold">{stopFailed ? 'Stop unconfirmed. The link may still work.'
-            : stopping ? 'Stopping sharing…' : paused ? 'Location updates paused' : 'Live location sharing is on'}</p>
+            : stopping ? 'Stopping sharing…' : drill ? (paused ? 'Practice paused' : 'Practice only · No messages')
+            : paused ? 'Location updates paused' : 'Live location sharing is on'}</p>
           {updated && <p>Last update {updated.toLocaleTimeString()}</p>}
           {!visible && <button type="button" onClick={() => onNavigate('sos')} className="font-semibold underline">View SOS</button>}
         </div>
         <button type="button" disabled={stopping || starting} onClick={handleStopSharing}
           className="min-h-11 shrink-0 rounded-xl bg-red-600 px-3 text-xs font-bold text-white disabled:opacity-60">
-          {stopFailed ? 'Retry stop' : 'Stop Sharing'}
+          {stopFailed ? 'Retry stop' : drill ? 'End practice' : 'Stop Sharing'}
         </button>
       </div>
+    )}
+    {share && checkIn.due && !stopping && !stopFailed && (
+      <div role="alert" className="flex flex-wrap items-center gap-3 border-b bg-amber-50 px-4 py-2 text-sm text-amber-900">
+        <strong className="flex-1">Are you OK?</strong>
+        <button type="button" onClick={checkIn.acknowledge} className="min-h-11 rounded-xl bg-emerald-700 px-4 font-semibold text-white">I’m OK</button>
+        {!drill && <button type="button" onClick={onOpenSosModal} className="min-h-11 rounded-xl bg-red-700 px-4 font-semibold text-white">Open SOS</button>}
+      </div>
+    )}
+    {arrivalPrompt && (
+      <section aria-label="Arrival message" className="flex flex-wrap items-center gap-2 border-b bg-brand-50 p-3 text-sm text-slate-800">
+        <p role="status" className="w-full">Sharing stopped. Choose who to tell you arrived, then press Send in WhatsApp.</p>
+        {eligible.map(contact => (
+          <a key={contact.id} href={'https://wa.me/' + waPhone(contact.phone) + '?text=' + encodeURIComponent('I arrived safely. Thank you for checking in.')}
+            target="_blank" rel="noopener noreferrer" className="rounded-xl bg-emerald-700 px-3 py-3 font-semibold text-white">
+            Message {contact.name}
+          </a>
+        ))}
+        <button type="button" onClick={() => setArrivalPrompt(false)} className="min-h-11 px-2 underline">Dismiss</button>
+      </section>
     )}
     {visible && <div className="mx-auto w-full max-w-6xl p-4 sm:p-6">
       <section className="sos-hero mb-4 flex flex-col items-center gap-8 rounded-2xl bg-[radial-gradient(ellipse_at_center,#ffe5e5,transparent_70%)] pb-3 text-center">
@@ -453,6 +538,26 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         <p id="sos-action-hint" className="max-w-sm px-2 text-sm leading-relaxed text-slate-600">
           Emergency actions open after a 5-second countdown. You choose who to call or message.
         </p>
+      </section>
+
+      <section aria-label="Journey options" className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-[12rem] flex-1">
+            <h2 className="font-bold text-slate-950">Journey check-ins</h2>
+            <label className="mt-2 flex cursor-pointer items-center gap-2">
+              <input type="checkbox" checked={reminders} onChange={e => setReminders(e.target.checked)} />
+              Remind me every 10 minutes while sharing
+            </label>
+            {destination && !share && <label className="mt-2 flex cursor-pointer items-center gap-2">
+              <input type="checkbox" checked={notifyArrival} onChange={e => setNotifyArrival(e.target.checked)} />
+              Offer a WhatsApp message when I arrive at {destination.name}
+            </label>}
+          </div>
+          {!share && <button type="button" onClick={startPractice} disabled={busy || !!(queue && queue.index < queue.list.length)}
+            className="min-h-11 rounded-xl border border-emerald-600 bg-brand-50 px-4 font-bold text-brand-800 disabled:opacity-50">Start practice</button>}
+        </div>
+        <p className="mt-2 text-xs text-slate-600">{share && !drill ? 'Check-ins are private. Missing one sends no alert.' :
+          'Practice uses your real GPS and saves a temporary session on SafeHer. Nobody receives a message or tracking link.'}</p>
       </section>
 
       {/* "Share with all" sequential queue */}

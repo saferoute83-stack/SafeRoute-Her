@@ -13,9 +13,9 @@ function Motorbike() {
 }
 
 export const travelModes = {
-  driving: { label: 'Car', title: 'Driving', icon: Car },
+  car: { label: 'Car', title: 'Driving', icon: Car },
   two_wheeler: { label: 'Two-wheeler', title: 'Two-wheeler', icon: Motorbike },
-  walking: { label: 'Walk', title: 'Walking', icon: Footprints }
+  walk: { label: 'Walk', title: 'Walking', icon: Footprints }
 };
 
 interface Props {

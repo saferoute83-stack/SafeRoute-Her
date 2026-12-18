@@ -1,3 +1,4 @@
+import { FormDialog } from './FormDialog';
 import React, { useState, useRef } from 'react';
 import { api, SessionExpiredError } from '../services/api';
 import { UserProfile } from '../types';
@@ -75,7 +76,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+    <FormDialog titleId="EditProfileModal-title" onClose={onClose}>
       <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
           <div className="flex items-center gap-2.5">
@@ -84,17 +85,17 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                 <path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
               </svg>
             </div>
-            <h2 className="text-xl font-bold text-slate-900">Edit Profile & Details</h2>
+            <h2 id="EditProfileModal-title" className="text-xl font-bold text-slate-900">Edit Profile & Details</h2>
           </div>
           <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 text-2xl leading-none p-1 cursor-pointer"
+            aria-label="Close dialog" onClick={onClose}
+            className="text-slate-600 hover:text-slate-600 text-2xl leading-none p-1 cursor-pointer"
           >
             &times;
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {/* Avatar Picture Customizer */}
           <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Profile Photo</label>
@@ -117,7 +118,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                     <span>Upload Image</span>
                   </button>
                   <input
-                    type="file"
+                    type="file" aria-label="Upload profile photo"
                     ref={fileInputRef}
                     accept="image/*"
                     className="hidden"
@@ -127,7 +128,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                       }
                     }}
                   />
-                  <span className="text-[11px] text-slate-400">PNG, JPG, WEBP</span>
+                  <span className="text-[11px] text-slate-600">PNG, JPG, WEBP</span>
                 </div>
               </div>
             </div>
@@ -154,11 +155,11 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             {/* Custom URL Input */}
             <div className="pt-1 flex items-center gap-2">
               <input
-                type="url"
+                type="url" aria-label="Profile photo URL"
                 placeholder="Or paste image URL (https://...)"
                 value={customUrlInput}
                 onChange={(e) => setCustomUrlInput(e.target.value)}
-                className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:border-emerald-600 focus:outline-none bg-white"
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:border-emerald-600 focus:outline-none bg-white"
               />
               <button
                 type="button"
@@ -177,10 +178,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+              <label htmlFor="EditProfileModal-name" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
                 Full Name
               </label>
-              <input
+              <input id="EditProfileModal-name"
                 type="text"
                 required
                 value={fullName}
@@ -189,10 +190,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+              <label htmlFor="EditProfileModal-email" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
                 Contact email
               </label>
-              <input
+              <input id="EditProfileModal-email"
                 aria-label="Contact email" aria-describedby="contact-email-hint"
                 type="email"
                 required
@@ -205,10 +206,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label htmlFor="EditProfileModal-phone" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
               Phone Number
             </label>
-            <input
+            <input id="EditProfileModal-phone"
               type="tel"
               required
               value={phone}
@@ -218,10 +219,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label htmlFor="EditProfileModal-notes" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
               Medical / Emergency Notes
             </label>
-            <textarea
+            <textarea id="EditProfileModal-notes"
               rows={2}
               value={emergencyNotes}
               onChange={(e) => setEmergencyNotes(e.target.value)}
@@ -231,10 +232,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label htmlFor="EditProfileModal-home" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
               Home Address
             </label>
-            <input
+            <input id="EditProfileModal-home"
               type="text"
               value={homeAddress}
               onChange={(e) => setHomeAddress(e.target.value)}
@@ -243,10 +244,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+            <label htmlFor="EditProfileModal-work" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
               Work / Routine Destination
             </label>
-            <input
+            <input id="EditProfileModal-work"
               type="text"
               value={workAddress}
               onChange={(e) => setWorkAddress(e.target.value)}
@@ -272,6 +273,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </FormDialog>
   );
 };

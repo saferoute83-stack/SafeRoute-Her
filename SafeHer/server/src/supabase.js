@@ -144,6 +144,11 @@ export const SHARE_ARRIVAL_CONFIRMATIONS = Number(process.env.SHARE_ARRIVAL_CONF
 // this accurate; fuzzier fixes are treated as inconclusive and leave the streak
 // unchanged, so poor accuracy neither falsely confirms nor falsely resets arrival.
 export const SHARE_ARRIVAL_MAX_ACCURACY_M = Number(process.env.SHARE_ARRIVAL_MAX_ACCURACY_M || 150);
+// A live session is persisted to Supabase at most this often during a stream of
+// GPS fixes (state changes — create/stop/arrival — always persist immediately),
+// so a restart loses at most this much of the latest position, without writing
+// to the database on every single fix.
+export const SHARE_PERSIST_INTERVAL_MS = Number(process.env.SHARE_PERSIST_INTERVAL_MS || 15000);
 
 // ---------------------------------------------------------------------------
 // Demo credentials. Passwords are hashed with bcrypt and never stored in clear.
@@ -458,7 +463,7 @@ export const db = {
   // and ended/old sessions (with their history) are purged after 24h.
   // -------------------------------------------------------------------------
 
-  createShareSession(ownerId, { ownerName, destination, contactIds } = {}) {
+  createShareSession(ownerId, { ownerName, destination, contactIds, drill, notifyOnArrival } = {}) {
     const token = crypto.randomBytes(24).toString('hex'); // 48 hex chars, unguessable
     const now = Date.now();
     const session = {
@@ -469,6 +474,8 @@ export const db = {
         ? { name: destination.name || 'Destination', lat: destination.lat, lng: destination.lng }
         : null,
       contactIds: Array.isArray(contactIds) ? contactIds : [],
+      drill: drill === true,                 // practice run: tracked, but no real contact messaging
+      notifyOnArrival: notifyOnArrival === true, // user consented to a safe-arrival notification
       current: null,                 // latest { lat, lng, accuracy, address, battery, at }
       history: [],                   // [{ lat, lng, at }]
       active: true,
@@ -481,7 +488,67 @@ export const db = {
       endedAt: null
     };
     memoryStore.shareSessions[token] = session;
+    this._persistShareSession(session, true); // write-through so a restart keeps it
     return session;
+  },
+
+  // Serialize a session for storage, dropping transient underscore-prefixed
+  // bookkeeping fields (e.g. _lastPersistedAt). The stored blob is the user's
+  // own live-share data; it carries no third-party secrets.
+  _serializeShareSession(session) {
+    const out = {};
+    for (const [k, v] of Object.entries(session)) {
+      if (!k.startsWith('_')) out[k] = v;
+    }
+    return out;
+  },
+
+  // Rebuild an in-memory session from a persisted share_sessions row.
+  _deserializeShareRow(row) {
+    const data = row && row.data ? row.data : null;
+    if (!data || !data.token) return null;
+    return {
+      token: data.token,
+      ownerId: data.ownerId ?? row.owner_id ?? null,
+      ownerName: data.ownerName || 'A SafeHer user',
+      destination: data.destination || null,
+      contactIds: Array.isArray(data.contactIds) ? data.contactIds : [],
+      drill: data.drill === true,
+      notifyOnArrival: data.notifyOnArrival === true,
+      current: data.current || null,
+      history: Array.isArray(data.history) ? data.history : [],
+      active: data.active !== false,
+      arrived: data.arrived === true,
+      arrivalStreak: Number(data.arrivalStreak) || 0,
+      stoppedReason: data.stoppedReason || null,
+      createdAt: Number(data.createdAt) || Date.now(),
+      updatedAt: Number(data.updatedAt) || Date.now(),
+      expiresAt: Number(data.expiresAt) || (Date.now() + SHARE_EXPIRY_HOURS * 3600 * 1000),
+      endedAt: data.endedAt ? Number(data.endedAt) : null
+    };
+  },
+
+  // Write-through to Supabase. `force` persists immediately (create/stop/
+  // arrival); otherwise it is throttled to SHARE_PERSIST_INTERVAL_MS so a long
+  // stream of GPS fixes does not hammer the database. Best-effort: mirror()
+  // no-ops without Supabase and surfaces (but does not throw on) failures.
+  _persistShareSession(session, force = false) {
+    if (!session) return;
+    const now = Date.now();
+    if (!force && session._lastPersistedAt && (now - session._lastPersistedAt) < SHARE_PERSIST_INTERVAL_MS) {
+      return;
+    }
+    session._lastPersistedAt = now;
+    const row = {
+      token: session.token,
+      owner_id: session.ownerId || null,
+      active: session.active !== false,
+      drill: session.drill === true,
+      data: this._serializeShareSession(session),
+      expires_at: new Date(session.expiresAt).toISOString(),
+      updated_at: new Date(session.updatedAt || now).toISOString()
+    };
+    void mirror('persistShareSession', (s) => s.from('share_sessions').upsert(row));
   },
 
   getShareSession(token) {
@@ -496,6 +563,7 @@ export const db = {
       session.active = false;
       session.stoppedReason = 'expired';
       session.endedAt = Date.now();
+      this._persistShareSession(session, true); // make the expiry durable
     }
     return session;
   },
@@ -550,11 +618,17 @@ export const db = {
         session.endedAt = Date.now();
       }
     }
+    // Persist: immediately when the session just ended (arrival), otherwise
+    // throttled so a steady GPS stream does not write on every fix.
+    this._persistShareSession(session, !session.active);
     return {
       ok: true,
       status: 'ok',
       session,
       arrived,
+      // A safe-arrival notification is only appropriate when the user consented.
+      notifyOnArrival: session.notifyOnArrival === true,
+      drill: session.drill === true,
       arrivalStreak: session.arrivalStreak || 0,
       confirmationsNeeded: SHARE_ARRIVAL_CONFIRMATIONS
     };
@@ -569,6 +643,7 @@ export const db = {
     session.stoppedReason = session.stoppedReason || reason;
     session.endedAt = Date.now();
     session.updatedAt = Date.now();
+    this._persistShareSession(session, true); // ensure "stopped" is durable
     return { ok: true, status: 'ok', session };
   },
 
@@ -584,6 +659,7 @@ export const db = {
       ownerName: session.ownerName,
       destination: session.destination,
       current: session.current,
+      drill: session.drill === true,   // tracker page shows a clear "Practice" banner
       updatedAt: session.updatedAt,
       expiresAt: session.expiresAt
     };
@@ -599,6 +675,7 @@ export const db = {
       const reference = s.endedAt || s.updatedAt || s.createdAt;
       if (!s.active && reference < cutoff) {
         delete memoryStore.shareSessions[token];
+        void mirror('purgeShareSession', (sb) => sb.from('share_sessions').delete().eq('token', token));
         purged++;
       }
     }
@@ -1144,6 +1221,29 @@ export async function hydrateFromSupabase() {
       summary.facilities = data.length;
     }
   } catch (e) { console.warn('[DB Hydrate] facilities failed:', e.message); }
+
+  // Live-share sessions — restore active, unexpired tracking links so a restart
+  // does not silently kill a journey someone is sharing. Ended/expired rows are
+  // skipped (and left for the purge), and anything past its expiry is ignored.
+  try {
+    const nowIso = new Date().toISOString();
+    const { data, error } = await supabase
+      .from('share_sessions')
+      .select('*')
+      .eq('active', true)
+      .gt('expires_at', nowIso);
+    if (!error && Array.isArray(data)) {
+      let restored = 0;
+      for (const row of data) {
+        const session = db._deserializeShareRow(row);
+        if (session && session.active && Date.now() < session.expiresAt) {
+          memoryStore.shareSessions[session.token] = session;
+          restored++;
+        }
+      }
+      summary.shareSessions = restored;
+    }
+  } catch (e) { console.warn('[DB Hydrate] share sessions failed:', e.message); }
 
   return summary;
 }

@@ -45,9 +45,11 @@ function mapRoute(r: any): RouteOption {
     tagline: r.tagline || '',
     distance_km: r.distanceKm,
     duration_min: r.durationMin,
-    safety_score: percent(r.score),
-    coverage_pct: percent(r.coveragePct),
+    safety_score: r.facilitiesAvailable === false ? null : percent(r.score),
+    coverage_pct: r.facilitiesAvailable === false ? null : percent(r.coveragePct),
     safety_available: !!r.safetyAvailable,
+    facilities_available: r.facilitiesAvailable !== false, // default true for older responses
+    data_complete: r.dataComplete !== false,
     facilities_count: {
       police: r.policeCount,
       hospitals: r.hospitalCount,
@@ -61,7 +63,9 @@ function mapRoute(r: any): RouteOption {
     nearest_hospital_m: r.nearestHospitalM ?? null,
     steps: Array.isArray(r.steps) ? r.steps
       .filter(step => typeof step?.text === 'string' && step.text.trim())
-      .map(({text, distance}) => ({
+      .map(({text, distance, distanceM, location}) => ({
+        distance_m: Number.isFinite(distanceM) && distanceM >= 0 ? distanceM : undefined,
+        location: Array.isArray(location) && location.length === 2 && location.every(Number.isFinite) ? location : null,
         text: instructionText(text), distance: typeof distance === 'string' ? distance : undefined
       })) : [],
     first_maneuver: typeof instruction === 'string' ? instructionText(instruction) : undefined,
@@ -117,7 +121,7 @@ export const api = {
     start: [number, number],
     end: [number, number],
     destName?: string,
-    mode: TravelMode = 'driving',
+    mode: TravelMode = 'car',
     signal?: AbortSignal
   ): Promise<RouteResult> {
     const base: RouteResult = {
@@ -133,24 +137,25 @@ export const api = {
         `&endLat=${end[0]}&endLng=${end[1]}` +
         (destName ? `&destName=${encodeURIComponent(destName)}` : '');
       // Legacy servers ignore unknown parameters and always return driving geometry.
-      const res = await fetch(mode === 'driving' ? url : url + '&mode=' + mode, { signal });
+      const res = await fetch(mode === 'car' ? url : url + '&mode=' + mode, { signal });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.routingAvailable !== false && Array.isArray(data.routes)) {
         if (!data.routes.length) return { ...base, message: 'No routes found. Try another starting point or travel mode.' };
-        const modeMismatch = (data.mode != null && data.mode !== mode) ||
-          data.routes.some(r => (r.mode ?? data.mode ?? 'driving') !== mode);
+        const modeMismatch = (data.mode ?? 'car') !== mode || data.modeExact === false ||
+          (mode === 'walk' && (data.modeExact !== true || !/^(foot|walk|walking|pedestrian)$/.test(data.modeApplied))) ||
+          data.routes.some(r => r.mode != null && r.mode !== mode);
         if (modeMismatch) return { ...base, modeUnavailable: true };
         const routes: RouteOption[] = data.routes.map(mapRoute);
         if (!routes.every(validTrip)) {
           return { ...base, message: 'Route details were incomplete. Please try again.' };
         }
         const comparable = routes.length > 1 && !!data.safetyAvailable &&
-          routes.every(r => r.safety_available && r.safety_score != null);
+          routes.every(r => r.safety_available && r.safety_score != null && r.data_complete);
         // A single option or a partial result can have a score, but cannot win a comparison.
         if (!comparable) {
           for (const route of routes) {
             route.is_recommended = false;
-            if (routes.length === 1 || /safest/i.test(route.name)) {
+            if (routes.length === 1 || /safest|support-facility/i.test(route.name)) {
               route.name = routes.length === 1 ? 'Route overview' : 'Alternative Route';
               route.tagline = routes.length === 1 ? 'One route found for this trip' : 'Another way to your destination';
             }
@@ -161,7 +166,7 @@ export const api = {
           safetyAvailable: comparable,
           corridorMeters: data.corridorMeters || 500,
           disclaimer: data.disclaimer || '',
-          routes
+          mode, modeExact: data.modeExact !== false, routes
         };
       }
       return { ...base, message: data.error || 'Live routing is temporarily unavailable.' };
@@ -344,7 +349,9 @@ export const api = {
   async startShare(payload: {
     destination?: { name: string; lat: number; lng: number } | null;
     contactIds?: string[];
-  }): Promise<{ token: string; trackingUrl: string; expiresAt: number }> {
+    drill?: boolean;            // practice run — track only, do NOT message contacts
+    notifyOnArrival?: boolean;  // user consent for a safe-arrival notification
+  }): Promise<{ token: string; trackingUrl: string; expiresAt: number; drill?: boolean; notifyOnArrival?: boolean }> {
     const res = await fetch(`${API_BASE}/share`, {
       method: 'POST',
       headers: authHeaders(),
@@ -358,11 +365,13 @@ export const api = {
   // Owner pushes a GPS fix to an active session. Returns arrival/active state.
   async updateShareLocation(
     token: string,
-    fix: { lat: number; lng: number; accuracy?: number; address?: string; battery?: number }
-  ): Promise<{ success: boolean; arrived?: boolean; active?: boolean; status?: string; arrivalStreak?: number; confirmationsNeeded?: number }> {
+    fix: { lat: number; lng: number; accuracy?: number; address?: string; battery?: number },
+    signal?: AbortSignal
+  ): Promise<{ success: boolean; arrived?: boolean; drill?: boolean; notifyOnArrival?: boolean; active?: boolean; status?: string; arrivalStreak?: number; confirmationsNeeded?: number }> {
     const res = await fetch(`${API_BASE}/share/${token}/location`, {
       method: 'POST',
       headers: authHeaders(),
+      signal,
       body: JSON.stringify(fix)
     });
     // 410 (ended) is an expected, non-throwing outcome for the caller to handle.

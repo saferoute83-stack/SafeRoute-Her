@@ -1,0 +1,236 @@
+# SafeHer Route — Phase 1 & 2 integration notes for Codex
+
+Branch: `claude/feature-development` (not merged, not deployed).
+Scope: backend routing/scoring + the navigation **logic** only. No UI was
+redesigned. These notes tell the frontend how to consume the new logic.
+
+Honesty rules still apply: every distance, time, ETA and facility count comes
+from OSRM/Overpass/OSM. Nothing is fabricated. A support score is access to
+nearby facilities, never a safety guarantee.
+
+---
+
+## 1. `GET /api/routes/calculate` — request
+
+Unchanged params: `startLat, startLng, endLat, endLng, destName`.
+
+**New (optional):** `mode` = `car` | `two_wheeler` | `walk` (default `car`).
+
+Client helper already updated:
+
+```ts
+api.calculateRoutes(start, end, destName, mode /* optional TravelMode */)
+```
+
+- `car` and `two_wheeler` → the real driving road network (real distance; time
+  is OSRM's driving estimate).
+- `walk` → a pedestrian route **only if** the backend has `OSRM_WALK_URL`
+  configured. The public demo OSRM server is driving-only, so by default walk
+  **degrades to the driving route** and the response says so (see `modeExact`).
+  We never fake a walking route.
+
+## 2. `GET /api/routes/calculate` — response additions
+
+Top level:
+
+| field           | meaning |
+|-----------------|---------|
+| `mode`          | the travel mode interpreted from the request |
+| `modeApplied`   | the OSRM profile that actually served it (e.g. `driving`, `foot`) |
+| `modeExact`     | `false` when the router fell back to driving for a mode it can't route natively |
+| `availableModes`| `["car","two_wheeler","walk"]` |
+
+**UI cue:** when `modeExact === false` and the user picked Walk, show a small
+honest note, e.g. *"Showing the driving route — walking directions aren't
+available here yet."* (client `RouteResult.modeExact` is already mapped.)
+
+Per route (mapped to `RouteOption`):
+
+| field                 | meaning |
+|-----------------------|---------|
+| `facilities_available`| `false` = the facility source failed → score is **unknown, not zero**. Show "Support data unavailable", never "0 facilities". |
+| `data_complete`       | `false` = facilities were assembled from sampled points (the corridor query failed); counts are a good lower bound but may miss a few. Optionally show a subtle "approx." marker. |
+| `coverage_pct`        | % of the route with a support facility nearby (null = unknown). |
+| `steps[].distance_m`  | numeric step length (metres) — used by the nav engine. |
+| `steps[].location`    | `[lat,lng]` of the maneuver — used by the nav engine. |
+
+Route naming is unchanged for the UI: the recommended route is still detected
+by `is_recommended && safety_available && safety_score != null`
+(`routePresentation` → "Most Nearby Support" / "Support-Facility-Based Route").
+The backend label for that route is now "Support-Facility-Based Route" (was
+"Safest Route"); "Shortest Route" and "Fastest Route" are unchanged.
+
+### Scoring change (Phase 2.7) — nothing to wire, just so you know
+The score is now length-normalised (facility **density per km** blended with
+coverage), so a longer route no longer wins just by passing more facilities.
+Same 0–100 range; `safety_score` is still `null` when unavailable.
+
+---
+
+## 3. Turn-by-turn navigation — wiring `useNavigation`
+
+New, UI-free modules (no Leaflet/React coupling in the engine):
+
+- `src/services/navEngine.ts` — pure math (tested).
+- `src/hooks/useNavigation.ts` — GPS watch + engine + voice + recalc.
+
+### Build a `NavRoute` from the selected `RouteOption`
+
+```ts
+import type { NavRoute } from '../services/navEngine';
+
+const navRoute: NavRoute = {
+  coordinates: route.coordinates,            // [lat,lng][]
+  steps: (route.steps ?? []).map(s => ({
+    text: s.text,
+    distance: s.distance,
+    distanceM: s.distance_m,
+    location: s.location ?? null,
+  })),
+  durationMin: route.duration_min,
+  distanceKm: route.distance_km,
+};
+```
+
+### Use the hook in the navigation screen
+
+```ts
+const nav = useNavigation({
+  route: navRoute,
+  enabled: isNavigating,          // start/stop with the screen
+  voice: true,                    // auto voice guidance
+  onRecalculate: (from) => {      // user left the route → fetch a fresh route
+    void recalcFrom(from);        // call api.calculateRoutes(from, dest, name, mode)
+  },
+  onArrive: () => { /* show "arrived", stop sharing if you want */ },
+  // options: { offRouteThresholdM: 45, arriveThresholdM: 30 },
+});
+```
+
+### What the hook gives the UI
+
+`nav.state` (null until the first GPS fix):
+
+| field                     | display |
+|---------------------------|---------|
+| `nextInstruction`         | the current maneuver text (replaces the static "first step") |
+| `distanceToNextManeuverM` | "in 120 m" before the turn (`formatDistance`) |
+| `remainingM`              | distance left (replaces total distance) |
+| `etaMin`                  | minutes remaining (replaces total time) |
+| `offRoute`                | show a subtle "off route — recalculating" state |
+| `arrived`                 | arrival UI |
+
+`nav.status`: `idle | acquiring | navigating | denied | unavailable | arrived`.
+`nav.notice`: ready-to-show message for `denied`/`unavailable`/`acquiring`.
+`nav.voiceReady`: whether to show the mute/unmute control.
+`nav.stop()`: call when the user ends navigation.
+
+The engine advances the step, remaining distance, ETA and voice automatically
+as `watchPosition` fires — the screen only renders `nav.state`. Keep the
+existing visual design; just bind these fields instead of the static route
+totals. The old manual "read aloud" button can stay as a manual re-read.
+
+### Notes
+- ETA scales the **real** OSRM duration by the fraction of route remaining
+  (`durationMin * remainingM / totalM`). No invented speed.
+- Off-route recalculation fires after 3 consecutive off-route fixes (tunable
+  via `recalcAfterOffRouteFixes`) and calls `onRecalculate(currentPos)`.
+- If GPS is denied, `status === 'denied'` and `state` stays null — show
+  `nav.notice`, don't fake a position.
+
+---
+
+## 4. Backend env (optional, ops)
+
+| var | default | effect |
+|-----|---------|--------|
+| `OSRM_WALK_URL` | — | pedestrian OSRM server; enables real `walk` routing (`modeExact=true`). |
+| `OSRM_WALK_PROFILE` | `foot` | profile name on that server. |
+| `SAFETY_DENSITY_MIDPOINT` | `12` | weighted facilities/km scoring 50 on the density component. |
+| `SAFETY_DENSITY_WEIGHT` / `SAFETY_COVERAGE_WEIGHT` | `0.6` / `0.4` | score blend. |
+
+No secrets. RLS untouched. No destructive DB migrations.
+
+## 5. Tests
+- Server: `cd server && node --test` → 65/65.
+- Client (nav engine + check-in): `cd client && npm test` → 18/18.
+- Client build: `npm --prefix client run build` → clean.
+
+---
+
+# Phase 3 — SOS & live location
+
+## 3.1 Live-share persistence (new table — needs your approval before deploy)
+Share/tracking sessions were in-memory only, so a server restart killed active
+tracking links. They are now written through to a new **`share_sessions`**
+table (JSONB blob + `active`/`expires_at`/`drill` columns) and re-hydrated on
+startup, so a link survives a restart. Writes are throttled
+(`SHARE_PERSIST_INTERVAL_MS`, default 15s) with create/stop/arrival/expiry
+persisted immediately; ended/old rows are purged after 24h (now also from the
+DB). RLS denies all clients; only the service-role key touches it.
+
+> **Ops:** this is an **additive, non-destructive** migration. It is in
+> `server/supabase_schema.sql` but has **not** been applied to the live DB
+> (review hold). Apply it before deploying this branch, or hydrate/persist will
+> just log warnings (no crash).
+
+## 3.10 Practice (drill) mode + 3.5 arrival consent — client wiring
+`api.startShare` now takes two optional flags:
+
+```ts
+api.startShare({ destination, contactIds, drill, notifyOnArrival });
+```
+
+| flag              | effect |
+|-------------------|--------|
+| `drill: true`     | Practice run. The session tracks normally and the tracker page shows a **Practice** banner (`GET /api/share/:token` → `drill: true`). **The client MUST NOT open WhatsApp/SMS to real contacts in a drill** — this is how we satisfy "no real emergency messages during testing". The location-update response also echoes `drill` so the UI can keep enforcing it. |
+| `notifyOnArrival: true` | Records the traveller's consent to a safe-arrival notification. The location-update response includes `notifyOnArrival`; only send the arrival message to contacts when it is `true`. |
+
+Arrival itself is unchanged (3 consecutive accurate fixes within ~120 m).
+`updateShareLocation(...)` now returns `{ arrived, notifyOnArrival, drill, ... }`.
+
+## 3.6 Journey check-in reminders — hook
+Isolated, tested logic to remind the traveller to confirm she's OK:
+
+```ts
+const checkIn = useCheckInReminders({
+  enabled: isSharing,
+  intervalMin: 10,
+  onDue: () => {/* show a non-blocking "Are you OK?" prompt */},
+});
+// checkIn.due -> show prompt; checkIn.acknowledge() on "I'm OK".
+```
+Pure core in `src/services/checkIn.ts` (tested). The hook only raises `due`;
+the UI shows the prompt and decides what "I'm OK" / "Send SOS" do. No message
+is sent from the hook.
+
+## 3.7 Route deviation
+Use the Phase-1 `navEngine`/`useNavigation` `offRoute` signal for deviation
+during active navigation — no new API needed. For deviation while only sharing
+(not navigating), compare the latest fix to the planned route with
+`navEngine.computeNavState(route, pos).offRoute`.
+
+## 3.8 GPS denial / network interruptions
+- GPS denial: `useNavigation` reports `status: 'denied' | 'unavailable'` with a
+  ready message in `notice` — show it, never fake a position.
+- Network: `api.updateShareLocation` already treats 410/404 as a clean "ended".
+  For transient network errors it throws; the caller (sharing loop) should keep
+  the last fix queued and retry on the next tick rather than dropping sharing.
+  (Recommended: a small retry/backoff around the push call in the sharing loop.)
+
+## 3.3 / 3.4 Per-contact delivery status + retry (unchanged, stays honest)
+WhatsApp/SMS are manual/device channels, so delivery cannot be truly confirmed.
+Keep the existing SOSCenter behaviour: a contact is only marked **sent** after
+the user confirms, and a failed/again action simply re-opens that contact's
+message. Do **not** show "delivered" without genuine confirmation.
+
+## Verified & preserved (Codex)
+- Global SOS broadcasts: Socket.IO only emits into token/session-scoped rooms,
+  and only authenticated sockets may publish — no broadcast to unrelated users.
+- Trusted-contact DB permissions: intact (service-role grants in schema §14).
+
+## Phase 3 tests
+- Server: drill flag end-to-end, arrival consent, serialize/deserialize restart
+  round-trip (incl. ownership still enforced after restore), corrupt-row
+  rejection — in `server/test/sharing.test.js` (16 share/contact cases).
+- Client: check-in timing in `src/services/checkIn.test.ts`.

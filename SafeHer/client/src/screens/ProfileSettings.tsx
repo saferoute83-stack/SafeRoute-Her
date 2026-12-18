@@ -1,3 +1,4 @@
+import { FormDialog } from '../components/FormDialog';
 import React, { useState, useRef } from 'react';
 import { PrivacyInfo } from '../components/PrivacyInfo';
 import { Camera, ChevronRight, Info, LockKeyhole, LogOut, Map, Phone, Settings, SquarePen, UserRound } from 'lucide-react';
@@ -111,14 +112,14 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
       {/* Sub-modals for Profile settings */}
       {activeSubModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="max-h-[90svh] overflow-auto bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+        <FormDialog titleId="ProfileSettings-title" onClose={() => setActiveSubModal(null)}>
+          <div className="max-h-[90svh] overflow-auto bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100">
             <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-lg">
+              <h2 id="ProfileSettings-title" className="font-bold text-slate-900 text-lg">
                 {activeSubModal === 'privacy' && 'Privacy & Permissions'}
                 {activeSubModal === 'about' && 'About SafeHer Route'}
                 {activeSubModal === 'routes' && 'My Routes'}
-              </h3>
+              </h2>
               <button
                 onClick={() => setActiveSubModal(null)}
                 aria-label="Close dialog" className="h-10 w-10 text-slate-500 hover:text-slate-700 text-xl font-bold"
@@ -133,7 +134,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               <div className="space-y-2 text-xs text-slate-600">
                 <p className="font-semibold text-slate-800">SafeHer Route v2.0</p>
                 <p>Empowering women with secure mobility, live location sharing with trusted contacts, and quick access to emergency support. SafeHer is a safety aid, not a replacement for official emergency services.</p>
-                <p className="pt-2 text-slate-400">Built with React, Vite, TypeScript, Tailwind CSS, OpenStreetMap (Leaflet, OSRM, Nominatim), Node.js + Express, and Supabase.</p>
+                <p className="pt-2 text-slate-600">Built with React, Vite, TypeScript, Tailwind CSS, OpenStreetMap (Leaflet, OSRM, Nominatim), Node.js + Express, and Supabase.</p>
               </div>
             )}
 
@@ -152,7 +153,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               Close
             </button>
           </div>
-        </div>
+        </FormDialog>
       )}
     </div>
   );

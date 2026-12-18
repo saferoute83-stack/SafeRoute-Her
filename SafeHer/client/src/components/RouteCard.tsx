@@ -26,6 +26,7 @@ export function RouteCard({ route, selected, mobile, onSelect }: {
         <div className="flex-1">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <h2 className="font-bold tracking-tight">{name}</h2>
+            {route.data_complete === false && route.facilities_available && <span className="text-xs text-amber-800">Sampled data</span>}
             {kind === 'support' && <span className="trip-badge">Recommended</span>}
           </div>
           <p className="mt-1 text-xs leading-snug text-slate-600">{description}</p>

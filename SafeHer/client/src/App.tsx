@@ -8,14 +8,12 @@ import {
   Facility,
   TrustedContact,
   UserProfile,
-  LiveSession,
   UserRole,
   AppNotification
 } from './types';
 import { api, clearStoredSession, getAuthToken, SESSION_KEY, TOKEN_KEY, SessionExpiredError } from './services/api';
 import { coordinates, useDeviceLocation, type Point } from './useDeviceLocation';
 import type { RouteStop } from './services/placeSuggestions';
-import { socket } from './services/socket';
 import { primeNativeGeolocation } from './services/nativeGeo';
 
 import { Navbar } from './components/Navbar';
@@ -26,17 +24,22 @@ import { AddContactModal } from './components/AddContactModal';
 import { EditProfileModal } from './components/EditProfileModal';
 
 import { IntroScreen } from './screens/IntroScreen';
-import { HomeMap } from './screens/HomeMap';
-import { RouteOptions } from './screens/RouteOptions';
-import { LiveNavigation } from './screens/LiveNavigation';
-import { ShareLiveLocation } from './screens/ShareLiveLocation';
-import { NearbyFacilities } from './screens/NearbyFacilities';
+
+
+
+
 import { SOSCenter } from './screens/SOSCenter';
-import { ProfileSettings } from './screens/ProfileSettings';
+
 import { ContactsScreen } from './screens/ContactsScreen';
-import { AdminDashboard } from './screens/AdminDashboard';
+
 import { AuthScreen } from './screens/AuthScreen';
 
+const HomeMap = React.lazy(() => import('./screens/HomeMap').then(m => ({ default: m.HomeMap })));
+const RouteOptions = React.lazy(() => import('./screens/RouteOptions').then(m => ({ default: m.RouteOptions })));
+const LiveNavigation = React.lazy(() => import('./screens/LiveNavigation').then(m => ({ default: m.LiveNavigation })));
+const NearbyFacilities = React.lazy(() => import('./screens/NearbyFacilities').then(m => ({ default: m.NearbyFacilities })));
+const AdminDashboard = React.lazy(() => import('./screens/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
+const ProfileSettings = React.lazy(() => import('./screens/ProfileSettings').then(m => ({ default: m.ProfileSettings })));
 const emptyTrip: RouteResult & { loading: boolean } = {
   loading: false, routes: [], routingAvailable: true, safetyAvailable: false, corridorMeters: 500, disclaimer: ''
 };
@@ -68,7 +71,7 @@ export const App: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [profileAttempt, setProfileAttempt] = useState(0);
-  const [mode, setMode] = useState<TravelMode>('driving');
+  const [mode, setMode] = useState<TravelMode>('car');
   const pendingTrip = useRef<AbortController | null>(null);
   const [activeRoute, setActiveRoute] = useState<RouteOption | null>(null);
   const [routeStatus, setRouteStatus] = useState(emptyTrip);
@@ -77,12 +80,10 @@ export const App: React.FC = () => {
   const [facilitiesDegraded, setFacilitiesDegraded] = useState(false);
   const [contactStatus, setContactStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
-  const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
   const [searchedDestination, setSearchedDestination] = useState<{ name: string; coords: Point }>();
   const { origin, locating, notice, locate, selectOrigin } = useDeviceLocation(isAuthenticated);
   const userPosition = origin?.coords;
   const currentAddress = origin?.address || (userPosition ? coordinates(userPosition) : '');
-  const [simulatedPosition, setSimulatedPosition] = useState<Point>();
   const [facilitiesLoading, setFacilitiesLoading] = useState(false);
   const [facilitiesAttempt, retryFacilities] = React.useReducer(n => n + 1, 0);
 
@@ -168,15 +169,12 @@ export const App: React.FC = () => {
     return true;
   };
 
-  const [isSimulatingGps, setIsSimulatingGps] = useState(false);
-  const [batteryLevel, setBatteryLevel] = useState(72);
   const [notificationToast, setNotificationToast] = useState<string | null>(null);
 
   // Modal visibility states
   const [isAddContactModalOpen, setIsAddContactModalOpen] = useState(false);
   const [isEditProfileModalOpen, setIsEditProfileModalOpen] = useState(false);
   const [isSosModalOpen, setIsSosModalOpen] = useState(false);
-  const waypointIndexRef = useRef(0);
 
   const endSession = useCallback((expired: boolean) => {
     clearStoredSession();
@@ -191,13 +189,10 @@ export const App: React.FC = () => {
     settingsDialog.current?.close();
     setProfile(null);
     setContacts([]);
-    setLiveSession(null);
     setActiveRoute(null);
     setSearchedDestination(undefined);
-    setSimulatedPosition(undefined);
-    setIsSimulatingGps(false);
     pendingTrip.current?.abort();
-    setMode('driving');
+    setMode('car');
     setRouteStatus(emptyTrip);
     setNotificationToast(null);
   }, []);
@@ -257,14 +252,6 @@ export const App: React.FC = () => {
     return () => { cancelled = true; };
   }, [sessionUser, contactAttempt]);
 
-  // Loading a live session is independent of the profile and contacts.
-  useEffect(() => {
-    if (!sessionUser) return;
-    let cancelled = false;
-    api.getLiveSession('7f3a9d24').then((data) => { if (!cancelled) setLiveSession(data); });
-    return () => { cancelled = true; };
-  }, [sessionUser]);
-
   // Home and SOS share one lookup per area. Avoid requests for the overview
   // or GPS jitter and discard responses for a previously selected position.
   const nearbyLat = userPosition?.[0].toFixed(3);
@@ -286,31 +273,23 @@ export const App: React.FC = () => {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [isAuthenticated, nearbyLat, nearbyLng, facilitiesAttempt]);
 
-  // Real-time Socket.IO Listeners
+  // Load the notification connection only for a signed-in user.
   useEffect(() => {
-    // Real-time location stream from active traveler
-    socket.on('location_update', (data: any) => {
-      // A shared traveller's position is independent of this device's origin.
-      if (data.battery_percent !== undefined) {
-        setBatteryLevel(data.battery_percent);
-      }
-      if (data.current_address) {
-        setLiveSession((prev) => prev ? { ...prev, current_address: data.current_address } : null);
-      }
-    });
-
-    // A published announcement — the ONLY admin action that reaches users —
-    // refreshes the notification bell and shows a toast.
-    socket.on('announcement_published', (data: any) => {
-      refreshNotifications();
-      showToast(`📢 ${data?.title || 'New safety announcement'}`);
-    });
-
-    return () => {
-      socket.off('location_update');
-      socket.off('announcement_published');
-    };
-  }, []);
+    if (!isAuthenticated) return;
+    let closed = false;
+    let disconnect: (() => void) | undefined;
+    void import('./services/socket').then(({socket}) => {
+      if (closed) return;
+      const published = (data: { title?: string }) => {
+        refreshNotifications();
+        showToast(data?.title || 'New safety announcement');
+      };
+      socket.on('announcement_published', published);
+      socket.connect();
+      disconnect = () => { socket.off('announcement_published', published); socket.disconnect(); };
+    }).catch(() => { /* The notification poll is independent of Socket.IO. */ });
+    return () => { closed = true; disconnect?.(); };
+  }, [isAuthenticated]);
 
   // Pull the signed-in user's notifications (published announcements).
   const refreshNotifications = async () => {
@@ -347,45 +326,18 @@ export const App: React.FC = () => {
     }, 4500);
   };
 
-  // Live GPS Walk Simulation Loop
+  // Announce screen changes and keep keyboard focus out of the previous tab.
+  const main = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!isSimulatingGps || !activeRoute) return;
-
-    const coords = activeRoute.coordinates;
-    const interval = setInterval(() => {
-      waypointIndexRef.current = (waypointIndexRef.current + 1) % coords.length;
-      const nextPos = coords[waypointIndexRef.current];
-      setSimulatedPosition(nextPos);
-
-      // Decrement battery slightly during active GPS simulation
-      setBatteryLevel((prev) => Math.max(15, prev - 1));
-
-      // Broadcast via socket & server update
-      socket.emit('stream_location', {
-        sessionId: '7f3a9d24',
-        lat: nextPos[0],
-        lng: nextPos[1],
-        address: `Moving near waypoint ${waypointIndexRef.current + 1} on ${activeRoute.name}`,
-        battery: batteryLevel
-      });
-
-      api.updateLiveSession('7f3a9d24', {
-        current_lat: nextPos[0],
-        current_lng: nextPos[1],
-        battery_percent: batteryLevel
-      });
-    }, 3000);
-
-    return () => clearInterval(interval);
-  }, [isSimulatingGps, activeRoute, batteryLevel]);
-
-  const handleToggleGps = () => {
-    setIsSimulatingGps((prev) => !prev);
-    showToast(!isSimulatingGps ? '▶ Started Live GPS Walk Simulation' : '⏹ Stopped GPS Simulation');
-  };
+    document.title = 'SafeHer Route · ' + (showIntro ? 'Welcome' : currentScreen === 'auth' ? 'Sign in' :
+      currentScreen === 'sos' ? 'SOS' : currentScreen[0].toUpperCase() + currentScreen.slice(1));
+    if (!document.querySelector('dialog[open]')) main.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [currentScreen, showIntro]);
 
   return (
     <div className="min-h-screen bg-[#fcfdfd] text-slate-800 font-sans antialiased relative selection:bg-brand-500 selection:text-white">
+      <a href="#web-main" className="skip-content">Skip to content</a>
       <SettingsDialog dialog={settingsDialog} currentScreen={currentScreen} onNavigate={setCurrentScreen} />
 
       {/* Desktop left sidebar (lg+), authenticated app only */}
@@ -430,7 +382,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Dynamic Screen View based on currentScreen */}
-      <main className={`flex-1 flex flex-col ${showIntro || currentScreen === 'auth' ? '' : 'pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0'}`}>
+      <main ref={main} id="web-main" tabIndex={-1} className={`flex-1 flex flex-col ${showIntro || currentScreen === 'auth' ? '' : 'pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0'}`}>
         {!isAuthenticated && showIntro ? (
           <IntroScreen onGetStarted={() => setShowIntro(false)} />
         ) : !isAuthenticated || currentScreen === 'auth' ? (
@@ -468,6 +420,7 @@ export const App: React.FC = () => {
               onRefreshContacts={handleRefreshContacts}
               showToast={showToast}
             />
+            <React.Suspense fallback={<p role="status" className="p-6 text-center text-slate-700">Loading screen…</p>}>
             {currentScreen === 'home' && (
               <HomeMap
                 mode={mode}
@@ -509,10 +462,14 @@ export const App: React.FC = () => {
                 mode={mode}
                 onNavigate={setCurrentScreen}
                 activeRoute={activeRoute || routes[0]}
-                userPosition={(isSimulatingGps && simulatedPosition) || userPosition || (activeRoute || routes[0]).coordinates[0]}
+                origin={origin}
+                onLocate={locate}
+                locationNotice={notice}
                 destination={searchedDestination}
-                isSimulating={isSimulatingGps}
-                positionLabel={origin?.source === 'device' ? (notice ? 'Last device location' : 'Device location') : 'Selected starting point'}
+                onReroute={result => {
+                  setRouteStatus({ ...result, loading: false });
+                  setActiveRoute(result.routes.find(r => r.is_recommended) || result.routes[0]);
+                }}
               />
             ) : currentScreen === 'navigation' ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center p-10">
@@ -528,27 +485,6 @@ export const App: React.FC = () => {
                 </button>
               </div>
             ) : null}
-
-            {currentScreen === 'share' && (origin?.source !== 'device' || notice || locating ? (
-              <div className="mx-auto max-w-sm space-y-4 p-6 text-center">
-                <p>{notice || 'Confirm your device location before sharing it.'}</p>
-                <button type="button" className="primary-action" disabled={locating} onClick={locate}>
-                  {locating ? 'Locating…' : 'Locate me'}
-                </button>
-              </div>
-            ) : (
-              <ShareLiveLocation
-                onNavigate={setCurrentScreen}
-                session={liveSession}
-                contacts={contacts}
-                userPosition={userPosition}
-                currentAddress={currentAddress}
-                onStopSharing={() => {
-                  setLiveSession((prev) => prev ? { ...prev, is_active: false } : null);
-                  showToast('Live location sharing has stopped.');
-                }}
-              />
-            ))}
 
             {currentScreen === 'facilities' && (
               <NearbyFacilities
@@ -635,6 +571,7 @@ export const App: React.FC = () => {
                 </div>
               )
             )}
+            </React.Suspense>
           </>
         )}
       </main>

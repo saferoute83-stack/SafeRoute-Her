@@ -1,0 +1,182 @@
+// APP=http://127.0.0.1:5221 BROWSER=firefox node tests/web-journey.cjs
+// All devices, profiles and messaging endpoints are local fixtures. Set AXE=1 to audit each view.
+const assert = require('node:assert/strict');
+const engine = process.env.BROWSER || 'chromium';
+const app = new URL(process.env.APP || 'http://127.0.0.1:5000');
+const dark = !!process.env.DARK;
+const audit = !!process.env.AXE;
+const findings = [];
+const line = [[13,80],[13,80.01],[13,80.02]];
+const base = {
+  id: 'route-0', name: 'Fastest Route', distanceKm: 2.17, durationMin: 10, score: null,
+  waypoints: line, steps: [
+    {text:'depart straight',distance:'1084 m',distanceM:1084,location:line[0]},
+    {text:'turn left onto Station Road',distance:'1084 m',distanceM:1084,location:line[1]},
+    {text:'arrive at Tower Park',distance:'0 m',distanceM:0,location:line[2]}
+  ]
+};
+
+async function exercise(browser) {
+  const width = Number(process.env.WIDTH || 1366);
+  const page = await browser.newPage({ viewport:{width,height:width < 600 ? 780 : 850},reducedMotion:'reduce' });
+  const errors = [], queries = [], shares = [], fixes = [];
+  page.setDefaultTimeout(30000);
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(dark => {
+    if (dark) localStorage.setItem('safeher_theme','dark');
+    const watchers = new Map();
+    let id = 0, clock = Date.now();
+    window.events = [];
+    window.open = url => { window.events.push(url); return {location:{},close(){}}; };
+    window.SpeechSynthesisUtterance = class { constructor(text) {this.text=text;} };
+    window.spoken = [];
+    Object.defineProperty(window,'speechSynthesis',{value:{speak(u){window.spoken.push(u.text);},cancel(){}}});
+    const fix = (latitude=13,longitude=80,accuracy=6) => ({coords:{latitude,longitude,accuracy},timestamp: ++clock});
+    window.moveDevice = (...coords) => watchers.forEach(cb=>cb(fix(...coords)));
+    Object.defineProperty(navigator,'geolocation',{value:{
+      getCurrentPosition(cb){setTimeout(()=>cb(fix()),1);},
+      watchPosition(cb){watchers.set(++id,cb);return id;}, clearWatch(n){watchers.delete(n);}
+    }});
+  },dark);
+  await page.route('**/*', async route => {
+    const url=new URL(route.request().url()), path=url.pathname;
+    if (url.hostname==='tile.openstreetmap.org') return route.fulfill({contentType:'image/svg+xml',
+      body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'});
+    if (url.origin !== app.origin || path.startsWith('/socket.io')) return route.abort();
+    if (!path.startsWith('/api/')) return route.continue();
+    const json={success:true,facilities:[],notifications:[],contacts:[{id:'1',name:'Test Contact',phone:'+12025550123',is_active:true}]};
+    if (path==='/api/profile') json.profile={id:'demo',full_name:'Test User',email:'test@example.org',phone:'+12025550121'};
+    if (path==='/api/geo/reverse') json.place={city:'Chennai'};
+    if (path==='/api/geo/search') json.results=[{name:'Tower Park',lat:13,lng:80.02}];
+    if (path==='/api/routes/calculate') {
+      const q = Object.fromEntries(url.searchParams);
+      queries.push(q);
+      const waypoints = [[+q.startLat,+q.startLng],...line.slice(1)];
+      Object.assign(json,{routes:[{...base,waypoints}],mode:'car',modeExact:true,modeApplied:'driving',routingAvailable:true});
+    }
+    if (path==='/api/share') {
+      const body=route.request().postDataJSON();
+      shares.push(body);
+      Object.assign(json,{token:'fixture',trackingUrl:'https://example.invalid/t/fixture',drill:body.drill,notifyOnArrival:body.notifyOnArrival});
+    }
+    if (path.endsWith('/location')) {fixes.push(route.request().postDataJSON()); json.active=true;}
+    return route.fulfill({json});
+  });
+  const button = name => page.getByRole('button',{name,exact:typeof name==='string'}).first();
+  const tab = async name => page.getByRole('navigation',{name:'Main'}).getByRole('button',{name,exact:true}).click();
+  async function check(name) {
+    if (await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth+1)) throw Error('Overflow on '+name);
+    if (!audit) return;
+    if (!await page.evaluate(()=>!!window.axe)) await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
+    const result = await page.evaluate(async () => {
+      const r=await window.axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+      return r.violations.map(v=>[v.id,v.nodes.map(n=>[n.target.join(' '),n.failureSummary.slice(0,165)])]);
+    });
+    console.log(name,JSON.stringify(result));
+    if (result.length) findings.push([name,result]);
+  }
+
+  await page.goto(app.href,{waitUntil:'domcontentloaded'});
+  await button(/Get Started/i).waitFor();
+  await check('intro');
+  await button(/Get Started/i).click();
+  await button('Create Account').waitFor();
+  await check('login');
+  await button('Create Account').click();
+  await page.locator('#password-checks').waitFor();
+  await check('signup');
+
+  await page.evaluate(()=>{
+    localStorage.setItem('safeher_user_session',JSON.stringify({id:'demo',role:'user'}));
+    localStorage.setItem('safeher_token','demo');
+  });
+  await page.reload({waitUntil:'domcontentloaded'});
+  await button('Find Routes').waitFor();
+  await check('home');
+  await tab('Nearby');
+  await page.getByText('Nearby Facilities',{exact:true}).waitFor();
+  await check('nearby');
+  await tab('Profile');
+  await button(/Edit Profile/).waitFor();
+  await check('profile');
+  await button(/Edit Profile/).click();
+  await page.getByText(/Edit Profile & Details/).waitFor();
+  await check('edit-profile');
+  await button('Cancel').click();
+  await button(/Trusted Contacts/).click();
+  await button(/Add Contact/).waitFor();
+  await check('contacts');
+  await button(/Add Contact/).click();
+  await page.locator('#contact-name').waitFor();
+  await check('add-contact');
+  await button('Cancel').click();
+  await page.getByTitle('Edit',{exact:true}).first().click();
+  await page.getByText('Edit Trusted Contact').waitFor();
+  await check('edit-contact');
+  await button('Cancel').click();
+  if(width>=1024) {
+    await button('Settings').click();
+    await button('Close settings').waitFor();
+    await check('settings');
+    await page.keyboard.press('Escape');
+  }
+  await tab('SOS');
+  await button('Trigger Emergency SOS').waitFor();
+  await check('sos');
+  await button('Trigger Emergency SOS').click();
+  await button('Open Actions Now').click();
+  await button(/Dismiss/).waitFor();
+  await check('emergency');
+  await button(/Dismiss/).click();
+  if (await button('Start practice').count()) {
+    await button('Start practice').click();
+    await button('End practice').waitFor();
+    assert.equal(shares[0].drill,true);
+    assert.deepEqual(shares[0].contactIds,[]);
+    assert.equal(fixes.length,1);
+    await button('End practice').click();
+    await button('Start practice').waitFor();
+  }
+  assert.deepEqual(await page.evaluate(()=>window.events),[]);
+  await tab('Home');
+  const dest=page.getByLabel('Destination address or place');
+  await dest.fill('Tower Park');
+  await dest.press('Enter');
+  await button('Start Navigation').waitFor();
+  await check('routes');
+  await button('Start Navigation').click();
+  await button('End Navigation').waitFor();
+  await check('guidance');
+  await button('All directions').click();
+  await check('steps');
+  await button('Close directions').click();
+  await button('Automatic voice guidance').click();
+  const move = async (...fix)=>page.evaluate(args=>window.moveDevice(...args),fix);
+  await move(13,80.0095);
+  await page.waitForFunction(()=>window.spoken.some(text=>/In .*turn left onto Station Road/i.test(text)));
+  await move(13,80.0101);
+  await page.getByText('5 min',{exact:true}).waitFor();
+  await move(13.02,80.011,450);
+  await page.getByText(/GPS accuracy is too low/).waitFor();
+  assert.equal(queries.length,1);
+  await move(13.02,80.011);
+  await page.getByText(/Off route/).first().waitFor();
+  await move(13.02,80.011);
+  await page.waitForTimeout(100);
+  assert.equal(queries.length,1);
+  await move(13.02,80.011);
+  await page.getByText('Time left',{exact:true}).waitFor();
+  assert.equal(queries.length,2);
+  assert.equal(queries[1].startLat,'13.02');
+  assert.equal(queries[1].destName,'Tower Park');
+  await move(13,80.02);
+  await page.getByText('Arrived',{exact:true}).waitFor();
+  assert.deepEqual(errors,[]);
+  assert.equal(findings.length,0,'See WCAG violations above');
+  console.log(engine,width,dark?'dark':'light','passed');
+}
+
+(async()=>{
+  const browser=await require('playwright')[engine].launch(engine==='chromium'?{executablePath:process.env.CHROMIUM_PATH}: {});
+  try {await exercise(browser);} finally {await browser.close();}
+})().catch(e=>{console.error(e); process.exitCode=1;});

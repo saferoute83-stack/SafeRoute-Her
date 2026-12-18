@@ -55,7 +55,7 @@ async function exercise(browser, width, height, dark) {
     if (path === '/api/geo/reverse') json.place = {city:'Chennai'};
     if (path === '/api/geo/search') json.results = [{name:'Tower Park',lat:13.09,lng:80.21}];
     if (path === '/api/routes/calculate') {
-      const {mode = 'driving', destName} = Object.fromEntries(url.searchParams);
+      const {mode = 'car', destName} = Object.fromEntries(url.searchParams);
       queries.push({mode,destName});
       Object.assign(json, {routingAvailable:true, safetyAvailable:true, routes});
       if (mode === 'two_wheeler') {
@@ -64,7 +64,7 @@ async function exercise(browser, width, height, dark) {
         json.routes = [routes[0]];
       }
       // A legacy server silently returns driving geometry for a walking request.
-      if (mode === 'walking' && walkingReady) json.mode = mode;
+      if (mode === 'walk') Object.assign(json, {mode, modeExact: walkingReady, modeApplied: walkingReady ? 'foot' : 'driving'});
       if (incomplete) json.routes = [routes[0], { ...routes[1], score:null, safetyAvailable:false }];
     }
     return route.fulfill({json});
@@ -138,7 +138,7 @@ async function exercise(browser, width, height, dark) {
   await button('Find Routes').waitFor();
   assert.ok(await mode('Walk').isChecked());
   assert.equal(await dest.inputValue(),'Tower Park');
-  assert.deepEqual(queries.map(q => q.mode), ['walking','two_wheeler','driving','walking']);
+  assert.deepEqual(queries.map(q => q.mode), ['walk','two_wheeler','car','walk']);
   assert.ok(queries.every(q => q.destName === 'Tower Park'));
   if (width === 1366) {
     await choose('Two-wheeler');
@@ -149,7 +149,7 @@ async function exercise(browser, width, height, dark) {
     await page.locator('.trip-detail').getByText(/Two-wheeler/).waitFor();
     incomplete = true;
     await choose('Car');
-    await page.getByText(/Some support scores are missing/).waitFor();
+    await page.getByText(/Support data is incomplete/).waitFor();
     assert.equal(await page.getByText('Recommended',{exact:true}).count(),0);
     assert.equal(await cards.count(),2);
     assert.equal(await cards.filter({ hasText: 'Alternative Route' }).getByText('82/100').count(),1);

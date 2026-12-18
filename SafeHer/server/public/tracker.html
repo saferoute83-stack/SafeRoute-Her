@@ -56,12 +56,13 @@
       <h1>SafeHer Route · Live Location</h1>
       <p id="subtitle">Connecting…</p>
     </div>
-    <div class="live-badge"><span class="dot" id="statusDot"></span><span id="statusText">LIVE</span></div>
+    <div class="live-badge"><span class="dot" id="statusDot"></span><span id="statusText" role="status">WAITING…</span></div>
   </header>
 
   <div id="map"></div>
 
   <div class="panel">
+    <p id="practice" hidden role="status"><strong>Practice session · No emergency messages</strong></p>
     <div class="who" id="who">Locating…</div>
     <div class="meta">
       <span>Updated <b id="updated">—</b></span>
@@ -106,6 +107,7 @@
     function showOverlay(title, msg, isError) {
       ended = true;
       if (pollTimer) clearInterval(pollTimer);
+      if (staleTimer) clearInterval(staleTimer);
       el('overlay').classList.toggle('err', !!isError);
       el('overlayIcon').textContent = isError ? '⚠' : '✓';
       el('overlayTitle').textContent = title;
@@ -166,10 +168,13 @@
     function render(lat, lng, acc) { usingGoogle ? renderGoogle(lat, lng, acc) : renderLeaflet(lat, lng, acc); }
 
     // ---- data ----
+    var owner = 'A SafeHer user';
     function applyView(v) {
       if (ended) return;
       el('subtitle').textContent = 'Sharing live location';
-      el('who').innerHTML = '<span>' + (v.ownerName || 'A SafeHer user') + '</span> is sharing their live location';
+      if (v.ownerName) owner = v.ownerName;
+      if (v.drill === true) el('practice').hidden = false;
+      el('who').textContent = owner + ' is sharing their live location';
       if (v.destination && v.destination.name) { el('destWrap').style.display = ''; el('dest').textContent = v.destination.name; }
       if (v.current && typeof v.current.lat === 'number') {
         lastUpdate = v.updatedAt || Date.now();
@@ -178,7 +183,7 @@
         el('openMaps').href = 'https://www.google.com/maps/search/?api=1&query=' + v.current.lat + ',' + v.current.lng;
         render(v.current.lat, v.current.lng, v.current.accuracy);
       } else {
-        el('who').innerHTML = '<span>' + (v.ownerName || 'A SafeHer user') + '</span> is sharing — waiting for first GPS fix…';
+        el('who').textContent = owner + ' is sharing — waiting for first GPS fix…';
       }
       setStatus(true);
     }
@@ -213,7 +218,7 @@
           try {
             var sock = io({ reconnection: true });
             sock.on('connect', function () { sock.emit('join_track', token); });
-            sock.on('track_update', function (p) { if (p && p.token === token && p.current) applyView({ ownerName: el('who').textContent, current: p.current, updatedAt: Date.now(), destination: null }); });
+            sock.on('track_update', function (p) { if (p && p.token === token && p.current) applyView({ current: p.current, updatedAt: Date.now(), destination: null }); });
             sock.on('track_ended', function (p) { if (p && p.token === token) showOverlay('Sharing ended', 'The user has stopped sharing their live location.', false); });
           } catch (e) { /* ignore, polling covers it */ }
         }

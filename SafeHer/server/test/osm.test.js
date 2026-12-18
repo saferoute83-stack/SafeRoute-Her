@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { haversineMeters, pointToPolylineMeters, downsamplePolyline } from '../src/osm/geo.js';
+import { haversineMeters, pointToPolylineMeters, downsamplePolyline, polylineLengthMeters } from '../src/osm/geo.js';
 import { parseElements } from '../src/osm/overpass.js';
-import { scoreRoute, facilitiesInCorridor, countByCategory, rankBySafety, getWeights } from '../src/osm/safety.js';
+import { scoreRoute, facilitiesInCorridor, countByCategory, rankBySafety, getWeights, dedupeById } from '../src/osm/safety.js';
+import { resolveMode, TRAVEL_MODES } from '../src/osm/osrm.js';
 
 test('haversineMeters is ~0 for identical points and ~111km per degree lat', () => {
   assert.equal(Math.round(haversineMeters(13.08, 80.21, 13.08, 80.21)), 0);
@@ -94,4 +95,105 @@ test('countByCategory tallies per category', () => {
   ]);
   assert.equal(counts.Police, 2);
   assert.equal(counts.Pharmacies, 1);
+});
+
+// ---------------------------------------------------------------------------
+// Phase 2 regressions: length-normalised scoring, dedup, geometry length.
+// ---------------------------------------------------------------------------
+
+test('polylineLengthMeters sums great-circle hops along the line', () => {
+  const line = [[13.0, 80.00], [13.0, 80.02]]; // ~2.17 km east-west at lat 13
+  const m = polylineLengthMeters(line);
+  assert.ok(m > 2100 && m < 2250, `~2.17km expected, got ${m}`);
+  assert.equal(polylineLengthMeters([[13, 80]]), 0, 'single point has no length');
+});
+
+test('scoreRoute is length-normalised: a longer route with MORE facilities but LOWER density does not win', () => {
+  const police = (lng, id) => ({ id, category: 'Police', lat: 13.0, lng });
+
+  // Short, dense route (~540 m) with 4 police tightly spaced.
+  const shortLine = [[13.0, 80.000], [13.0, 80.005]];
+  const shortFacs = [
+    police(80.0007, 'n/1'), police(80.0020, 'n/2'),
+    police(80.0033, 'n/3'), police(80.0046, 'n/4')
+  ];
+  const shortRoute = scoreRoute({ polyline: shortLine, facilities: shortFacs });
+
+  // Long, sparse route (~4.3 km) with 6 police spread thin.
+  const longLine = [[13.0, 80.000], [13.0, 80.040]];
+  const longFacs = [
+    police(80.003, 'n/5'), police(80.010, 'n/6'), police(80.017, 'n/7'),
+    police(80.024, 'n/8'), police(80.031, 'n/9'), police(80.038, 'n/10')
+  ];
+  const longRoute = scoreRoute({ polyline: longLine, facilities: longFacs });
+
+  assert.ok(longRoute.policeCount > shortRoute.policeCount, 'the long route really does have more facilities');
+  assert.ok(shortRoute.density > longRoute.density, 'short route is denser (per km)');
+  assert.ok(
+    shortRoute.score > longRoute.score,
+    `denser short route must score higher (short ${shortRoute.score} vs long ${longRoute.score})`
+  );
+});
+
+test('scoreRoute exposes length-normalised fields and stays 0-100', () => {
+  const line = [[13.0, 80.00], [13.0, 80.01]];
+  const r = scoreRoute({ polyline: line, facilities: [
+    { id: 'n/11', category: 'Police', lat: 13.0, lng: 80.005 }
+  ] });
+  assert.ok(r.lengthKm > 0, 'lengthKm computed');
+  assert.ok(r.density >= 0 && Number.isFinite(r.density));
+  assert.ok(r.densityScore >= 0 && r.densityScore <= 100);
+  assert.ok(r.score >= 0 && r.score <= 100);
+});
+
+test('dedupeById collapses the same OSM id, keeps id-less items', () => {
+  const list = [
+    { id: 'node/1', category: 'Police', lat: 13, lng: 80 },
+    { id: 'node/1', category: 'Police', lat: 13, lng: 80 },   // same id -> dropped
+    { id: 'node/2', category: 'Hospitals', lat: 13, lng: 80 },
+    { category: 'Pharmacies', lat: 13, lng: 80 },             // no id -> kept
+    { category: 'Pharmacies', lat: 13, lng: 80 }              // no id -> kept
+  ];
+  const out = dedupeById(list);
+  assert.equal(out.length, 4, 'one duplicate id removed, id-less kept');
+});
+
+test('scoreRoute does not double-count a facility returned twice (same id)', () => {
+  const line = [[13.0, 80.00], [13.0, 80.02]];
+  const dup = { id: 'node/42', category: 'Police', lat: 13.0, lng: 80.01 };
+  const r = scoreRoute({ polyline: line, facilities: [dup, { ...dup }] });
+  assert.equal(r.policeCount, 1, 'the same police station counted once');
+});
+
+// ---------------------------------------------------------------------------
+// Phase 1 regressions: travel-mode resolution (honest, never fabricated).
+// ---------------------------------------------------------------------------
+
+test('resolveMode: car and two_wheeler use the driving network exactly', () => {
+  for (const mode of ['car', 'two_wheeler']) {
+    const r = resolveMode(mode);
+    assert.equal(r.mode, mode);
+    assert.equal(r.exact, true, `${mode} travels the real road network`);
+    assert.equal(typeof r.profile, 'string');
+    assert.equal(typeof r.url, 'string');
+  }
+});
+
+test('resolveMode: unknown mode falls back to car', () => {
+  assert.equal(resolveMode('rocket').mode, 'car');
+  assert.equal(resolveMode(undefined).mode, 'car');
+});
+
+test('resolveMode: walk degrades to driving (exact=false) when no pedestrian router is configured', () => {
+  // The default config has no OSRM_WALK_URL, so walking cannot be routed
+  // natively — we must flag the degrade rather than fake a walking route.
+  const r = resolveMode('walk');
+  assert.equal(r.mode, 'walk');
+  if (!process.env.OSRM_WALK_URL) {
+    assert.equal(r.exact, false, 'degraded walk route must be flagged, never faked');
+  }
+});
+
+test('TRAVEL_MODES advertises exactly the three supported modes', () => {
+  assert.deepEqual([...TRAVEL_MODES].sort(), ['car', 'two_wheeler', 'walk']);
 });

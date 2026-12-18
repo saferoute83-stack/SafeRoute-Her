@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { fetchRouteAlternatives } from '../osm/osrm.js';
-import { facilitiesAlongPolyline } from '../osm/overpass.js';
+import { fetchRouteAlternatives, resolveMode, TRAVEL_MODES } from '../osm/osrm.js';
+import { facilitiesAlongRouteResilient } from '../osm/overpass.js';
 import { scoreRoute, rankBySafety, getWeights } from '../osm/safety.js';
 
 const router = Router();
@@ -22,18 +22,23 @@ function fmtMin(min) { return `${min} min${min === 1 ? '' : 's'}`; }
 
 // GET /api/routes/calculate — real road-network routing + real corridor safety.
 router.get('/calculate', async (req, res) => {
-  const { startLat, startLng, endLat, endLng, destName } = req.query;
+  const { startLat, startLng, endLat, endLng, destName, mode } = req.query;
   const start = [parseFloat(startLat), parseFloat(startLng)];
   const end = [parseFloat(endLat), parseFloat(endLng)];
   if (start.some(Number.isNaN) || end.some(Number.isNaN)) {
     return res.status(400).json({ success: false, error: 'Valid start and end coordinates are required.' });
   }
   const targetName = (destName || 'your destination').toString().slice(0, 120);
+  // Travel mode: 'car' | 'two_wheeler' | 'walk' (defaults to car). resolveMode
+  // maps it to the OSRM profile actually used; modeApplied may differ from the
+  // request when the configured router only offers driving — we never fake a
+  // walking/two-wheeler route, we report which profile really served it.
+  const travel = resolveMode(mode);
 
   // 1. Real routing (no fabrication). If this fails there is nothing to show.
   let alternatives;
   try {
-    alternatives = await fetchRouteAlternatives(start, end, { alternatives: true });
+    alternatives = await fetchRouteAlternatives(start, end, { alternatives: true, profile: travel.profile, url: travel.url });
   } catch (err) {
     return res.status(503).json({
       success: false,
@@ -43,16 +48,20 @@ router.get('/calculate', async (req, res) => {
   }
   const candidates = alternatives.slice(0, 3);
 
-  // 2. Real facilities along each route's corridor (best-effort; may degrade).
+  // 2. Real facilities along each route's corridor (best-effort; may degrade to
+  //    sampled point queries). null = unknown source failure, NOT zero.
   const corridorFacilities = await Promise.all(candidates.map((r) =>
-    facilitiesAlongPolyline(r.coordinates, CORRIDOR_M).catch(() => null) // null = unknown, NOT zero
+    facilitiesAlongRouteResilient(r.coordinates, CORRIDOR_M).catch(() => null)
   ));
 
   // 3. Score each route from real counts (null score when facilities unknown).
   const scored = candidates.map((r, i) => {
     const facs = corridorFacilities[i];
-    if (facs === null) return { ...r, score: null, counts: {}, facilities: [] };
-    return { ...r, ...scoreRoute({ polyline: r.coordinates, facilities: facs, corridorM: CORRIDOR_M }) };
+    if (facs === null) {
+      return { ...r, score: null, counts: {}, facilities: [], facilitiesAvailable: false, dataComplete: false };
+    }
+    const s = scoreRoute({ polyline: r.coordinates, facilities: facs.facilities, corridorM: CORRIDOR_M });
+    return { ...r, ...s, facilitiesAvailable: true, dataComplete: facs.complete };
   });
 
   // Only claim a safety comparison when EVERY route was scored — otherwise the
@@ -70,8 +79,8 @@ router.get('/calculate', async (req, res) => {
     const isRecommended = r === recommended;
     let name, tagline;
     if (isRecommended && safetyAvailable) {
-      name = 'Safest Route';
-      tagline = `Most safety facilities along the way to ${targetName}`;
+      name = 'Support-Facility-Based Route';
+      tagline = `Best access to nearby support facilities on the way to ${targetName}`;
     } else if (r === fastestId) {
       name = 'Fastest Route';
       tagline = `Lowest travel time to ${targetName}`;
@@ -96,6 +105,8 @@ router.get('/calculate', async (req, res) => {
       durationMin: r.durationMin,
       score: r.score,                       // null when safety data unavailable
       coveragePct: r.coveragePct ?? null,   // % of route with support nearby (null if unknown)
+      facilitiesAvailable: r.facilitiesAvailable,  // false = source failed (unknown), not "zero"
+      dataComplete: r.dataComplete,         // false = assembled from point samples (gaps possible)
       safetyAvailable,
       color: pal.color,
       glowColor: pal.glowColor,
@@ -122,6 +133,10 @@ router.get('/calculate', async (req, res) => {
     weights: getWeights(),
     disclaimer: SAFETY_DISCLAIMER,
     targetName,
+    mode: travel.mode,               // the travel mode interpreted from the request
+    modeApplied: travel.profile,     // the OSRM profile that actually served it
+    modeExact: travel.exact,         // false when the router fell back to driving
+    availableModes: TRAVEL_MODES,
     routes
   });
 });

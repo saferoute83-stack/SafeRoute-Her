@@ -6,7 +6,7 @@
 // score is derived only from counts of real OpenStreetMap facilities within the
 // corridor — never from invented numbers.
 
-import { pointToPolylineMeters, haversineMeters } from './geo.js';
+import { pointToPolylineMeters, haversineMeters, polylineLengthMeters } from './geo.js';
 
 // Default weights (configurable via SAFETY_WEIGHTS env as JSON).
 const DEFAULT_WEIGHTS = {
@@ -20,8 +20,17 @@ const DEFAULT_WEIGHTS = {
   'Petrol Stations': 2
 };
 
-// Saturation constant: weighted-count at which a route scores 50/100.
-const SCORE_MIDPOINT = Number(process.env.SAFETY_SCORE_MIDPOINT || 28);
+// Saturation constant for facility DENSITY (weighted points per kilometre) at
+// which the density component scores 50/100. Density — not an absolute count —
+// is used so a longer route is not rewarded simply for sweeping more facilities.
+const DENSITY_MIDPOINT = Number(process.env.SAFETY_DENSITY_MIDPOINT || 12);
+
+// How the final 0-100 score blends the two length-normalised signals:
+//   densityScore  — weighted facilities per km (quality/amount of support)
+//   coveragePct   — share of the route that actually has support nearby
+// Both are already independent of route length. Weights sum to 1.
+const DENSITY_WEIGHT = Number(process.env.SAFETY_DENSITY_WEIGHT || 0.6);
+const COVERAGE_WEIGHT = Number(process.env.SAFETY_COVERAGE_WEIGHT || 0.4);
 
 // Coverage radius: a point on the route is "covered" when a real support
 // facility sits within this many metres of it.
@@ -78,20 +87,35 @@ export function routeCoveragePct(polyline, inCorridor, radiusM = COVERAGE_RADIUS
 }
 
 // Compute the 0-100 safety score and a breakdown for a route.
+//
+// The score is length-normalised: it blends facility DENSITY (weighted support
+// per km) with coverage (share of the route that has support nearby). This is
+// deliberate — ranking on an absolute count would hand a better score to any
+// route that is simply longer and therefore passes more facilities.
 export function scoreRoute({ polyline, facilities, corridorM = 500, weights = getWeights() }) {
   const inCorridor = facilitiesInCorridor(polyline, facilities, corridorM);
-  const counts = countByCategory(inCorridor);
+  // Guard against the same real facility being counted twice (e.g. unioned from
+  // a corridor query and a point-fallback query); dedup by stable OSM id.
+  const deduped = dedupeById(inCorridor);
+  const counts = countByCategory(deduped);
 
   let weighted = 0;
   for (const [cat, n] of Object.entries(counts)) {
     weighted += (weights[cat] || 0) * n;
   }
-  const score = Math.round((100 * weighted) / (weighted + SCORE_MIDPOINT));
-  const coveragePct = routeCoveragePct(polyline, inCorridor);
+
+  // Length in km (floor at 100 m so a degenerate/near-zero route can't blow the
+  // density up). Density = weighted support points per km.
+  const lengthKm = Math.max(0.1, polylineLengthMeters(polyline) / 1000);
+  const density = weighted / lengthKm;
+  const densityScore = 100 * density / (density + DENSITY_MIDPOINT);
+
+  const coveragePct = routeCoveragePct(polyline, deduped);
+  const score = Math.round(DENSITY_WEIGHT * densityScore + COVERAGE_WEIGHT * coveragePct);
 
   const nearest = (cat) => {
     let best = null;
-    for (const f of inCorridor) {
+    for (const f of deduped) {
       if (f.category !== cat) continue;
       if (best === null || f.corridor_distance_m < best) best = f.corridor_distance_m;
     }
@@ -101,6 +125,9 @@ export function scoreRoute({ polyline, facilities, corridorM = 500, weights = ge
   return {
     score,
     coveragePct,
+    lengthKm: Number(lengthKm.toFixed(2)),
+    density: Number(density.toFixed(2)),
+    densityScore: Math.round(densityScore),
     weightedPoints: Number(weighted.toFixed(1)),
     counts,
     policeCount: counts['Police'] || 0,
@@ -113,8 +140,26 @@ export function scoreRoute({ polyline, facilities, corridorM = 500, weights = ge
     petrolCount: counts['Petrol Stations'] || 0,
     nearestPoliceM: nearest('Police'),
     nearestHospitalM: nearest('Hospitals'),
-    facilities: inCorridor
+    facilities: deduped
   };
+}
+
+// Remove repeated facilities by stable OSM id — the same real place returned by
+// both the corridor query and a point-fallback query. Items without an id are
+// kept as-is: every real OSM element carries a unique `type/id`, so collapsing
+// id-less items (or ones that merely share rounded coordinates, e.g. a pharmacy
+// inside a hospital) would under-count genuinely distinct facilities.
+export function dedupeById(facilities) {
+  const seen = new Set();
+  const out = [];
+  for (const f of facilities || []) {
+    if (f.id != null) {
+      if (seen.has(f.id)) continue;
+      seen.add(f.id);
+    }
+    out.push(f);
+  }
+  return out;
 }
 
 // Pick the safest route (highest score; ties broken by shorter duration).

@@ -193,3 +193,71 @@ test('share: ended sessions + history are purged after 24h', () => {
   assert.ok(purged >= 1, 'at least one old session purged');
   assert.equal(db.getShareSession(s.token), null, 'session and its history are gone');
 });
+
+// ---------------------------------------------------------------------------
+// Phase 3: practice/drill mode, arrival consent, restart persistence.
+// ---------------------------------------------------------------------------
+
+test('share: a normal session is not a drill and has no arrival consent by default', () => {
+  const s = db.createShareSession('owner-p1', { ownerName: 'Priya' });
+  assert.equal(s.drill, false);
+  assert.equal(s.notifyOnArrival, false);
+  assert.equal(db.getPublicShareView(s.token).drill, false);
+});
+
+test('share: practice (drill) mode is flagged end-to-end and still tracks', () => {
+  const s = db.createShareSession('owner-p2', { ownerName: 'Priya', drill: true });
+  assert.equal(s.drill, true, 'session marked as a drill');
+  // Tracking still works in practice mode...
+  const r = db.updateShareLocation(s.token, 'owner-p2', { lat: 13.0, lng: 80.2, accuracy: 10 });
+  assert.equal(r.ok, true);
+  assert.equal(r.drill, true, 'update echoes the drill flag so the client never messages contacts');
+  // ...and the recipient view is clearly labelled practice.
+  assert.equal(db.getPublicShareView(s.token).drill, true);
+});
+
+test('share: arrival consent is carried on the session and reported on update', () => {
+  const dest = { name: 'Home', lat: 13.05, lng: 80.25 };
+  const withConsent = db.createShareSession('owner-p3', { ownerName: 'Priya', destination: dest, notifyOnArrival: true });
+  assert.equal(withConsent.notifyOnArrival, true);
+  const r = db.updateShareLocation(withConsent.token, 'owner-p3', { lat: 12.9, lng: 80.1, accuracy: 15 });
+  assert.equal(r.notifyOnArrival, true, 'arrival notification is permitted for this session');
+
+  const noConsent = db.createShareSession('owner-p4', { ownerName: 'Priya', destination: dest });
+  const r2 = db.updateShareLocation(noConsent.token, 'owner-p4', { lat: 12.9, lng: 80.1, accuracy: 15 });
+  assert.equal(r2.notifyOnArrival, false, 'no consent -> no arrival notification');
+});
+
+test('share: a session survives a restart via serialize + deserialize round-trip', () => {
+  const dest = { name: 'Work', lat: 13.08, lng: 80.27 };
+  const s = db.createShareSession('owner-p5', { ownerName: 'Asha', destination: dest, drill: true, notifyOnArrival: true });
+  db.updateShareLocation(s.token, 'owner-p5', { lat: 13.0, lng: 80.2, accuracy: 11, address: 'T Nagar' });
+
+  // Simulate what is written to / read back from Supabase.
+  const blob = db._serializeShareSession(db.getShareSession(s.token));
+  assert.equal(blob._lastPersistedAt, undefined, 'transient fields are not persisted');
+  const row = { token: s.token, owner_id: 'owner-p5', data: blob };
+
+  const restored = db._deserializeShareRow(row);
+  assert.equal(restored.token, s.token);
+  assert.equal(restored.ownerId, 'owner-p5');
+  assert.equal(restored.drill, true);
+  assert.equal(restored.notifyOnArrival, true);
+  assert.equal(restored.active, true);
+  assert.equal(restored.destination.name, 'Work');
+  assert.equal(restored.current.lat, 13.0, 'latest fix preserved across restart');
+  assert.equal(restored.history.length, 1);
+
+  // The restored session behaves like a live one: the real owner can keep
+  // pushing fixes, an attacker cannot.
+  delete memoryStore.shareSessions[s.token];
+  memoryStore.shareSessions[restored.token] = restored;
+  assert.equal(db.updateShareLocation(restored.token, 'attacker', { lat: 1, lng: 1 }).status, 'forbidden');
+  assert.equal(db.updateShareLocation(restored.token, 'owner-p5', { lat: 13.01, lng: 80.21, accuracy: 10 }).ok, true);
+});
+
+test('share: _deserializeShareRow rejects an empty/corrupt row', () => {
+  assert.equal(db._deserializeShareRow(null), null);
+  assert.equal(db._deserializeShareRow({ data: null }), null);
+  assert.equal(db._deserializeShareRow({ data: { ownerName: 'x' } }), null, 'no token -> rejected');
+});
