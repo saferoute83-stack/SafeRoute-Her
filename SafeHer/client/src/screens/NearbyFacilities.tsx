@@ -164,7 +164,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
 
           {/* Facility list */}
           <div className="flex-1 overflow-y-auto px-4 sm:px-5 pb-6 space-y-3 custom-scroll">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2">
               <span>
                 {loading ? 'Searching…' : `Showing ${facilities.length} ${selectedCategory === 'All' ? 'facilities' : selectedCategory}`}
               </span>
@@ -179,12 +179,12 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
             )}
 
             {loading ? (
-              <div className="text-center py-10 text-slate-400 text-sm">
+              <div className="text-center py-10 text-slate-600 text-sm">
                 <div className="inline-block w-6 h-6 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mb-2"></div>
                 <div>Finding real facilities near you…</div>
               </div>
             ) : facilities.length === 0 ? (
-              <div className="text-center py-10 text-slate-400 text-sm">
+              <div className="text-center py-10 text-slate-600 text-sm">
                 {!origin ? <button type="button" className="font-semibold text-brand-800" onClick={() => onNavigate('home')}>Enter a starting address</button>
                   : !degraded && 'No matching places found nearby. Try another category or move the pin.'}
               </div>
@@ -226,7 +226,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                         {facility.is_open_24_7 === true ? (
                           <><span className="w-2 h-2 rounded-full bg-emerald-500"></span><span>Open 24/7</span></>
                         ) : (
-                          <span className="text-slate-400">Hours not listed</span>
+                          <span className="text-slate-600">Hours not listed</span>
                         )}
                       </div>
 
@@ -299,7 +299,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsRouteActive(false)}
-                  className="text-slate-400 hover:text-slate-700 text-lg leading-none p-1 cursor-pointer"
+                  className="text-slate-600 hover:text-slate-700 text-lg leading-none p-1 cursor-pointer"
                   title="Clear Route"
                 >
                   &times;

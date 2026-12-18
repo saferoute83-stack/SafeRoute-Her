@@ -446,3 +446,64 @@ keys stay server-side.
 `checkDatabaseHealth` honest shape, activity/audit log capping, and audit entries
 recording the real acting admin. Live smoke test also passed (admin health shape;
 401 without a token; suspend returns a sanitized user).
+
+---
+
+# Phase 7 — Testing & performance (audit + hardening)
+
+## Test audit (req 1, 2)
+- Audited every suite. The fast, deterministic correctness tests
+  (`SafeHer/server/test/*` and `SafeHer/client/src/**/*.test.ts`) are the gate;
+  they need no network and no secrets.
+- **No tests reference removed features** (Community Alerts, Incident Reporting,
+  AI Safety Assistant) — a repo-wide scan came back clean, so nothing to delete.
+- Counts now: **server 102**, **client 18**, all passing; client build clean.
+
+## CI fix (req 3) — the real gap
+The existing workflows run the heavyweight E2E/report pipelines (Selenium,
+Appium, k6 load, security) but **never ran the server/client unit suites**, and
+the server had **no `test` script** — so unit regressions could merge unnoticed.
+- Added `"test": "node --test"` to `SafeHer/server/package.json`.
+- Added **`.github/workflows/unit-tests.yml`**: two jobs (server unit, client
+  unit + production build) on every push/PR. Fast, no secrets, and they **fail
+  the run on any failing test** (no weakening to force green).
+- The existing Selenium/Appium/load/security workflows were left intact (they
+  reference valid `SafeHer/*` paths and already treat shared-runner load latency
+  as informational); they need browsers/devices/k6 that the unit gate does not.
+
+## Performance (req 4, 5)
+- **gzip compression** (`compression` middleware) on all responses — the ~552 KB
+  JS bundle now transfers at ~160 KB, and JSON API payloads shrink too.
+- **Immutable caching** for Vite content-hashed assets
+  (`Cache-Control: public, max-age=31536000, immutable`) with the app shell kept
+  `no-cache`, so repeat visits skip re-downloading unchanged assets while a
+  deploy is still picked up immediately. Verified live.
+- Route/geocode calls already cache (TtlCache) and time out (AbortSignal) from
+  Phase 2 — confirmed, no change needed.
+
+## Regression & resilience tests (req 6, 7, 8, 10)
+- **Route calculation at real Indian coordinates** (Chennai Central -> Airport,
+  Bengaluru, Mumbai) in `server/test/routing.test.js` — deterministic via a
+  stubbed `fetch`, asserting km/ETA conversion, `lng,lat` request ordering, and
+  `[lat,lng]` turn-by-turn steps. **No live-network flakiness.**
+- **External-API downtime** (req 8): OSRM HTTP error, a network throw, and an
+  OSRM `NoRoute` code each **reject** — the app never fabricates a route.
+- **Persistence across restarts** (req 6): a personalization document survives a
+  JSON serialize/restore round-trip (what the DB mirror does) with every field
+  intact; share-session serialize/deserialize round-trip already covered.
+
+## Production configuration verification (req 9)
+- New `server/src/config-check.js` (`verifyProductionConfig`) checks, at startup,
+  that production has `JWT_SECRET` (critical) and `SUPABASE_URL` /
+  `SUPABASE_SERVICE_ROLE_KEY` (warnings). It **never logs secret values** and
+  **never aborts** — it reports readiness loudly and the app still boots on seed
+  data. Wired into `index.js` startup; covered by `server/test/config.test.js`.
+
+## Not weakened
+Per the constraint, no test was loosened to pass. The only "soft" CI step is the
+pre-existing k6 latency threshold on shared runners, which stays informational;
+correctness assertions still gate.
+
+## Phase 7 tests
+`server/test/routing.test.js` (6), `server/test/config.test.js` (4), plus a
+persistence round-trip in `personalization.test.js` (1). Server total 102.

@@ -128,6 +128,7 @@ async function exercise(browser) {
   await check('my-routes');
   await dialog.getByLabel('Save completed journeys').click();
   await page.getByText('Preference saved.').waitFor();
+  assert.equal(await dialog.getByLabel('Save completed journeys').isChecked(), true);
   await button('Close saved trips').click();
   await tab('Nearby');
   await page.getByText('Nearby Facilities',{exact:true}).waitFor();
@@ -227,9 +228,10 @@ async function exercise(browser) {
   assert.equal(queries.length,2);
   assert.equal(queries[1].startLat,'13.02');
   assert.equal(queries[1].destName,'Tower Park');
+  const journeyPosted = page.waitForResponse(r=>r.url().endsWith('/api/personalization/journeys'));
   await move(13,80.02);
   await page.getByText('Arrived',{exact:true}).waitFor();
-  await page.waitForResponse(r=>r.url().endsWith('/api/personalization/journeys'),{timeout:1200}).catch(()=>{});
+  await journeyPosted;
   assert.equal(saved.journeyHistory.length,1);
   expired=true;
   await page.reload({waitUntil:'domcontentloaded'});

@@ -1,0 +1,125 @@
+// Local browser + real auth router, isolated memory store and a simulated mail transport.
+// No production database, contacts, SMTP server or external URLs are used.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { createRequire, registerHooks } = require('node:module');
+const { chromium } = require('playwright');
+const fromServer = createRequire(path.resolve(__dirname, '../server/package.json'));
+const express = fromServer('express');
+const mail = [];
+const app = express();
+const server = app.listen(0, '127.0.0.1');
+
+async function run() {
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const dist = path.resolve(__dirname, '../client/dist');
+  Object.assign(process.env, {
+    NODE_ENV:'test', APP_BASE_URL:base, SUPABASE_URL:'', SUPABASE_ANON_KEY:'', SUPABASE_SERVICE_ROLE_KEY:'',
+    SMTP_HOST:'localhost', SMTP_PORT:'1', SMTP_USER:'test', SMTP_PASS:'fixture',
+    GOOGLE_CLIENT_ID:'', JWT_SECRET:require('node:crypto').randomBytes(32).toString('hex')
+  });
+  globalThis.testInbox = mail;
+  const stub = 'export default {createTransport: () => ({sendMail: async message => globalThis.testInbox.push(message)})}';
+  registerHooks({resolve(specifier, context, next) {
+    if (specifier === 'nodemailer') return { shortCircuit:true, url:'data:text/javascript,' + encodeURIComponent(stub) };
+    return next(specifier,context);
+  }});
+  const { default: auth } = await import('../server/src/routes/auth.js');
+  const { authenticate } = await import('../server/src/auth-middleware.js');
+  app.use(express.json());
+  app.use('/api/auth',auth);
+  app.use('/api/profile',authenticate,(await import('../server/src/routes/profile.js')).default);
+  app.use('/api/personalization',authenticate,(await import('../server/src/routes/personalization.js')).default);
+  app.use('/api',(_,res) => res.json({success:true,contacts:[],notifications:[],facilities:[]}));
+  app.use(express.static(dist));
+  app.get('*',(_,res) => res.sendFile(path.join(dist,'index.html')));
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  try {
+    const page = await browser.newPage({viewport:{width:390,height:820}});
+    const errors = [];
+    page.setDefaultTimeout(10000);
+    page.on('dialog',async d => { errors.push(d.message()); await d.dismiss(); });
+    page.on('pageerror',error => errors.push(error.message));
+    await page.route('**/*',r => {
+      const url = new URL(r.request().url());
+      return url.origin === base && !url.pathname.startsWith('/socket.io') ? r.continue() : r.abort();
+    });
+    const button = name => page.getByRole('button',{ name,exact:typeof name === 'string' }).first();
+    const name = 'test.auth@example.invalid';
+    const updated = 'updated.auth@example.invalid';
+    const link = address => {
+      const message=mail.shift();
+      assert.equal(message.to,address);
+      const url = message.text.match(/http:\/\/[^\s]+/)[0];
+      assert.equal(new URL(url).origin,base);
+      return url;
+    };
+    const follow = async (url,title) => {
+      await page.goto(url);
+      await button(title).waitFor();
+      assert.equal(page.url(),base+'/','remove token from the address bar');
+    };
+    const openSecurity = async () => {
+      await page.getByRole('navigation',{name:'Main'}).getByRole('button',{name:'Profile',exact:true}).click();
+      await button('Account security').click();
+    };
+    const session = () => page.evaluate(()=>JSON.parse(localStorage.getItem('safeher_user_session')));
+    await page.goto(base);
+    await button(/Get Started/i).click();
+    await button('Create Account').click();
+    await page.locator('[name=full_name]').fill('Browser Test');
+    await page.locator('[name=email]').fill(name);
+    await page.locator('[name=phone]').fill('+12025550121');
+    await page.locator('[name=date_of_birth]').fill('1996-06-04');
+    await page.locator('[name=gender]').selectOption('prefer_not_to_say');
+    await page.locator('#password').fill('Initial7!');
+    await page.locator('#confirm-password').fill('Initial7!');
+    await button('Create Account').click();
+    await openSecurity();
+    await button('Send verification link').click();
+    await page.getByText('Check your inbox for a confirmation link.').waitFor();
+    const verify = link(name);
+    await follow(verify,'Verify email');
+    await button('Verify email').click();
+    await page.getByText('Your email is verified.').waitFor();
+    assert.equal((await session()).email_verified,true);
+    await follow(verify,'Verify email');
+    await button('Verify email').click();
+    await page.getByRole('alert').filter({hasText:/expired/}).waitFor();
+    await page.goto(base);
+    await openSecurity();
+    await page.getByText('Change email address',{exact:true}).click();
+    await page.getByLabel('New sign-in email').fill(updated);
+    await button('Send confirmation link').click();
+    await page.getByText('Check your inbox for a confirmation link.').waitFor();
+    await follow(link(updated),'Confirm email change');
+    await button('Confirm email change').click();
+    await page.getByText(/Email updated/).waitFor();
+    assert.equal((await session()).email,updated);
+    await page.evaluate(()=>localStorage.clear());
+    await page.goto(base);
+    await button(/Get Started/i).click();
+    await page.locator('input[type=email]').fill(updated);
+    await page.getByText('Forgot password?').click();
+    await button('Request reset link').click();
+    await page.getByText(/If this email matches/).waitFor();
+    await follow(link(updated),'Reset password');
+    await page.locator('#password').fill('Replacement8!');
+    await page.locator('#confirm-password').fill('Replacement8!');
+    await button('Reset password').click();
+    await page.getByText(/You can sign in with your new password/).waitFor();
+    assert.equal(await session(),null);
+    await page.goto(base);
+    await button(/Get Started/i).click();
+    await page.locator('input[type=email]').fill(updated);
+    await page.locator('#password').fill('Replacement8!');
+    await button('Sign In').click();
+    await button('Find Routes').waitFor();
+    assert.equal((await session()).email,updated);
+    assert.deepEqual(mail,[]);
+    assert.deepEqual(errors,[]);
+    console.log('Local registration, verification, single-use links, email change, password recovery and login passed');
+  } finally { await browser.close(); }
+}
+run().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>server.close());
