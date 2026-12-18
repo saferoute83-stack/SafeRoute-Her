@@ -366,7 +366,33 @@ CREATE POLICY "notifications_service_only" ON public.notifications FOR ALL USING
 
 
 -- ------------------------------------------------------------------------------
--- 13. SERVICE-ROLE GRANTS
+-- 13. LIVE-SHARE SESSIONS (SOS → Trusted Contacts tracking links)
+-- ------------------------------------------------------------------------------
+-- Persists active tracking sessions so a tracking link survives a server
+-- restart (Phase 3.1). The session blob is stored as JSONB (latest fix + a
+-- capped history); `active`/`expires_at` are promoted to columns so startup
+-- hydration can cheaply load only live, unexpired sessions. The data belongs to
+-- the owner who created it; RLS denies every client and only the backend's
+-- service-role key (which bypasses RLS) reads/writes it. Ended/old rows are
+-- purged by the app after SHARE_PURGE_HOURS.
+CREATE TABLE IF NOT EXISTS public.share_sessions (
+    token TEXT PRIMARY KEY,
+    owner_id TEXT,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    drill BOOLEAN NOT NULL DEFAULT FALSE,   -- practice session: tracked, never messages contacts
+    data JSONB NOT NULL,                    -- full in-memory session (sans internal fields)
+    expires_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS share_sessions_active_idx ON public.share_sessions (active, expires_at);
+
+ALTER TABLE public.share_sessions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "share_sessions_service_only" ON public.share_sessions;
+CREATE POLICY "share_sessions_service_only" ON public.share_sessions FOR ALL USING (false) WITH CHECK (false);
+
+
+-- ------------------------------------------------------------------------------
+-- 14. SERVICE-ROLE GRANTS
 -- ------------------------------------------------------------------------------
 -- RLS above denies every role by policy. The backend connects with the
 -- service_role key, which BYPASSES RLS, but it still needs table-level GRANTs

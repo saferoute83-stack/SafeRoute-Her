@@ -308,7 +308,9 @@ export const api = {
   async startShare(payload: {
     destination?: { name: string; lat: number; lng: number } | null;
     contactIds?: string[];
-  }): Promise<{ token: string; trackingUrl: string; expiresAt: number }> {
+    drill?: boolean;            // practice run — track only, do NOT message contacts
+    notifyOnArrival?: boolean;  // user consent for a safe-arrival notification
+  }): Promise<{ token: string; trackingUrl: string; expiresAt: number; drill?: boolean; notifyOnArrival?: boolean }> {
     const res = await fetch(`${API_BASE}/share`, {
       method: 'POST',
       headers: authHeaders(),

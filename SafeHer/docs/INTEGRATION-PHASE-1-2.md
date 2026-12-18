@@ -152,6 +152,85 @@ totals. The old manual "read aloud" button can stay as a manual re-read.
 No secrets. RLS untouched. No destructive DB migrations.
 
 ## 5. Tests
-- Server: `cd server && node --test` → 60/60.
-- Client nav engine: `cd client && npm test` → 13/13.
+- Server: `cd server && node --test` → 65/65.
+- Client (nav engine + check-in): `cd client && npm test` → 18/18.
 - Client build: `npm --prefix client run build` → clean.
+
+---
+
+# Phase 3 — SOS & live location
+
+## 3.1 Live-share persistence (new table — needs your approval before deploy)
+Share/tracking sessions were in-memory only, so a server restart killed active
+tracking links. They are now written through to a new **`share_sessions`**
+table (JSONB blob + `active`/`expires_at`/`drill` columns) and re-hydrated on
+startup, so a link survives a restart. Writes are throttled
+(`SHARE_PERSIST_INTERVAL_MS`, default 15s) with create/stop/arrival/expiry
+persisted immediately; ended/old rows are purged after 24h (now also from the
+DB). RLS denies all clients; only the service-role key touches it.
+
+> **Ops:** this is an **additive, non-destructive** migration. It is in
+> `server/supabase_schema.sql` but has **not** been applied to the live DB
+> (review hold). Apply it before deploying this branch, or hydrate/persist will
+> just log warnings (no crash).
+
+## 3.10 Practice (drill) mode + 3.5 arrival consent — client wiring
+`api.startShare` now takes two optional flags:
+
+```ts
+api.startShare({ destination, contactIds, drill, notifyOnArrival });
+```
+
+| flag              | effect |
+|-------------------|--------|
+| `drill: true`     | Practice run. The session tracks normally and the tracker page shows a **Practice** banner (`GET /api/share/:token` → `drill: true`). **The client MUST NOT open WhatsApp/SMS to real contacts in a drill** — this is how we satisfy "no real emergency messages during testing". The location-update response also echoes `drill` so the UI can keep enforcing it. |
+| `notifyOnArrival: true` | Records the traveller's consent to a safe-arrival notification. The location-update response includes `notifyOnArrival`; only send the arrival message to contacts when it is `true`. |
+
+Arrival itself is unchanged (3 consecutive accurate fixes within ~120 m).
+`updateShareLocation(...)` now returns `{ arrived, notifyOnArrival, drill, ... }`.
+
+## 3.6 Journey check-in reminders — hook
+Isolated, tested logic to remind the traveller to confirm she's OK:
+
+```ts
+const checkIn = useCheckInReminders({
+  enabled: isSharing,
+  intervalMin: 10,
+  onDue: () => {/* show a non-blocking "Are you OK?" prompt */},
+});
+// checkIn.due -> show prompt; checkIn.acknowledge() on "I'm OK".
+```
+Pure core in `src/services/checkIn.ts` (tested). The hook only raises `due`;
+the UI shows the prompt and decides what "I'm OK" / "Send SOS" do. No message
+is sent from the hook.
+
+## 3.7 Route deviation
+Use the Phase-1 `navEngine`/`useNavigation` `offRoute` signal for deviation
+during active navigation — no new API needed. For deviation while only sharing
+(not navigating), compare the latest fix to the planned route with
+`navEngine.computeNavState(route, pos).offRoute`.
+
+## 3.8 GPS denial / network interruptions
+- GPS denial: `useNavigation` reports `status: 'denied' | 'unavailable'` with a
+  ready message in `notice` — show it, never fake a position.
+- Network: `api.updateShareLocation` already treats 410/404 as a clean "ended".
+  For transient network errors it throws; the caller (sharing loop) should keep
+  the last fix queued and retry on the next tick rather than dropping sharing.
+  (Recommended: a small retry/backoff around the push call in the sharing loop.)
+
+## 3.3 / 3.4 Per-contact delivery status + retry (unchanged, stays honest)
+WhatsApp/SMS are manual/device channels, so delivery cannot be truly confirmed.
+Keep the existing SOSCenter behaviour: a contact is only marked **sent** after
+the user confirms, and a failed/again action simply re-opens that contact's
+message. Do **not** show "delivered" without genuine confirmation.
+
+## Verified & preserved (Codex)
+- Global SOS broadcasts: Socket.IO only emits into token/session-scoped rooms,
+  and only authenticated sockets may publish — no broadcast to unrelated users.
+- Trusted-contact DB permissions: intact (service-role grants in schema §14).
+
+## Phase 3 tests
+- Server: drill flag end-to-end, arrival consent, serialize/deserialize restart
+  round-trip (incl. ownership still enforced after restore), corrupt-row
+  rejection — in `server/test/sharing.test.js` (16 share/contact cases).
+- Client: check-in timing in `src/services/checkIn.test.ts`.
