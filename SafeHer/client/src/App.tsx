@@ -21,13 +21,10 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
 import { BottomNav } from './components/BottomNav';
 import { AddContactModal } from './components/AddContactModal';
+import { AccountDialog } from './components/AccountDialog';
 import { EditProfileModal } from './components/EditProfileModal';
 
 import { IntroScreen } from './screens/IntroScreen';
-
-
-
-
 import { SOSCenter } from './screens/SOSCenter';
 
 import { ContactsScreen } from './screens/ContactsScreen';
@@ -171,13 +168,14 @@ export const App: React.FC = () => {
 
   const [notificationToast, setNotificationToast] = useState<string | null>(null);
 
-  // Modal visibility states
+  const [accountDialog, setAccountDialog] = useState<'security' | 'details' | null>(null);
   const [isAddContactModalOpen, setIsAddContactModalOpen] = useState(false);
   const [isEditProfileModalOpen, setIsEditProfileModalOpen] = useState(false);
   const [isSosModalOpen, setIsSosModalOpen] = useState(false);
 
   const endSession = useCallback((expired: boolean) => {
     clearStoredSession();
+    setAccountDialog(null);
     setSessionUser(null);
     setSessionExpired(expired);
     setShowIntro(false);
@@ -293,10 +291,16 @@ export const App: React.FC = () => {
 
   // Pull the signed-in user's notifications (published announcements).
   const refreshNotifications = async () => {
-    if (!getAuthToken()) return;
-    const { notifications: list, unread } = await api.getNotifications();
-    setNotifications(list);
-    setNotifUnread(unread);
+    const token = getAuthToken();
+    if (!token) return;
+    try {
+      const { notifications: list, unread } = await api.getNotifications();
+      if (getAuthToken() !== token) return;
+      setNotifications(list);
+      setNotifUnread(unread);
+    } catch (error) {
+      if (getAuthToken() === token && error instanceof SessionExpiredError) endSession(true);
+    }
   };
 
   // Load notifications on sign-in and poll periodically as a fallback to sockets.
@@ -398,6 +402,12 @@ export const App: React.FC = () => {
           />
         ) : (
           <>
+            {sessionUser.profile_complete === false && ['home', 'profile'].includes(currentScreen) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-brand-50 px-4 py-2 text-sm text-brand-800 sm:px-6">
+                <span>Add your mobile number, date of birth and gender.</span>
+                <button type="button" className="min-h-11 font-semibold underline" onClick={() => setAccountDialog('details')}>Complete your profile</button>
+              </div>
+            )}
             {/* Keep the watcher and delivery queue alive across page changes. */}
             <SOSCenter
               key={sessionUser.id}
@@ -541,6 +551,7 @@ export const App: React.FC = () => {
 
             {currentScreen === 'profile' && profile && (
               <ProfileSettings
+                onAccountSecurity={() => setAccountDialog('security')}
                 onLogout={() => endSession(false)}
                 onSessionExpired={() => endSession(true)}
                 onOpenSettings={openSettings}
@@ -582,7 +593,17 @@ export const App: React.FC = () => {
       )}
       </div>{/* /content column */}
 
-      {/* Modals */}
+      {sessionUser && accountDialog && (
+        <AccountDialog mode={accountDialog} account={{...sessionUser, phone: profile?.phone || sessionUser.phone}}
+          onClose={() => setAccountDialog(null)} onExpired={() => endSession(true)}
+          onComplete={user => {
+            try { localStorage.setItem(SESSION_KEY, JSON.stringify(user)); }
+            catch { return endSession(true); }
+            setSessionUser(user);
+            setAccountDialog(null);
+            showToast('Profile completed.');
+          }} />
+      )}
       <AddContactModal
         isOpen={isAddContactModalOpen}
         onClose={() => setIsAddContactModalOpen(false)}

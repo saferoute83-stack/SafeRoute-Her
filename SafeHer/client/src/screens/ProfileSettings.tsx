@@ -1,7 +1,7 @@
 import { FormDialog } from '../components/FormDialog';
 import React, { useState, useRef } from 'react';
 import { PrivacyInfo } from '../components/PrivacyInfo';
-import { Camera, ChevronRight, Info, LockKeyhole, LogOut, Map, Phone, Settings, SquarePen, UserRound } from 'lucide-react';
+import { Camera, ChevronRight, Info, KeyRound, LockKeyhole, LogOut, Map, Phone, Settings, SquarePen, UserRound } from 'lucide-react';
 import { UserProfile, ScreenType } from '../types';
 import { api, SessionExpiredError } from '../services/api';
 
@@ -10,6 +10,7 @@ interface ProfileSettingsProps {
   onNavigate: (screen: ScreenType) => void;
   onOpenEditModal: () => void;
   onOpenSettings: () => void;
+  onAccountSecurity: () => void;
   onLogout: () => void;
   onSessionExpired: () => void;
   onUpdateProfile: (updated: UserProfile) => void;
@@ -20,6 +21,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   onNavigate,
   onOpenSettings,
   onOpenEditModal,
+  onAccountSecurity,
   onLogout,
   onSessionExpired,
   onUpdateProfile
@@ -57,6 +59,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     { label: 'Edit Profile', icon: SquarePen, open: onOpenEditModal },
     { label: 'Trusted Contacts', icon: Phone, open: () => onNavigate('contacts') },
     { label: 'My Routes', icon: Map, open: () => setActiveSubModal('routes') },
+    { label: 'Account security', icon: KeyRound, open: onAccountSecurity },
     { label: 'Settings', icon: Settings, open: onOpenSettings },
     { label: 'Privacy & Permissions', icon: LockKeyhole, open: () => setActiveSubModal('privacy') },
     { label: 'About SafeHer Route', icon: Info, open: () => setActiveSubModal('about') }

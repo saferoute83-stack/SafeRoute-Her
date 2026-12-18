@@ -31,7 +31,7 @@ async function exercise(browser) {
     window.SpeechSynthesisUtterance = class { constructor(text) {this.text=text;} };
     window.spoken = [];
     Object.defineProperty(window,'speechSynthesis',{value:{speak(u){window.spoken.push(u.text);},cancel(){}}});
-    const fix = (latitude=13,longitude=80,accuracy=6) => ({coords:{latitude,longitude,accuracy},timestamp: ++clock});
+    const fix = (latitude=13,longitude=80,accuracy=6) => ({coords:{latitude,longitude,accuracy},timestamp: clock = Math.max(clock+1, Date.now())});
     window.moveDevice = (...coords) => watchers.forEach(cb=>cb(fix(...coords)));
     Object.defineProperty(navigator,'geolocation',{value:{
       getCurrentPosition(cb){setTimeout(()=>cb(fix()),1);},
@@ -150,6 +150,7 @@ async function exercise(browser) {
   await button('All directions').click();
   await check('steps');
   await button('Close directions').click();
+  await page.evaluate(()=>window.moveDevice(13,80,6));
   await button('Automatic voice guidance').click();
   const move = async (...fix)=>page.evaluate(args=>window.moveDevice(...args),fix);
   await move(13,80.0095);

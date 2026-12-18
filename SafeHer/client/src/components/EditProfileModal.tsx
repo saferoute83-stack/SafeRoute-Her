@@ -19,7 +19,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   onSuccess
 }) => {
   const [fullName, setFullName] = useState(profile.full_name);
-  const [email, setEmail] = useState(profile.email);
   const [phone, setPhone] = useState(profile.phone);
   const [avatarUrl, setAvatarUrl] = useState(profile.avatar_url);
   const [customUrlInput, setCustomUrlInput] = useState('');
@@ -58,7 +57,6 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     try {
       const updated = await api.updateProfile({
         full_name: fullName,
-        email,
         phone,
         avatar_url: avatarUrl,
         emergency_notes: emergencyNotes,
@@ -191,17 +189,16 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             </div>
             <div>
               <label htmlFor="EditProfileModal-email" className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                Contact email
+                Sign-in email
               </label>
               <input id="EditProfileModal-email"
-                aria-label="Contact email" aria-describedby="contact-email-hint"
+                aria-label="Sign-in email" aria-describedby="contact-email-hint"
                 type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                readOnly
+                value={profile.email || ''}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
               />
-              <p id="contact-email-hint" className="mt-1 text-xs text-slate-600">Your sign-in email stays the same.</p>
+              <p id="contact-email-hint" className="mt-1 text-xs text-slate-600">Your sign-in email cannot be changed here.</p>
             </div>
           </div>
 

@@ -238,6 +238,12 @@ CREATE TABLE IF NOT EXISTS public.users (
     password_hash TEXT,
     auth_provider TEXT DEFAULT 'password',
     google_sub TEXT,
+    -- Bumped to invalidate every previously-issued JWT for this user (password
+    -- change/reset, suspension, "sign out everywhere"). The signed token carries
+    -- its version; the middleware rejects a token whose version is stale.
+    token_version INTEGER DEFAULT 0,
+    -- Whether the email address has been verified (Phase 4.2).
+    email_verified BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     last_active TIMESTAMPTZ DEFAULT NOW()
 );
@@ -247,6 +253,8 @@ ALTER TABLE public.users ADD COLUMN IF NOT EXISTS auth_provider TEXT DEFAULT 'pa
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS google_sub TEXT;
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS date_of_birth DATE;
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS gender TEXT;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 0;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE;
 
 -- SECURITY: the users table holds password hashes, so it must NOT be readable
 -- with the public (anon) key. The server uses the service-role key, which

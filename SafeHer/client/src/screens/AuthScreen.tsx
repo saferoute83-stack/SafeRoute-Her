@@ -228,6 +228,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
                   {showPassword ? <EyeOff /> : <Eye />}
                 </button>
               </div>
+              <details className="text-sm text-slate-700">
+                <summary className="cursor-pointer font-semibold text-brand-800">Forgot password?</summary>
+                <p className="mt-2">Email resets are unavailable. If you signed up with Google, use Google to sign in. To change a known password, go to Profile and open Account security.</p>
+              </details>
               <button type="submit" disabled={loading} className="primary-action">
                 {loading ? 'Signing in…' : 'Sign In'}
               </button>

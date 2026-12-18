@@ -8,6 +8,7 @@ export interface RegistrationDetails {
   date_of_birth?: string;
   gender?: string;
   password: string;
+  confirmPassword: string;
 }
 
 function PasswordField({ confirm = false, value, onChange }: {
@@ -48,18 +49,7 @@ export function RegistrationForm({ loading, onRegister }: {
   const [phoneTouched, setPhoneTouched] = useState(false);
   const mobile = phone.replace(/[\s().-]/g, '');
   const validMobile = /^\+?\d{8,15}$/.test(mobile);
-  const checks: [string, boolean][] = [
-    ['At least 8 characters', Array.from(password).length >= 8],
-    ['One number', /\p{Nd}/u.test(password)],
-    ['One uppercase letter', /\p{Lu}/u.test(password)],
-    ['One lowercase letter', /\p{Ll}/u.test(password)],
-    ['One special character', /[\p{P}\p{S}]/u.test(password)],
-    ['Passwords match', password !== '' && password === confirmation]
-  ];
-  const matches = checks.every(([, valid]) => valid);
-  const today = new Date();
-  const maxDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0,10);
-
+  const matches = passwordChecks(password, confirmation).every(([, valid]) => valid);
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!matches || loading) return;
@@ -76,7 +66,8 @@ export function RegistrationForm({ loading, onRegister }: {
       phone: mobile,
       date_of_birth: field('date_of_birth'),
       gender: field('gender'),
-      password
+      password,
+      confirmPassword: confirmation
     });
   }
 
@@ -108,17 +99,31 @@ export function RegistrationForm({ loading, onRegister }: {
           <input type="email" name="email" autoComplete="email" required placeholder="name@example.com" />
         </span>
       </label>
+      <PersonalFields />
+      <NewPasswordFields {...{password, setPassword, confirmation, setConfirmation}} />
+      <button className="primary-action" type="submit" disabled={loading || !matches}>
+        {loading ? 'Creating account…' : 'Create Account'}
+      </button>
+    </form>
+  );
+}
+
+export function PersonalFields({dateOfBirth = '', gender = ''}: {dateOfBirth?: string; gender?: string}) {
+  const today = new Date();
+  const maxDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0,10);
+
+  return (
       <div className="grid grid-cols-2 gap-3 max-[400px]:grid-cols-1">
         <label className="min-w-0">
           <span className="field-title">Date of birth<span aria-hidden="true">*</span></span>
           <span className="auth-field">
-            <input name="date_of_birth" type="date" autoComplete="bday" max={maxDate} required />
+            <input name="date_of_birth" type="date" autoComplete="bday" max={maxDate} defaultValue={dateOfBirth} required />
           </span>
         </label>
         <label className="min-w-0">
           <span className="field-title">Gender<span aria-hidden="true">*</span></span>
           <span className="auth-field">
-            <select name="gender" defaultValue="" autoComplete="sex" required>
+            <select name="gender" defaultValue={gender} autoComplete="sex" required>
               <option value="" disabled>Select gender</option>
               <option value="woman">Woman</option>
               <option value="man">Man</option>
@@ -129,6 +134,30 @@ export function RegistrationForm({ loading, onRegister }: {
           </span>
         </label>
       </div>
+  );
+}
+
+export function passwordChecks(password: string, confirmation: string) {
+  const checks: [string, boolean][] = [
+    ['At least 8 characters', password.length >= 8],
+    ['One number', /[0-9]/.test(password)],
+    ['One uppercase letter', /[A-Z]/.test(password)],
+    ['One lowercase letter', /[a-z]/.test(password)],
+    ['One special character', /[^A-Za-z0-9\s]/.test(password)],
+    ['Passwords match', password !== '' && password === confirmation]
+  ];
+  return checks;
+}
+
+export function NewPasswordFields({password, setPassword, confirmation, setConfirmation}: {
+  password: string;
+  confirmation: string;
+  setPassword: (value: string) => void;
+  setConfirmation: (value: string) => void;
+}) {
+  const checks = passwordChecks(password, confirmation);
+  return (
+    <>
       <PasswordField value={password} onChange={setPassword} />
       <ul id="password-checks" aria-label="Password requirements" aria-live="polite" className="password-checks">
         {checks.map(([text, valid]) => (
@@ -140,9 +169,6 @@ export function RegistrationForm({ loading, onRegister }: {
         ))}
       </ul>
       <PasswordField value={confirmation} onChange={setConfirmation} confirm />
-      <button className="primary-action" type="submit" disabled={loading || !matches}>
-        {loading ? 'Creating account…' : 'Create Account'}
-      </button>
-    </form>
+    </>
   );
 }
