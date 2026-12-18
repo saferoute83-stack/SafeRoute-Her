@@ -55,6 +55,11 @@ scenario with zero recorded requests is reported as **NOT EXECUTED** — never
 
 ## Running locally
 
+CI and these local commands simulate map and geolocation providers, disable
+email and use an in-memory database. Measurements cover the application
+server. They exclude third-party network speed and live database latency.
+Use the dedicated local server for this suite because it creates test data.
+
 From the repository root:
 
 ```bash
@@ -62,7 +67,7 @@ From the repository root:
 #    no real database, relaxed rate limits). Runs with NO secrets required.
 cd SafeHer/server
 npm install
-npm start               # listens on http://localhost:5000
+node --import ../tests/helpers/offline-services.mjs src/index.js  # localhost:5000
 ```
 
 ```bash

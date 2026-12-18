@@ -4,7 +4,7 @@ name: Unit Tests (server · client)
 #   - server: node --test  (auth, sharing, admin, personalization, osm, …)
 #   - client: node --test over the TypeScript service/unit tests
 #   - client: production build (tsc typecheck + vite build)
-# These run fast, need no secrets and no network, and FAIL the job on any
+# The tests use local fixtures without secrets and fail the job on any
 # failing test — so regressions are caught on every push and pull request.
 
 on:
@@ -48,3 +48,20 @@ jobs:
       - name: Production build (typecheck + bundle)
         working-directory: SafeHer/client
         run: npm run build
+      - name: Run web journeys and accessibility checks in Chrome
+        working-directory: SafeHer
+        run: |
+          npm --prefix tests ci --ignore-scripts --no-audit --no-fund
+          npm --prefix server ci --ignore-scripts --no-audit --no-fund
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          export APP=http://127.0.0.1:5221
+          python3 -m http.server 5221 --directory client/dist --bind 127.0.0.1 > /tmp/web-ui.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" || true' EXIT
+          curl --silent --fail --retry 6 --retry-connrefused "$APP" > /dev/null
+          node tests/web-account.cjs
+          node tests/navigation-ui.cjs
+          node tests/place-suggestions-ui.cjs
+          node tests/web-safety-ui.cjs
+          AXE=1 node tests/web-journey.cjs
+          AXE=1 DARK=1 node tests/web-journey.cjs

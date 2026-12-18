@@ -31,6 +31,7 @@ The local review passed 104 server tests, 18 client tests, the TypeScript and Vi
 | Firefox and WebKit | Desktop Firefox at 1366 px and WebKit at 390 px, simulated GPS movement, rerouting, voice, profile completion, password change, sign-out, saved routes, practice, arrival and expiry |
 | Accessibility | axe-core WCAG A and AA tags on 20 screen states in each of the light and dark desktop themes, zero reported violations |
 | Account integration | Chromium with the actual local auth router, in-memory accounts and a simulated inbox. Registration, email verification, single-use links, confirmed address change, reset and new-password login |
+| Selenium | 21 local Chrome tests for signed-out forms, responsive layouts, signed-in controls, user profiles and admin tabs |
 | Server | Production bundle served locally, compressed immutable assets, private no-store responses and signed-out API checks |
 
 Main entry JavaScript fell from 553,440 to 284,489 bytes. The main file is about 84 KB gzip. Maps and secondary screens load separately. These are bundle measurements, not total page weight or live latency.

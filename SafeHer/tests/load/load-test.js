@@ -21,8 +21,8 @@ export const options = {
 // Public, unauthenticated GET endpoints (protected routes now require a JWT and
 // are load-tested separately below with a valid token).
 const GET_ENDPOINTS = [
-  '/health', '/alerts', '/facilities', '/facilities/nearby',
-  '/routes', '/routes/calculate', '/live/7f3a9d24', '/auth/email-status'
+  '/health', '/auth/config', '/facilities', '/facilities/nearby',
+  '/routes', '/routes/calculate?startLat=13.0848&startLng=80.2140&endLat=13.0850&endLng=80.2240', '/live/7f3a9d24', '/facilities?category=Hospital'
 ];
 
 export default function () {
@@ -58,10 +58,12 @@ export default function () {
       'health has a timestamp': (r) => typeof (r.json() || {}).time === 'string'
     });
 
-    const alerts = http.get(`${API}/alerts`);
-    check(alerts, {
-      'alerts payload has an alerts array': (r) => Array.isArray((r.json() || {}).alerts),
-      'alerts response time < 1s': (r) => r.timings.duration < 1000
+    const notifications = http.get(API + '/notifications', {
+      headers: { Authorization: 'Bearer ' + login.json().token }
+    });
+    check(notifications, {
+      'notifications payload has a list': r => r.status === 200 && Array.isArray(r.json().notifications),
+      'notifications response time < 1s': r => r.timings.duration < 1000
     });
   });
 

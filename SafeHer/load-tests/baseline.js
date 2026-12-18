@@ -88,11 +88,14 @@ function tokenFor(auth, data) {
 }
 
 export default function (data) {
+  // Use this iteration's new account for contact creation so parallel users
+  // cannot fill the shared demo account's five slots.
+  let newUserToken = '';
   for (const s of SCENARIOS) {
     const url = `${BASE}${s.path}`;
     const headers = Object.assign({}, JSON_HEADERS);
 
-    const token = tokenFor(s.auth, data);
+    const token = s.auth === 'newUser' ? newUserToken : tokenFor(s.auth, data);
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
     // Per-scenario body (register gets a unique email so it always succeeds).
@@ -119,6 +122,8 @@ export default function (data) {
     else if (m === 'DELETE') res = http.del(url, payload, params);
     else if (m === 'PUT') res = http.put(url, payload, params);
     else res = http.post(url, payload, params);
+
+    if (s.id === 'LT-024' && res.status === 200) newUserToken = res.json().token;
 
     check(
       res,

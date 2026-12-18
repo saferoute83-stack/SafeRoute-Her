@@ -302,7 +302,7 @@ app.get('/api/location/current', async (req, res) => {
 // SPA fallback: any non-API, non-tracker GET returns the React app shell so the
 // single-page app can render. Unknown /api/* paths get a JSON 404 instead of HTML.
 app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api/') || req.path === '/api') {
+  if (req.path.startsWith('/api/') || req.path === '/api' || req.path.split('/').some(segment => segment.includes('.'))) {
     return res.status(404).json({ success: false, error: 'Not found' });
   }
   res.sendFile(appShell, { headers: appShellHeaders });
