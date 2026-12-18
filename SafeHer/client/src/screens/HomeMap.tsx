@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ScreenType, Facility } from '../types';
+import { ScreenType, Facility, TravelMode } from '../types';
+import { TravelModes } from '../components/TravelModes';
 import { PlaceInput } from '../components/PlaceInput';
 import type { RouteStop } from '../services/placeSuggestions';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
@@ -8,6 +9,8 @@ import { ArrowRight, ArrowUpDown, ChevronRight, Hospital, Info, LoaderCircle, Lo
 import journey from '../art/journey.webp';
 
 interface HomeMapProps {
+  mode: TravelMode;
+  onModeChange: (mode: TravelMode) => void;
   displayName?: string;
   previousDestination?: RouteStop;
   onNavigate: (screen: ScreenType) => void;
@@ -34,6 +37,8 @@ function markerTypeFor(category: string): MapMarkerItem['type'] {
 }
 
 export const HomeMap: React.FC<HomeMapProps> = ({
+  mode,
+  onModeChange,
   displayName,
   previousDestination,
   onNavigate,
@@ -119,7 +124,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
           </h1>
           <p className="mt-0.5 text-sm text-slate-600">Where are you going today?</p>
         </div>
-        <div className="relative isolate overflow-hidden rounded-2xl bg-brand-900 p-4 text-white sm:p-6">
+        <div className="home-banner relative isolate overflow-hidden rounded-2xl bg-brand-900 p-4 text-white sm:p-6">
           <img src={journey} alt="" className="absolute inset-y-0 right-0 -z-20 h-full w-[76%] -scale-x-100 object-cover object-left" />
           <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,#044b25_24%,rgba(0,95,37,.94)_49%,rgba(3,124,52,.12)_82%)]" />
           <p className="text-[clamp(1rem,5.1vw,1.3rem)] font-bold tracking-tight leading-[1.2] sm:text-2xl lg:text-xl xl:text-2xl">
@@ -129,6 +134,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
         </div>
 
         <section data-purpose="route-search-card" aria-label="Plan a route" className="space-y-3">
+          <TravelModes value={mode} onChange={onModeChange} disabled={searching} />
           <div className="relative rounded-2xl border border-slate-200 bg-white focus-within:border-brand-700">
             <PlaceInput
               field="origin"

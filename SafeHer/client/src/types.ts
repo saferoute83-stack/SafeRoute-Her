@@ -12,6 +12,8 @@ export type ScreenType =
   | 'profile'
   | 'admin';
 
+export type TravelMode = 'driving' | 'two_wheeler' | 'walking';
+
 // A route returned by the backend's live OSRM routing + real corridor safety
 // scoring. Every field here comes from real data — there are no fabricated
 // lighting/CCTV/crowd metrics. `safety_score` is null when the facility data
@@ -27,7 +29,7 @@ export interface RouteOption {
   safety_score: number | null;       // null = safety data unavailable for this route
   coverage_pct: number | null;       // % of route with a support facility nearby (null = unknown)
   safety_available: boolean;         // true only when every route could be scored
-  facilities_count: {
+  facilities_count: Partial<{
     police: number;
     hospitals: number;
     clinics: number;
@@ -35,7 +37,7 @@ export interface RouteOption {
     metro: number;
     railway: number;
     petrol: number;
-  };
+  }>;
   nearest_police_m: number | null;
   nearest_hospital_m: number | null;
   first_maneuver?: string;
@@ -47,6 +49,7 @@ export interface RouteOption {
 // The full response of a routing request, so the UI can honestly distinguish
 // "routing unavailable" from "no destination yet" from "routes ready".
 export interface RouteResult {
+  modeUnavailable?: boolean;
   routingAvailable: boolean;
   safetyAvailable: boolean;
   corridorMeters: number;

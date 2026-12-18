@@ -3,6 +3,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ScreenType,
   RouteOption,
+  RouteResult,
+  TravelMode,
   Facility,
   TrustedContact,
   UserProfile,
@@ -35,6 +37,10 @@ import { ContactsScreen } from './screens/ContactsScreen';
 import { AdminDashboard } from './screens/AdminDashboard';
 import { AuthScreen } from './screens/AuthScreen';
 
+const emptyTrip: RouteResult & { loading: boolean } = {
+  loading: false, routes: [], routingAvailable: true, safetyAvailable: false, corridorMeters: 500, disclaimer: ''
+};
+
 export const App: React.FC = () => {
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const openSettings = () => settingsDialog.current?.showModal();
@@ -62,15 +68,11 @@ export const App: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [profileAttempt, setProfileAttempt] = useState(0);
-  const [routes, setRoutes] = useState<RouteOption[]>([]);
+  const [mode, setMode] = useState<TravelMode>('driving');
+  const pendingTrip = useRef<AbortController | null>(null);
   const [activeRoute, setActiveRoute] = useState<RouteOption | null>(null);
-  const [routeStatus, setRouteStatus] = useState<{
-    loading: boolean;
-    routingAvailable: boolean;
-    safetyAvailable: boolean;
-    disclaimer: string;
-    message?: string;
-  }>({ loading: false, routingAvailable: true, safetyAvailable: false, disclaimer: '' });
+  const [routeStatus, setRouteStatus] = useState(emptyTrip);
+  const { routes } = routeStatus;
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [facilitiesDegraded, setFacilitiesDegraded] = useState(false);
   const [contactStatus, setContactStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -84,72 +86,85 @@ export const App: React.FC = () => {
   const [facilitiesLoading, setFacilitiesLoading] = useState(false);
   const [facilitiesAttempt, retryFacilities] = React.useReducer(n => n + 1, 0);
 
-  // Run live routing from the user's position to real coordinates. All geometry
-  // and metrics come from the backend (OSRM + OpenStreetMap) — nothing is
-  // fabricated. When routing is unavailable we say so honestly instead of
-  // drawing a made-up line.
-  const runRouting = async (destName: string, coords: Point, start: Point) => {
-    setSearchedDestination({ name: destName, coords });
-    setRouteStatus({ loading: true, routingAvailable: true, safetyAvailable: false, disclaimer: '' });
-
-    const result = await api.calculateRoutes(start, coords, destName);
-
-    if (!result.routingAvailable || result.routes.length === 0) {
-      setRoutes([]);
-      setActiveRoute(null);
-      setRouteStatus({
-        loading: false,
-        routingAvailable: false,
-        safetyAvailable: false,
-        disclaimer: result.disclaimer || '',
-        message: result.message
-      });
-      showToast('⚠️ Live routing is unavailable right now. Please try again shortly.');
-      return;
-    }
-
-    setRoutes(result.routes);
-    setActiveRoute(result.routes[0]);
-    setRouteStatus({
-      loading: false,
-      routingAvailable: true,
-      safetyAvailable: result.safetyAvailable,
-      disclaimer: result.disclaimer
-    });
+  // A slow geocode or mode change must never replace a newer trip.
+  const beginTrip = () => {
+    pendingTrip.current?.abort();
+    // The previous trip may still be loading when a replacement geocode fails.
+    setRouteStatus(previous => previous.loading ? emptyTrip : previous);
+    pendingTrip.current = new AbortController();
+    return pendingTrip.current.signal;
   };
 
-  const handleDestinationUpdate = async (destName: string, customCoords?: Point, start = userPosition) => {
+  const clearTrip = () => {
+    pendingTrip.current?.abort();
+    setRouteStatus(emptyTrip);
+    setActiveRoute(null);
+  };
+
+  const chooseStart = (...args: Parameters<typeof selectOrigin>) => {
+    clearTrip();
+    selectOrigin(...args);
+  };
+
+  const locateStart = () => {
+    clearTrip();
+    locate();
+  };
+
+  const runRouting = async (name: string, coords: Point, start: Point, travelMode: TravelMode, signal: AbortSignal) => {
+    setSearchedDestination({ name, coords });
+    setActiveRoute(null);
+    setRouteStatus({ ...emptyTrip, loading: true });
+    setCurrentScreen('routes');
+    const result = await api.calculateRoutes(start, coords, name, travelMode, signal);
+    if (signal.aborted) return;
+    setRouteStatus({ ...result, loading: false, routingAvailable: result.routingAvailable && result.routes.length > 0 });
+    setActiveRoute(result.routes.find(route => route.is_recommended) || result.routes[0] || null);
+  };
+
+  const changeMode = (next: TravelMode) => {
+    setMode(next);
+    if (currentScreen === 'routes' && searchedDestination && userPosition) {
+      void runRouting(searchedDestination.name, searchedDestination.coords, userPosition, next, beginTrip());
+    } else {
+      clearTrip();
+    }
+  };
+
+  const handleDestinationUpdate = async (destName: string, customCoords?: Point, start = userPosition, signal = beginTrip()) => {
     if (!start) {
       showToast('Choose a starting point before finding a route.');
       return;
     }
     let coords = customCoords;
     if (!coords) {
-      const matches = await api.searchPlaces(destName, start);
+      const matches = await api.searchPlaces(destName, start, signal);
+      if (signal.aborted) return;
       if (!matches.length) {
-        showToast(`Couldn’t find “${destName}”. Try a more specific destination.`);
+        showToast('Couldn’t find “' + destName + '”. Try a more specific destination.');
         return;
       }
       coords = [matches[0].lat, matches[0].lng];
     }
-    setCurrentScreen('routes');
-    await runRouting(destName, coords, start);
+    await runRouting(destName, coords, start, mode, signal);
   };
 
-  // Resolve typed starts before routing. A state update alone would leave
-  // this search using the previous location until React renders again.
   const planFromHome = async (typedOrigin: string, destination?: RouteStop) => {
+    const signal = beginTrip();
     let start = userPosition;
     if (typedOrigin) {
-      const [match] = await api.searchPlaces(typedOrigin, userPosition);
+      const [match] = await api.searchPlaces(typedOrigin, userPosition, signal);
+      if (signal.aborted) return false;
       if (!match) {
         showToast('Starting point not found. Try a full address or tap the map.');
         return false;
       }
       start = [match.lat, match.lng];
+      setRouteStatus(emptyTrip);
+      setActiveRoute(null);
       selectOrigin(...start, match.shortName || typedOrigin);
     }
-    if (destination) await handleDestinationUpdate(destination.name.trim(), destination.coords, start);
+    if (destination) await handleDestinationUpdate(destination.name.trim(), destination.coords, start, signal);
     return true;
   };
 
@@ -181,7 +196,9 @@ export const App: React.FC = () => {
     setSearchedDestination(undefined);
     setSimulatedPosition(undefined);
     setIsSimulatingGps(false);
-    setRoutes([]);
+    pendingTrip.current?.abort();
+    setMode('driving');
+    setRouteStatus(emptyTrip);
     setNotificationToast(null);
   }, []);
 
@@ -389,7 +406,7 @@ export const App: React.FC = () => {
           onOpenSos={() => setIsSosModalOpen(true)}
           currentAddress={locating ? 'Locating…' : currentAddress}
           deviceLocation={origin?.source === 'device' && !notice}
-          onDetectGps={locate}
+          onDetectGps={currentScreen === 'home' || currentScreen === 'facilities' ? locateStart : locate}
           notifications={notifications}
           unreadCount={notifUnread}
           onMarkNotificationRead={handleMarkNotificationRead}
@@ -453,14 +470,16 @@ export const App: React.FC = () => {
             />
             {currentScreen === 'home' && (
               <HomeMap
+                mode={mode}
+                onModeChange={changeMode}
                 previousDestination={searchedDestination}
                 displayName={profile?.full_name || sessionUser?.full_name || sessionUser?.name}
                 onNavigate={setCurrentScreen}
                 origin={origin}
                 locationNotice={notice}
                 locating={locating}
-                onDetectGps={locate}
-                onUserPositionChange={selectOrigin}
+                onDetectGps={locateStart}
+                onUserPositionChange={chooseStart}
                 onUpdateOriginDestination={planFromHome}
                 facilities={facilities}
                 loadingFacilities={facilitiesLoading}
@@ -471,8 +490,9 @@ export const App: React.FC = () => {
 
             {currentScreen === 'routes' && (
               <RouteOptions
+                mode={mode}
+                onModeChange={changeMode}
                 onNavigate={setCurrentScreen}
-                routes={routes}
                 routeStatus={routeStatus}
                 onRetry={() => searchedDestination && handleDestinationUpdate(searchedDestination.name, searchedDestination.coords)}
                 destination={searchedDestination}
@@ -486,12 +506,13 @@ export const App: React.FC = () => {
 
             {currentScreen === 'navigation' && (activeRoute || routes[0]) ? (
               <LiveNavigation
+                mode={mode}
                 onNavigate={setCurrentScreen}
                 activeRoute={activeRoute || routes[0]}
                 userPosition={(isSimulatingGps && simulatedPosition) || userPosition || (activeRoute || routes[0]).coordinates[0]}
                 destination={searchedDestination}
                 isSimulating={isSimulatingGps}
-                onToggleSimulation={handleToggleGps}
+                positionLabel={origin?.source === 'device' ? (notice ? 'Last device location' : 'Device location') : 'Selected starting point'}
               />
             ) : currentScreen === 'navigation' ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center p-10">
@@ -531,20 +552,18 @@ export const App: React.FC = () => {
 
             {currentScreen === 'facilities' && (
               <NearbyFacilities
+                mode={mode}
                 facilities={facilities}
                 loading={facilitiesLoading}
                 degraded={facilitiesDegraded}
                 onRetry={retryFacilities}
                 onNavigate={setCurrentScreen}
-                onSelectDestination={(dest, coords) => {
-                  handleDestinationUpdate(dest, coords);
-                  showToast(`🎯 Routing to ${dest} via real road corridors`);
-                }}
+                onSelectDestination={(dest, coords) => handleDestinationUpdate(dest, coords)}
                 origin={origin}
                 locationNotice={notice}
                 locating={locating}
-                onDetectGps={locate}
-                onUserPositionChange={selectOrigin}
+                onDetectGps={locateStart}
+                onUserPositionChange={chooseStart}
               />
             )}
 

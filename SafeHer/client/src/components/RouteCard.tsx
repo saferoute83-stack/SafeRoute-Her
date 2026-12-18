@@ -26,7 +26,7 @@ export function RouteCard({ route, selected, mobile, onSelect }: {
         <div className="flex-1">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <h2 className="font-bold tracking-tight">{name}</h2>
-            {route.is_recommended && route.safety_available && route.safety_score != null && <span className="trip-badge">Recommended</span>}
+            {kind === 'support' && <span className="trip-badge">Recommended</span>}
           </div>
           <p className="mt-1 text-xs leading-snug text-slate-600">{description}</p>
         </div>
@@ -34,6 +34,10 @@ export function RouteCard({ route, selected, mobile, onSelect }: {
       <div className="trip-stats">
         <div><Compass aria-hidden="true" /><span><strong>{route.distance_km.toFixed(1)} km</strong>Distance</span></div>
         <div><Clock3 aria-hidden="true" /><span><strong>{route.duration_min} min</strong>Est. time</span></div>
+        <div><ShieldCheck aria-hidden="true" /><span>
+          <strong>{route.safety_score == null ? <span aria-label="Unavailable">—</span> : route.safety_score + '/100'}</strong>
+          Support
+        </span></div>
       </div>
       {route.safety_score != null ? (
         <dl className="trip-counts">
@@ -41,13 +45,13 @@ export function RouteCard({ route, selected, mobile, onSelect }: {
             <div key={key}>
               <dt>{label}</dt>
               <dd><span style={{backgroundColor: bg}}><FacilityIcon size={13} strokeWidth={2.5} aria-hidden="true" /></span>
-                {route.facilities_count[key]}
+                {route.facilities_count[key] ?? <b aria-label="Unavailable">—</b>}
               </dd>
             </div>
           ))}
         </dl>
       ) : (
-        <p className="my-auto py-4 text-center text-xs text-amber-800">Facility counts unavailable</p>
+        <p className="trip-missing my-auto py-4 text-center text-xs text-amber-800">Facility counts unavailable</p>
       )}
       <button type="button" className="trip-button" aria-pressed={selected}
         aria-label={`View on Map · ${name}`} onClick={onSelect}>

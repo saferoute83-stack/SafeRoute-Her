@@ -1,23 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, ArrowRight, Info, Map, MapPin, Search, ShieldCheck } from 'lucide-react';
-import { RouteOption, ScreenType } from '../types';
+import { RouteOption, ScreenType, TravelMode, RouteResult } from '../types';
+import { TravelModes, travelModes } from '../components/TravelModes';
 import { RouteCard } from '../components/RouteCard';
 import { routeMotionEnabled } from '../routeMotion';
 import { routePresentation, useMobileRouteLayout } from '../routePresentation';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
 
-interface RouteStatus {
-  loading: boolean;
-  routingAvailable: boolean;
-  safetyAvailable: boolean;
-  disclaimer: string;
-  message?: string;
-}
-
 interface RouteOptionsProps {
   onNavigate: (screen: ScreenType) => void;
-  routes: RouteOption[];
-  routeStatus: RouteStatus;
+  routeStatus: RouteResult & { loading: boolean };
+  mode: TravelMode;
+  onModeChange: (mode: TravelMode) => void;
   onRetry: () => void;
   onSelectRouteForNavigation: (route: RouteOption) => void;
   userPosition: [number, number];
@@ -26,13 +20,15 @@ interface RouteOptionsProps {
 
 export const RouteOptions: React.FC<RouteOptionsProps> = ({
   onNavigate,
-  routes,
+  mode,
+  onModeChange,
   routeStatus,
   onRetry,
   onSelectRouteForNavigation,
   userPosition,
   destination
 }) => {
+  const { routes } = routeStatus;
   const mobile = useMobileRouteLayout();
   const mapPanel = useRef<HTMLDivElement>(null);
   const [replay, setReplay] = useState(0);
@@ -59,48 +55,44 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
       const panel = mapPanel.current;
       if (!panel) return;
       const bounds = panel.getBoundingClientRect();
-      if (bounds.bottom > window.innerHeight + 16 || bounds.top < 80) {
+      if (bounds.bottom > window.innerHeight - (mobile ? 64 : 0) || bounds.top < 80) {
         const reduceMotion = window.matchMedia('(min-width: 1024px)').matches || !routeMotionEnabled();
-        panel.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'nearest' });
+        panel.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: mobile && bounds.height > window.innerHeight - 160 ? 'start' : 'nearest' });
       }
     });
   }
 
-  const handleStartNav = (route: RouteOption) => {
-    onSelectRouteForNavigation(route);
-    onNavigate('navigation');
-  };
-
   const Header = (
-    <section className="mb-4 flex items-center justify-between gap-2">
+    <section className="trip-header mb-4">
       <button type="button" onClick={() => onNavigate('home')} aria-label="Modify Search"
         className="grid h-11 w-11 shrink-0 scroll-mt-24 place-items-center rounded-xl border bg-white text-slate-800 hover:bg-slate-50">
         <ArrowLeft size={20} />
       </button>
       <div className="min-w-0 flex-1 text-center">
         <h1 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">Route Options</h1>
-        {routes.length > 0 && (
-          <p className="truncate text-sm text-slate-600" title={destName}>Driving · To {destName}</p>
+        {destination && (
+          <p className="truncate text-sm text-slate-600" title={destName}>To {destName}</p>
         )}
       </div>
+      {destination && <TravelModes value={mode} onChange={onModeChange} />}
       {routes.length > 0 ? (
         <button type="button" aria-pressed={showMapPreview} title={showMapPreview ? 'Hide Route Map' : 'View Route on Map'}
           onClick={() => setShowMapPreview(!showMapPreview)}
-          className="grid h-11 w-11 shrink-0 scroll-mt-24 place-items-center rounded-xl border bg-white text-brand-800 aria-pressed:border-brand-200 aria-pressed:bg-brand-50">
+          className="trip-map-button grid h-11 w-11 shrink-0 scroll-mt-24 place-items-center rounded-xl border bg-white text-brand-800 aria-pressed:border-brand-200 aria-pressed:bg-brand-50">
           <Map size={20} />
         </button>
-      ) : <span className="w-11" />}
+      ) : <span className="trip-map-button w-11" />}
     </section>
   );
 
   // --- Loading -------------------------------------------------------------
   if (routeStatus.loading) {
     return (
-      <div className="mx-auto w-full max-w-[1440px] p-4 sm:p-6">
+      <div className="mx-auto w-full max-w-[1440px] p-4 sm:px-6">
         {Header}
         <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center">
           <div className="inline-block w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-          <p className="text-sm font-semibold text-slate-700">Calculating routes…</p>
+          <p role="status" className="text-sm font-semibold text-slate-700">Finding {travelModes[mode].title.toLowerCase()} routes…</p>
           <p className="text-xs text-slate-400 mt-1">Finding roads and nearby safety facilities along the way.</p>
         </div>
       </div>
@@ -110,27 +102,28 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
   // --- Routing unavailable (honest, no fabricated routes) ------------------
   if (!routeStatus.routingAvailable) {
     return (
-      <div className="mx-auto w-full max-w-[1440px] p-4 sm:p-6">
+      <div className="mx-auto w-full max-w-[1440px] p-4 sm:px-6">
         {Header}
-        <div className="bg-white border border-amber-200 rounded-2xl p-10 text-center">
+        <div role="status" className="bg-white border border-amber-200 rounded-2xl p-5 sm:p-10 text-center">
           <MapPin size={38} className="mx-auto mb-4 text-amber-700" />
-          <h2 className="text-lg font-bold text-slate-900">Live routing is unavailable right now</h2>
+          <h2 className="text-lg font-bold text-slate-900">{travelModes[mode].title} routes are unavailable</h2>
           <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
-            {routeStatus.message ||
-              'Check your connection and try again in a moment.'}
+            {routeStatus.modeUnavailable
+              ? 'We couldn’t verify directions for this travel mode. Choose another mode or edit your trip.'
+              : routeStatus.message || 'Check your connection and try again in a moment.'}
           </p>
-          <div className="mt-6 flex items-center justify-center gap-3">
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
-              onClick={onRetry}
-              className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold transition"
+              onClick={routeStatus.modeUnavailable && mode !== 'driving' ? () => onModeChange('driving') : onRetry}
+              className="px-3 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold transition"
             >
-              Try again
+              {routeStatus.modeUnavailable && mode !== 'driving' ? 'Find car routes' : 'Try again'}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('home')}
-              className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition"
+              className="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition"
             >
               Back to map
             </button>
@@ -143,7 +136,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
   // --- No destination chosen yet ------------------------------------------
   if (routes.length === 0) {
     return (
-      <div className="mx-auto w-full max-w-[1440px] p-4 sm:p-6">
+      <div className="mx-auto w-full max-w-[1440px] p-4 sm:px-6">
         {Header}
         <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">
           <Search size={38} className="mx-auto mb-4 text-brand-700" />
@@ -168,14 +161,18 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
     ? [{ id: 'dest', lat: destCoords[0], lng: destCoords[1], type: 'destination', title: `Destination: ${destName}` }]
     : [];
 
+  const fastest = Math.min(...routes.map(r => r.duration_min));
+  const shortest = Math.min(...routes.map(r => r.distance_km));
+  const extraTime = selectedRoute.duration_min - fastest;
+  const extraKm = selectedRoute.distance_km - shortest;
   const ordered = [...routes].sort((a, b) => routePresentation(a).order - routePresentation(b).order);
   const active = routePresentation(selectedRoute, mobile);
   return (
     <div className="mx-auto w-full max-w-[1440px] p-4 sm:px-6">
       {Header}
-      {!routeStatus.safetyAvailable && (
+      {routes.length > 1 && !routeStatus.safetyAvailable && (
         <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {routes.length === 1 ? 'Only one route found. ' : ''}Support scores can’t be compared right now.
+          Some support scores are missing. Compare travel times and distances instead.
         </p>
       )}
       <div className="trip-list" role="group" aria-label="Compare routes">
@@ -219,13 +216,20 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
         <article className={`flex min-w-0 flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 ${showMapPreview ? '' : 'lg:col-span-2'}`}>
           <div key={selectedRoute.id} className="trip-detail" aria-live="polite">
             <h2 className="text-base font-bold tracking-tight text-slate-950">{active.name}</h2>
-            <p className="mt-1 text-sm text-slate-600">{selectedRoute.duration_min} min · {selectedRoute.distance_km.toFixed(1)} km</p>
+            <p className="mt-1 text-sm text-slate-600">{travelModes[mode].title} · {selectedRoute.duration_min} min · {selectedRoute.distance_km.toFixed(1)} km</p>
+            {routes.length > 1 && (
+              <p className="mt-1 text-xs text-slate-600">
+                {extraTime > 0 ? '+' + extraTime + ' min vs fastest' : 'Fastest time'}
+                {' · '}
+                {extraKm > 0 ? '+' + Number(extraKm.toFixed(2)) + ' km vs shortest' : 'Shortest distance'}
+              </p>
+            )}
             <div className="my-3 flex items-center gap-1.5 text-sm font-medium text-slate-800">
               <ShieldCheck className="text-brand-700" size={19} aria-hidden="true" />
               Support score
               <strong className={`ml-auto font-bold ${scoreKnown ? 'text-base text-brand-800' : 'text-amber-800'}`}>{scoreKnown ? selectedRoute.safety_score + '/100' : 'Unavailable'}</strong>
             </div>
-            {scoreKnown && selectedRoute.coverage_pct != null && (
+            {selectedRoute.coverage_pct != null && (
               <div>
                 <div className="mb-1.5 flex justify-between gap-2 text-xs text-slate-600">
                   <span>Route with nearby support</span>
@@ -244,7 +248,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
               </div>
             )}
           </div>
-          <button onClick={() => handleStartNav(selectedRoute)} type="button" className="primary-action mt-4">
+          <button onClick={() => onSelectRouteForNavigation(selectedRoute)} type="button" className="primary-action mt-4">
             Start Navigation <ArrowRight size={19} aria-hidden="true" />
           </button>
         </article>

@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Facility, ScreenType } from '../types';
+import { Facility, ScreenType, TravelMode } from '../types';
+import { travelModes } from '../components/TravelModes';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
 import { coordinates, OVERVIEW_CENTER, type Origin } from '../useDeviceLocation';
 import { api } from '../services/api';
 
 interface NearbyFacilitiesProps {
+  mode: TravelMode;
   facilities: Facility[];
   onNavigate: (screen: ScreenType) => void;
   onSelectDestination: (destName: string, destCoords?: [number, number]) => void;
@@ -23,6 +25,7 @@ const CATEGORIES = [
 ];
 
 export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
+  mode,
   facilities: initialFacilities,
   onNavigate,
   onSelectDestination,
@@ -58,14 +61,16 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
       setRouteUnavailable(false);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
+    setRouteWaypoints(undefined);
+    setRouteUnavailable(false);
     (async () => {
       const result = await api.calculateRoutes(
         userPosition,
         [activeFacility.lat, activeFacility.lng],
-        activeFacility.name
+        activeFacility.name, mode, controller.signal
       );
-      if (cancelled) return;
+      if (controller.signal.aborted) return;
       if (result.routingAvailable && result.routes[0]?.coordinates?.length) {
         setRouteWaypoints(result.routes[0].coordinates);
         setRouteUnavailable(false);
@@ -74,8 +79,8 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
         setRouteUnavailable(true);
       }
     })();
-    return () => { cancelled = true; };
-  }, [activeFacility?.id, userPosition?.[0], userPosition?.[1], isRouteActive]);
+    return () => controller.abort();
+  }, [activeFacility?.id, userPosition?.[0], userPosition?.[1], isRouteActive, mode]);
 
   const facilityMarkers: MapMarkerItem[] = facilities.map((f) => {
     let type: MapMarkerItem['type'] = 'pharmacy';
@@ -287,7 +292,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                   </div>
                   <h3 className="text-sm font-bold text-slate-900 leading-snug truncate">{activeFacility.name}</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {activeFacility.distance_km} km away
+                    {activeFacility.distance_km} km away · {travelModes[mode].title}
                     {routeUnavailable && <span className="text-amber-600"> • live route unavailable</span>}
                   </p>
                 </div>
@@ -306,7 +311,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                   onClick={() => handleDirections(activeFacility)}
                   className="flex-1 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer transition flex items-center justify-center gap-1.5"
                 >
-                  ▶ Start Navigation
+                  Compare routes
                 </button>
                 <button
                   type="button"

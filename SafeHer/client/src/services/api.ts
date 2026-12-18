@@ -1,5 +1,6 @@
 import {
   RouteOption,
+  TravelMode,
   RouteResult,
   Facility,
   FacilityResult,
@@ -10,6 +11,26 @@ import {
   Announcement,
   AppNotification
 } from '../types';
+
+function percent(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+}
+
+function validTrip(route: RouteOption): boolean {
+  return Number.isFinite(route.duration_min) && route.duration_min >= 0 &&
+    Number.isFinite(route.distance_km) && route.distance_km >= 0 &&
+    route.coordinates.length >= 2 && route.coordinates.every(point =>
+      Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1]) &&
+      Math.abs(point[0]) <= 90 && Math.abs(point[1]) <= 180);
+}
+
+// OSRM uses internal terms for some maneuvers. Keep modifiers and street names intact.
+function instructionText(text: string) {
+  return text.trim()
+    .replace(/^new name\b/i, 'Continue')
+    .replace(/^end of road (left|right)\b/i, 'At the end of the road, turn $1')
+    .replace(/^turn uturn\b/i, 'Make a U-turn');
+}
 
 // Map a backend /routes/calculate route object to our client RouteOption.
 function mapRoute(r: any): RouteOption {
@@ -22,26 +43,28 @@ function mapRoute(r: any): RouteOption {
     is_recommended: !!r.isRecommended,
     tag: r.tag ?? null,
     tagline: r.tagline || '',
-    distance_km: Number(r.distanceKm),
-    duration_min: Number(r.durationMin),
-    safety_score: r.score === null || r.score === undefined ? null : Number(r.score),
-    coverage_pct: r.coveragePct === null || r.coveragePct === undefined ? null : Number(r.coveragePct),
+    distance_km: r.distanceKm,
+    duration_min: r.durationMin,
+    safety_score: percent(r.score),
+    coverage_pct: percent(r.coveragePct),
     safety_available: !!r.safetyAvailable,
     facilities_count: {
-      police: r.policeCount || 0,
-      hospitals: r.hospitalCount || 0,
-      clinics: r.clinicCount || 0,
-      pharmacies: r.pharmacyCount || 0,
-      metro: r.metroCount || 0,
-      railway: r.railwayCount || 0,
-      petrol: r.petrolCount || 0
+      police: r.policeCount,
+      hospitals: r.hospitalCount,
+      clinics: r.clinicCount,
+      pharmacies: r.pharmacyCount,
+      metro: r.metroCount,
+      railway: r.railwayCount,
+      petrol: r.petrolCount
     },
     nearest_police_m: r.nearestPoliceM ?? null,
     nearest_hospital_m: r.nearestHospitalM ?? null,
     steps: Array.isArray(r.steps) ? r.steps
-      .filter((step: unknown) => typeof (step as {text?: unknown})?.text === 'string')
-      .map(({text, distance}) => ({text, distance: typeof distance === 'string' ? distance : undefined})) : [],
-    first_maneuver: typeof instruction === 'string' ? instruction.trim() : undefined,
+      .filter(step => typeof step?.text === 'string' && step.text.trim())
+      .map(({text, distance}) => ({
+        text: instructionText(text), distance: typeof distance === 'string' ? distance : undefined
+      })) : [],
+    first_maneuver: typeof instruction === 'string' ? instructionText(instruction) : undefined,
     color: r.color || undefined,
     coordinates: Array.isArray(r.waypoints) ? r.waypoints : []
   };
@@ -93,7 +116,9 @@ export const api = {
   async calculateRoutes(
     start: [number, number],
     end: [number, number],
-    destName?: string
+    destName?: string,
+    mode: TravelMode = 'driving',
+    signal?: AbortSignal
   ): Promise<RouteResult> {
     const base: RouteResult = {
       routingAvailable: false,
@@ -107,19 +132,41 @@ export const api = {
         `${API_BASE}/routes/calculate?startLat=${start[0]}&startLng=${start[1]}` +
         `&endLat=${end[0]}&endLng=${end[1]}` +
         (destName ? `&destName=${encodeURIComponent(destName)}` : '');
-      const res = await fetch(url);
+      // Legacy servers ignore unknown parameters and always return driving geometry.
+      const res = await fetch(mode === 'driving' ? url : url + '&mode=' + mode, { signal });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.success && Array.isArray(data.routes)) {
+      if (res.ok && data.success && data.routingAvailable !== false && Array.isArray(data.routes)) {
+        if (!data.routes.length) return { ...base, message: 'No routes found. Try another starting point or travel mode.' };
+        const modeMismatch = (data.mode != null && data.mode !== mode) ||
+          data.routes.some(r => (r.mode ?? data.mode ?? 'driving') !== mode);
+        if (modeMismatch) return { ...base, modeUnavailable: true };
+        const routes: RouteOption[] = data.routes.map(mapRoute);
+        if (!routes.every(validTrip)) {
+          return { ...base, message: 'Route details were incomplete. Please try again.' };
+        }
+        const comparable = routes.length > 1 && !!data.safetyAvailable &&
+          routes.every(r => r.safety_available && r.safety_score != null);
+        // A single option or a partial result can have a score, but cannot win a comparison.
+        if (!comparable) {
+          for (const route of routes) {
+            route.is_recommended = false;
+            if (routes.length === 1 || /safest/i.test(route.name)) {
+              route.name = routes.length === 1 ? 'Route overview' : 'Alternative Route';
+              route.tagline = routes.length === 1 ? 'One route found for this trip' : 'Another way to your destination';
+            }
+          }
+        }
         return {
           routingAvailable: true,
-          safetyAvailable: !!data.safetyAvailable,
+          safetyAvailable: comparable,
           corridorMeters: data.corridorMeters || 500,
           disclaimer: data.disclaimer || '',
-          routes: data.routes.map(mapRoute)
+          routes
         };
       }
       return { ...base, message: data.error || 'Live routing is temporarily unavailable.' };
     } catch (e) {
+      if (signal?.aborted) return base;
       console.warn('calculateRoutes failed:', e);
       return { ...base, message: 'Could not reach the routing service.' };
     }
@@ -129,16 +176,17 @@ export const api = {
   // user when a position is given). Returns [] when nothing is found.
   async searchPlaces(
     query: string,
-    near?: [number, number]
+    near?: [number, number],
+    signal?: AbortSignal
   ): Promise<{ name: string; shortName: string; lat: number; lng: number }[]> {
     try {
       const params = new URLSearchParams({ q: query });
       if (near) { params.set('lat', String(near[0])); params.set('lng', String(near[1])); }
-      const res = await fetch(`${API_BASE}/geo/search?${params.toString()}`);
+      const res = await fetch(`${API_BASE}/geo/search?${params.toString()}`, { signal });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && Array.isArray(data.results)) return data.results;
     } catch (e) {
-      console.warn('searchPlaces failed:', e);
+      if (!signal?.aborted) console.warn('searchPlaces failed:', e);
     }
     return [];
   },

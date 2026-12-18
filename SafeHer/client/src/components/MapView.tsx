@@ -26,7 +26,6 @@ export interface MapViewProps {
   routeCoordinates?: [number, number][];
   routeColor?: string;
   routeReplay?: number;
-  navigationView?: boolean;
   showUserPulse?: boolean;
   userPosition?: [number, number];
   fitDestination?: [number, number];
@@ -56,7 +55,6 @@ export const MapView: React.FC<MapViewProps> = ({
   routeCoordinates,
   routeColor = '#15803d',
   routeReplay = 0,
-  navigationView = false,
   showUserPulse = true,
   userPosition,
   fitDestination,
@@ -196,20 +194,21 @@ export const MapView: React.FC<MapViewProps> = ({
         path.classList.add('trip-trace');
       }
       const map = mapInstanceRef.current;
-      // Keep the two markers clear of the navigation instructions and trip summary.
+      // The direction and summary panels sit outside the map. Leave space
+      // for the layer selector and zoom controls even on a short phone.
       const frameRoute = () => {
-        const compact = window.matchMedia('(max-height: 660px) and (max-width: 1279px)').matches;
-        const top = navigationView && window.innerWidth < 768 ? 158 : 48;
-        const bottom = navigationView ? (compact ? 140 : window.innerWidth >= 1280 ? 158 : 252) : 48;
+        const small = map.getSize().y < 300;
         map.fitBounds(mainRoute.getBounds(), {
-          paddingTopLeft: [48, top], paddingBottomRight: [48, bottom], animate: false
+          paddingTopLeft: [74, small ? 62 : 82],
+          paddingBottomRight: [74, small ? 34 : 48],
+          animate: false, maxZoom: 18
         });
       };
       frameRoute();
       map.on('resize', frameRoute);
       return () => { map.off('resize', frameRoute); };
     }
-  }, [routeCoordinates, routeColor, routeReplay, navigationView]);
+  }, [routeCoordinates, routeColor, routeReplay]);
 
   // User beacon + facility markers.
   useEffect(() => {

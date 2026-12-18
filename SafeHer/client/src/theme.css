@@ -112,6 +112,6 @@
 [data-theme="dark"] .leaflet-container { background-color: #172630; }
 [data-theme="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(1.1) contrast(.83) saturate(.65); }
 [data-theme="dark"] [data-layer="satellite"] .leaflet-tile-pane { filter: brightness(.62); }
-[data-theme="dark"] .leaflet-control-attribution { background-color: #0b151ae6; color: var(--muted); }
+[data-theme="dark"] .leaflet-container .leaflet-control-attribution { background-color: #0b151ae6; color: var(--muted); }
 [data-theme="dark"] .leaflet-control-attribution a { color: #a3d6ff; }
 [data-theme="dark"] .custom-user-marker .bg-white { background: white; }
