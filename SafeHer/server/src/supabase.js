@@ -39,6 +39,11 @@ export const FAVORITE_PLACES_MAX = 30;
 export const RECENT_SEARCHES_MAX = 12;
 export const JOURNEY_HISTORY_MAX = 100;
 
+// Activity/audit logs are kept in memory for the admin dashboard; the full
+// history lives in the database. Bound the in-memory copy so a long-running
+// production process cannot grow it without limit.
+export const LOG_MEMORY_MAX = 500;
+
 // Trim a value to a string of at most `max` characters (default 200).
 function clampStr(v, max = 200) {
   if (v === undefined || v === null) return '';
@@ -845,7 +850,8 @@ export const db = {
         patch.token_version = user.token_version;
       }
       await mirror('updateUserStatus', (s) => s.from('users').update(patch).eq('id', userId));
-      return user;
+      // Return a sanitized copy — admins must never receive the password hash.
+      return sanitizeUser(user);
     }
     return null;
   },
@@ -1428,6 +1434,27 @@ export const db = {
   },
 
   // Activity Logs
+  // Real database health probe. Actually round-trips to Supabase (a cheap
+  // head/count on `users`) rather than reporting a hard-coded status, so the
+  // admin dashboard reflects the DATABASE'S true reachability. Returns an honest
+  // shape for every case: not configured, reachable, or a real error.
+  async checkDatabaseHealth() {
+    if (!supabase) {
+      return { configured: false, reachable: false, engine: 'In-memory store', detail: 'No Supabase configured (in-memory only).' };
+    }
+    const started = Date.now();
+    try {
+      const { error } = await supabase.from('users').select('id', { head: true, count: 'exact' });
+      const latency_ms = Date.now() - started;
+      if (error) {
+        return { configured: true, reachable: false, engine: 'Supabase PostgreSQL', latency_ms, detail: error.message || 'Database query failed.' };
+      }
+      return { configured: true, reachable: true, engine: 'Supabase PostgreSQL', latency_ms, detail: 'OK' };
+    } catch (e) {
+      return { configured: true, reachable: false, engine: 'Supabase PostgreSQL', latency_ms: Date.now() - started, detail: e.message || 'Database unreachable.' };
+    }
+  },
+
   async getActivityLogs() {
     return memoryStore.activityLogs;
   },
@@ -1440,6 +1467,7 @@ export const db = {
       ...log
     };
     memoryStore.activityLogs.unshift(newLog);
+    if (memoryStore.activityLogs.length > LOG_MEMORY_MAX) memoryStore.activityLogs.length = LOG_MEMORY_MAX;
     await mirror('addActivityLog', (s) => s.from('activity_logs').insert(newLog));
     return newLog;
   },
@@ -1456,6 +1484,7 @@ export const db = {
       ...entry
     };
     memoryStore.auditLogs.unshift(newAudit);
+    if (memoryStore.auditLogs.length > LOG_MEMORY_MAX) memoryStore.auditLogs.length = LOG_MEMORY_MAX;
     await mirror('addAuditLog', (s) => s.from('audit_logs').insert(newAudit));
     return newAudit;
   },
@@ -1808,6 +1837,27 @@ export async function hydrateFromSupabase() {
       summary.personalization = data.length;
     }
   } catch (e) { console.warn('[DB Hydrate] personalization failed:', e.message); }
+
+  // Activity logs — restore the recent tail so the admin dashboard is not blank
+  // after a restart. Newest first, bounded to the in-memory cap.
+  try {
+    const { data, error } = await supabase.from('activity_logs')
+      .select('*').order('timestamp', { ascending: false }).limit(LOG_MEMORY_MAX);
+    if (!error && Array.isArray(data)) {
+      memoryStore.activityLogs = data;
+      summary.activityLogs = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] activity logs failed:', e.message); }
+
+  // Audit logs — same treatment; the full trail remains in the database.
+  try {
+    const { data, error } = await supabase.from('audit_logs')
+      .select('*').order('timestamp', { ascending: false }).limit(LOG_MEMORY_MAX);
+    if (!error && Array.isArray(data)) {
+      memoryStore.auditLogs = data;
+      summary.auditLogs = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] audit logs failed:', e.message); }
 
   return summary;
 }

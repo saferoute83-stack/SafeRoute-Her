@@ -382,3 +382,67 @@ privacy opt-out clearing, home/work validation, journey history cap/delete +
 privacy opt-out, preference key/type whitelisting, and strict per-user isolation.
 Live HTTP smoke test also passed (create across all entities; 401 without a
 token; privacy opt-out clears journeys).
+
+---
+
+# Phase 6 — Admin dashboard & database (backend audit + hardening)
+
+Phase 6 was largely an **audit** of work already in place (admin router, role
+model, announcements/notifications persistence, audit trail). Most requirements
+were already met and verified; the items below are the concrete changes made.
+**No schema migration and no destructive DB change** — RLS stays on, service-role
+keys stay server-side.
+
+## Security fix (important)
+- **`PUT /api/admin/users/:id/status` no longer leaks the password hash.**
+  `db.updateUserStatus` previously returned the raw in-memory user (including
+  `password_hash`) and the route sent it to the admin client. It now returns a
+  sanitized user. (The admin UI already only reads `status`/`full_name`, so no
+  frontend change is needed.)
+
+## Real health monitoring (was a static label)
+- `GET /api/admin/health` now performs an **actual database probe**
+  (`db.checkDatabaseHealth()` round-trips to Supabase) instead of always saying
+  "HEALTHY". The response gains a `health.database` object:
+  `{ configured, reachable, engine, latency_ms, detail }`, and `health.status`
+  is **`DEGRADED`** when a database is configured but unreachable (a real outage
+  is now visible rather than hidden). An in-memory-only deployment is reported
+  honestly as `configured:false` (not a failure).
+
+## Reliable logs across restarts
+- Activity logs and audit logs now **hydrate on startup** (newest first, bounded)
+  so the admin dashboard is not blank after a deploy; the full trail remains in
+  the database.
+- In-memory log arrays are **capped at `LOG_MEMORY_MAX` (500)** so a long-running
+  process cannot grow them without bound. (Writes already mirror to
+  `activity_logs` / `audit_logs`.)
+
+## Verified already-correct (no change needed)
+- **Permissions/least-privilege:** live Supabase **security advisors returned
+  zero findings**; every table has RLS enabled (`USING(false) WITH CHECK(false)`)
+  and only the service-role key (server-side) can read/write.
+- **Admin vs super-admin:** `requireAdmin` / `requireSuperAdmin` gate by the
+  signed JWT role; role changes are super-admin-only and limited to
+  `user <-> admin` — `super_admin` can never be granted or stripped via the API,
+  and a `super_admin` target can't be modified. Self status/role/delete are
+  blocked.
+- **Suspension/activation:** immediate — suspension bumps `token_version` so all
+  existing sessions are signed out at once (Phase 4), and `authenticate` re-checks
+  live status on every request.
+- **Announcements & notifications persist:** both mirror to their tables and
+  hydrate on startup; publishing is the only action that fans out notifications.
+
+## Deliberately NOT done here (needs your approval)
+- **"Remove dependencies on temporary in-memory storage for production data"** in
+  full is an architectural change: making the database the sole source of truth
+  would be a large refactor of every read path and only takes effect once the
+  Phase 3/4/5 migrations are applied and the service is deployed. What is in
+  place today makes the in-memory store a **bounded cache, not the only copy** —
+  every entity mirrors to Postgres and re-hydrates on boot. I've left the deeper
+  refactor for your go-ahead rather than risk existing functionality.
+
+## Phase 6 tests
+`server/test/admin.test.js` (+4): suspension never returns a password hash,
+`checkDatabaseHealth` honest shape, activity/audit log capping, and audit entries
+recording the real acting admin. Live smoke test also passed (admin health shape;
+401 without a token; suspend returns a sanitized user).

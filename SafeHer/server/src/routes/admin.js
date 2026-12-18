@@ -253,14 +253,20 @@ export function createAdminRouter(io) {
     }
   });
 
-  // 5. System health (honest — only what we can actually attest to).
+  // 5. System health. Honest and REAL: the database line is an actual probe
+  // (round-trip to Supabase), not a static label, so a database outage shows as
+  // DEGRADED here instead of a misleading "HEALTHY".
   router.get('/health', async (req, res) => {
     try {
       const memory = process.memoryUsage();
+      const dbHealth = await db.checkDatabaseHealth();
+      // DEGRADED only when a database IS configured but is not reachable. An
+      // in-memory-only deployment is reported as its own honest state.
+      const degraded = dbHealth.configured && !dbHealth.reachable;
       res.json({
         success: true,
         health: {
-          status: 'HEALTHY',
+          status: degraded ? 'DEGRADED' : 'HEALTHY',
           uptime_seconds: Math.floor(process.uptime()),
           timestamp: new Date().toISOString(),
           nodejs_version: process.version,
@@ -270,8 +276,15 @@ export function createAdminRouter(io) {
             heap_used_mb: (memory.heapUsed / (1024 * 1024)).toFixed(1),
             heap_total_mb: (memory.heapTotal / (1024 * 1024)).toFixed(1)
           },
+          database: {
+            configured: dbHealth.configured,
+            reachable: dbHealth.reachable,
+            engine: dbHealth.engine,
+            latency_ms: dbHealth.latency_ms ?? null,
+            detail: dbHealth.detail
+          },
           services: {
-            database: supabase ? 'Supabase (PostgREST)' : 'In-memory store',
+            database: dbHealth.configured ? 'Supabase (PostgREST)' : 'In-memory store',
             websockets: 'Socket.IO',
             maps_engine: 'OpenStreetMap / Leaflet (OSRM + Nominatim + Overpass)'
           }
