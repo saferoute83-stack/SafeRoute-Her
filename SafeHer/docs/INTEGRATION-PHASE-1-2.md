@@ -324,3 +324,61 @@ token invalidation, Google profile completion, profile-edit hardening, account
 deletion, password-reset token (single-use + expiry + session invalidation),
 email verification token, email-change (new-address binding, duplicate block,
 token-version bump), and the mailer no-op guard.
+
+---
+
+# Phase 5 — Saved routes & personalization (complete; backend)
+
+> Additive DB migration (not applied to live DB — awaiting approval): a new
+> table `public.user_personalization (user_id TEXT PK, data JSONB, updated_at)`
+> with RLS `USING(false) WITH CHECK(false)` (service-role only). Until it is
+> applied the feature works fully **in memory**; persistence/hydration begin the
+> moment the table exists (the write-through degrades gracefully, logging a
+> mirror warning and never breaking a request).
+
+All endpoints are mounted at `/api/personalization`, **behind `authenticate`**,
+and every one is scoped to the caller's own `req.user.sub`. A user can only ever
+see or change their own data; there is no cross-user access path and no id is
+ever taken from the request body.
+
+## Endpoints
+| method + path | purpose |
+|---|---|
+| `GET /api/personalization` | one-shot snapshot of everything (hydrate the UI once) |
+| `GET/POST /api/personalization/routes`, `DELETE …/routes/:id` | saved routes (origin+destination need valid coords; `mode` ∈ car/two_wheeler/walk) |
+| `GET/POST /api/personalization/favorites`, `DELETE …/favorites/:id` | favourite destinations (coords required) |
+| `GET/POST /api/personalization/searches`, `DELETE …/searches` | recent searches (de-duped, capped at 12; POST may return `skipped:true`) |
+| `GET /api/personalization/places`, `PUT/DELETE …/places/:kind` | home/work addresses (`:kind` = `home`\|`work`) |
+| `GET/POST /api/personalization/journeys`, `DELETE …/journeys/:id`, `DELETE …/journeys` | journey history (capped at 100; POST may return `skipped:true`) |
+| `GET /api/personalization/preferences` | all preference groups |
+| `PUT …/preferences/notifications` | `{safeArrival,checkInReminders,announcements,routeDeviation}` |
+| `PUT …/preferences/emergency-contacts` | `{autoNotifyOnSos,notifyOnSafeArrival,priorityOrder[]}` |
+| `PUT …/preferences/privacy` | `{saveJourneyHistory,saveRecentSearches,shareLocationHistory}` |
+
+Client helpers: `api.personalization.*` (getAll, getRoutes/addRoute/deleteRoute,
+getFavorites/addFavorite/deleteFavorite, getSearches/addSearch/clearSearches,
+getPlaces/setPlace/deletePlace, getJourneys/addJourney/deleteJourney/clearJourneys,
+getPreferences/updateNotifications/updateEmergencyContacts/updatePrivacy). New
+TS types in `client/src/types.ts`: `Personalization`, `SavedRoute`,
+`FavoritePlace`, `RecentSearch`, `SavedPlace`, `PlaceInput`, `JourneyEntry`,
+`Preferences`.
+
+## Privacy behaviour the UI should rely on
+- **Privacy toggles are real controls, not view filters.** Turning
+  `saveJourneyHistory` or `saveRecentSearches` **off clears what was already
+  stored** and blocks new entries (a later POST returns `{success:true,
+  skipped:true}` and stores nothing). Reflect that in the UI copy.
+- `priorityOrder` is sanitised to at most 5 non-empty contact ids; send trusted-
+  contact ids in the order the user chooses.
+- Unknown preference keys and wrong-typed values are ignored by the backend, so
+  the stored shape stays stable.
+- POSTing a journey/search when saving is off is **not** an error — check
+  `skipped` rather than assuming it was stored.
+
+## Phase 5 tests
+`server/test/personalization.test.js` (9 cases): defaults, saved-route endpoint
+validation + delete, favourites coord requirement, recent-search de-dupe/cap +
+privacy opt-out clearing, home/work validation, journey history cap/delete +
+privacy opt-out, preference key/type whitelisting, and strict per-user isolation.
+Live HTTP smoke test also passed (create across all entities; 401 without a
+token; privacy opt-out clears journeys).

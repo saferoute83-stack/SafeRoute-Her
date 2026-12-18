@@ -32,6 +32,98 @@ const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABA
 // Maximum trusted contacts a single user may save.
 export const MAX_TRUSTED_CONTACTS = 5;
 
+// Phase 5 — personalization caps. Lists are trimmed to these lengths so a
+// single per-user JSONB document can never grow without bound.
+export const SAVED_ROUTES_MAX = 30;
+export const FAVORITE_PLACES_MAX = 30;
+export const RECENT_SEARCHES_MAX = 12;
+export const JOURNEY_HISTORY_MAX = 100;
+
+// Trim a value to a string of at most `max` characters (default 200).
+function clampStr(v, max = 200) {
+  if (v === undefined || v === null) return '';
+  return String(v).trim().slice(0, max);
+}
+
+// A finite latitude/longitude pair within valid earth ranges, or null.
+function validCoord(lat, lng) {
+  const a = Number(lat), b = Number(lng);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  if (a < -90 || a > 90 || b < -180 || b > 180) return null;
+  return { lat: a, lng: b };
+}
+
+// Normalize a place-like payload. `requireCoord` forces valid coordinates
+// (home/work/favourite); routes endpoints may store a label-only endpoint.
+// Returns null when invalid.
+function normalizePlace(raw, { requireCoord = true } = {}) {
+  if (!raw || typeof raw !== 'object') return null;
+  const coord = validCoord(raw.lat, raw.lng);
+  if (requireCoord && !coord) return null;
+  const label = clampStr(raw.label || raw.name, 120);
+  const address = clampStr(raw.address, 300);
+  if (requireCoord ? false : (!coord && !label && !address)) return null;
+  return {
+    label,
+    address,
+    ...(coord ? { lat: coord.lat, lng: coord.lng } : { lat: null, lng: null })
+  };
+}
+
+// The default personalization document for a brand-new user. Privacy defaults
+// are conservative where they concern storing or sharing location data.
+function defaultPersonalization() {
+  return {
+    savedRoutes: [],
+    favoritePlaces: [],
+    recentSearches: [],
+    places: { home: null, work: null },
+    journeyHistory: [],
+    preferences: {
+      notifications: {
+        safeArrival: true,
+        checkInReminders: true,
+        announcements: true,
+        routeDeviation: true
+      },
+      emergencyContacts: {
+        autoNotifyOnSos: true,      // include trusted contacts in the SOS flow
+        notifyOnSafeArrival: false, // tell contacts when I arrive safely
+        priorityOrder: []           // contact ids, in preferred notify order
+      },
+      privacy: {
+        saveJourneyHistory: true,   // record completed journeys
+        saveRecentSearches: true,   // remember place searches
+        shareLocationHistory: true  // include fix history on the live tracker
+      }
+    }
+  };
+}
+
+// Merge a stored (possibly older) document onto the current defaults so new
+// fields always exist and removed fields are ignored. One level of nesting for
+// the preference groups is enough for this shape.
+function mergePersonalization(stored) {
+  const base = defaultPersonalization();
+  if (!stored || typeof stored !== 'object') return base;
+  const prefs = stored.preferences || {};
+  return {
+    savedRoutes: Array.isArray(stored.savedRoutes) ? stored.savedRoutes : base.savedRoutes,
+    favoritePlaces: Array.isArray(stored.favoritePlaces) ? stored.favoritePlaces : base.favoritePlaces,
+    recentSearches: Array.isArray(stored.recentSearches) ? stored.recentSearches : base.recentSearches,
+    places: {
+      home: stored.places?.home || null,
+      work: stored.places?.work || null
+    },
+    journeyHistory: Array.isArray(stored.journeyHistory) ? stored.journeyHistory : base.journeyHistory,
+    preferences: {
+      notifications: { ...base.preferences.notifications, ...(prefs.notifications || {}) },
+      emergencyContacts: { ...base.preferences.emergencyContacts, ...(prefs.emergencyContacts || {}) },
+      privacy: { ...base.preferences.privacy, ...(prefs.privacy || {}) }
+    }
+  };
+}
+
 // Serialize overlapping saves for one owner in this server process so two
 // rapid requests cannot both claim the last available contact slot.
 const contactWrites = new Map();
@@ -132,7 +224,12 @@ export const memoryStore = {
   // Short-lived single-use auth tokens (password reset, email verification,
   // email change), keyed by the SHA-256 hash of the raw token — the raw token
   // only ever exists in the email link, never in storage.
-  authTokens: {}
+  authTokens: {},
+  // Phase 5 — per-user personalization, keyed by userId. One document per user:
+  // saved routes, favourite places, recent searches, home/work addresses,
+  // journey history, and notification / emergency-contact / privacy prefs.
+  // Every access is scoped to the owning userId (see _getPersonalization).
+  personalizationByUser: {}
 };
 
 // Sharing tuning constants.
@@ -1065,12 +1162,232 @@ export const db = {
   // Permanent, irreversible account deletion. Removes the user and ALL of their
   // own data from memory and (best-effort) from the database. Never touches
   // anyone else's records.
+  // --- Phase 5: saved routes & personalization ------------------------------
+  // Every method is scoped to the caller's own userId (the route passes
+  // req.user.sub), so one user can never read or change another's data.
+
+  // Lazily create and return the mutable in-memory document for a user.
+  _getPersonalization(userId) {
+    if (!userId) throw new Error('Missing personalization owner.');
+    if (!memoryStore.personalizationByUser[userId]) {
+      memoryStore.personalizationByUser[userId] = defaultPersonalization();
+    }
+    return memoryStore.personalizationByUser[userId];
+  },
+
+  // Best-effort write-through of the whole document to the database. The
+  // in-memory store stays authoritative; a mirror failure never breaks a request.
+  _persistPersonalization(userId) {
+    const data = memoryStore.personalizationByUser[userId];
+    if (!data) return;
+    void mirror('personalization', (sb) =>
+      sb.from('user_personalization').upsert(
+        { user_id: userId, data, updated_at: new Date().toISOString() },
+        { onConflict: 'user_id' }
+      )
+    );
+  },
+
+  // Read the full personalization document (used by the UI to hydrate once).
+  getPersonalization(userId) {
+    return this._getPersonalization(userId);
+  },
+
+  // Saved routes ---------------------------------------------------------------
+  getSavedRoutes(userId) {
+    return this._getPersonalization(userId).savedRoutes;
+  },
+  addSavedRoute(userId, { label, origin, destination, mode } = {}) {
+    const o = normalizePlace(origin, { requireCoord: true });
+    const d = normalizePlace(destination, { requireCoord: true });
+    if (!o || !d) return { ok: false, status: 'bad_endpoints' };
+    const p = this._getPersonalization(userId);
+    const row = {
+      id: 'route-' + crypto.randomUUID(),
+      label: clampStr(label, 120) || `${o.label || 'Start'} → ${d.label || 'Destination'}`,
+      origin: o,
+      destination: d,
+      mode: ['car', 'two_wheeler', 'walk'].includes(mode) ? mode : 'car',
+      created_at: new Date().toISOString()
+    };
+    p.savedRoutes.unshift(row);
+    if (p.savedRoutes.length > SAVED_ROUTES_MAX) p.savedRoutes.length = SAVED_ROUTES_MAX;
+    this._persistPersonalization(userId);
+    return { ok: true, route: row };
+  },
+  deleteSavedRoute(userId, id) {
+    const p = this._getPersonalization(userId);
+    const before = p.savedRoutes.length;
+    p.savedRoutes = p.savedRoutes.filter(r => r.id !== id);
+    if (p.savedRoutes.length === before) return { ok: false, status: 'not_found' };
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+
+  // Favourite destinations -----------------------------------------------------
+  getFavoritePlaces(userId) {
+    return this._getPersonalization(userId).favoritePlaces;
+  },
+  addFavoritePlace(userId, place = {}) {
+    const norm = normalizePlace(place, { requireCoord: true });
+    if (!norm) return { ok: false, status: 'bad_place' };
+    const p = this._getPersonalization(userId);
+    const row = { id: 'fav-' + crypto.randomUUID(), ...norm, created_at: new Date().toISOString() };
+    p.favoritePlaces.unshift(row);
+    if (p.favoritePlaces.length > FAVORITE_PLACES_MAX) p.favoritePlaces.length = FAVORITE_PLACES_MAX;
+    this._persistPersonalization(userId);
+    return { ok: true, place: row };
+  },
+  deleteFavoritePlace(userId, id) {
+    const p = this._getPersonalization(userId);
+    const before = p.favoritePlaces.length;
+    p.favoritePlaces = p.favoritePlaces.filter(f => f.id !== id);
+    if (p.favoritePlaces.length === before) return { ok: false, status: 'not_found' };
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+
+  // Recent searches ------------------------------------------------------------
+  getRecentSearches(userId) {
+    return this._getPersonalization(userId).recentSearches;
+  },
+  // Respects the saveRecentSearches privacy toggle: when off, nothing is stored.
+  addRecentSearch(userId, { query, lat, lng } = {}) {
+    const p = this._getPersonalization(userId);
+    if (!p.preferences.privacy.saveRecentSearches) return { ok: true, skipped: true };
+    const q = clampStr(query, 200);
+    if (!q) return { ok: false, status: 'empty' };
+    // De-dupe (case-insensitive) so a repeated search moves to the top.
+    p.recentSearches = p.recentSearches.filter(s => (s.query || '').toLowerCase() !== q.toLowerCase());
+    const coord = validCoord(lat, lng);
+    p.recentSearches.unshift({ query: q, ...(coord || { lat: null, lng: null }), searched_at: new Date().toISOString() });
+    if (p.recentSearches.length > RECENT_SEARCHES_MAX) p.recentSearches.length = RECENT_SEARCHES_MAX;
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+  clearRecentSearches(userId) {
+    const p = this._getPersonalization(userId);
+    p.recentSearches = [];
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+
+  // Home / Work addresses ------------------------------------------------------
+  getPlaces(userId) {
+    return this._getPersonalization(userId).places;
+  },
+  setPlace(userId, kind, place = {}) {
+    if (kind !== 'home' && kind !== 'work') return { ok: false, status: 'bad_kind' };
+    const norm = normalizePlace(place, { requireCoord: true });
+    if (!norm) return { ok: false, status: 'bad_place' };
+    const p = this._getPersonalization(userId);
+    p.places[kind] = { ...norm, updated_at: new Date().toISOString() };
+    this._persistPersonalization(userId);
+    return { ok: true, place: p.places[kind] };
+  },
+  deletePlace(userId, kind) {
+    if (kind !== 'home' && kind !== 'work') return { ok: false, status: 'bad_kind' };
+    const p = this._getPersonalization(userId);
+    p.places[kind] = null;
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+
+  // Journey history ------------------------------------------------------------
+  getJourneyHistory(userId) {
+    return this._getPersonalization(userId).journeyHistory;
+  },
+  // Respects the saveJourneyHistory privacy toggle: when off, nothing is stored.
+  addJourneyHistory(userId, { origin, destination, mode, distance_km, started_at, ended_at } = {}) {
+    const p = this._getPersonalization(userId);
+    if (!p.preferences.privacy.saveJourneyHistory) return { ok: true, skipped: true };
+    const o = normalizePlace(origin, { requireCoord: false });
+    const d = normalizePlace(destination, { requireCoord: false });
+    if (!o || !d) return { ok: false, status: 'bad_endpoints' };
+    const dist = Number(distance_km);
+    const row = {
+      id: 'journey-' + crypto.randomUUID(),
+      origin: o,
+      destination: d,
+      mode: ['car', 'two_wheeler', 'walk'].includes(mode) ? mode : 'car',
+      distance_km: Number.isFinite(dist) && dist >= 0 ? dist : null,
+      started_at: clampStr(started_at, 40) || null,
+      ended_at: clampStr(ended_at, 40) || new Date().toISOString()
+    };
+    p.journeyHistory.unshift(row);
+    if (p.journeyHistory.length > JOURNEY_HISTORY_MAX) p.journeyHistory.length = JOURNEY_HISTORY_MAX;
+    this._persistPersonalization(userId);
+    return { ok: true, journey: row };
+  },
+  deleteJourneyEntry(userId, id) {
+    const p = this._getPersonalization(userId);
+    const before = p.journeyHistory.length;
+    p.journeyHistory = p.journeyHistory.filter(j => j.id !== id);
+    if (p.journeyHistory.length === before) return { ok: false, status: 'not_found' };
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+  clearJourneyHistory(userId) {
+    const p = this._getPersonalization(userId);
+    p.journeyHistory = [];
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+
+  // Preferences ----------------------------------------------------------------
+  getPreferences(userId) {
+    return this._getPersonalization(userId).preferences;
+  },
+  // Shallow-merge a patch into one preference group, only accepting known keys
+  // with the correct primitive type so the shape can't be polluted.
+  _patchPrefGroup(group, patch, booleanKeys, extra = () => {}) {
+    if (!patch || typeof patch !== 'object') return;
+    for (const key of booleanKeys) {
+      if (typeof patch[key] === 'boolean') group[key] = patch[key];
+    }
+    extra(group, patch);
+  },
+  updateNotificationPrefs(userId, patch) {
+    const p = this._getPersonalization(userId);
+    this._patchPrefGroup(p.preferences.notifications, patch,
+      ['safeArrival', 'checkInReminders', 'announcements', 'routeDeviation']);
+    this._persistPersonalization(userId);
+    return { ok: true, preferences: p.preferences.notifications };
+  },
+  updateEmergencyContactPrefs(userId, patch) {
+    const p = this._getPersonalization(userId);
+    this._patchPrefGroup(p.preferences.emergencyContacts, patch,
+      ['autoNotifyOnSos', 'notifyOnSafeArrival'],
+      (group, pch) => {
+        if (Array.isArray(pch.priorityOrder)) {
+          group.priorityOrder = pch.priorityOrder.map(v => clampStr(v, 80)).filter(Boolean).slice(0, MAX_TRUSTED_CONTACTS);
+        }
+      });
+    this._persistPersonalization(userId);
+    return { ok: true, preferences: p.preferences.emergencyContacts };
+  },
+  updatePrivacyPrefs(userId, patch) {
+    const p = this._getPersonalization(userId);
+    const privacy = p.preferences.privacy;
+    const wasJourney = privacy.saveJourneyHistory;
+    const wasSearches = privacy.saveRecentSearches;
+    this._patchPrefGroup(privacy, patch,
+      ['saveJourneyHistory', 'saveRecentSearches', 'shareLocationHistory']);
+    // Turning a store OFF also clears what was already kept, so the toggle is a
+    // genuine privacy control rather than a view filter.
+    if (wasJourney && !privacy.saveJourneyHistory) p.journeyHistory = [];
+    if (wasSearches && !privacy.saveRecentSearches) p.recentSearches = [];
+    this._persistPersonalization(userId);
+    return { ok: true, preferences: privacy };
+  },
+
   async deleteAccount(userId) {
     memoryStore.users = memoryStore.users.filter(u => u.id !== userId);
     if (userId) {
       delete memoryStore.contactsByUser[userId];
       delete memoryStore.profilesByUser[userId];
       if (memoryStore.notificationsByUser) delete memoryStore.notificationsByUser[userId];
+      if (memoryStore.personalizationByUser) delete memoryStore.personalizationByUser[userId];
       // End and drop any live-share sessions this user owns.
       for (const [token, s] of Object.entries(memoryStore.shareSessions || {})) {
         if (s.ownerId === userId) {
@@ -1084,6 +1401,7 @@ export const db = {
       void mirror('deleteAccountContacts', (s) => s.from('trusted_contacts').delete().eq('user_id', userId));
       void mirror('deleteAccountNotifications', (s) => s.from('notifications').delete().eq('user_id', userId));
       void mirror('deleteAccountSos', (s) => s.from('sos_events').delete().eq('user_id', userId));
+      void mirror('deleteAccountPersonalization', (s) => s.from('user_personalization').delete().eq('user_id', userId));
     }
     return { success: true };
   },
@@ -1475,6 +1793,21 @@ export async function hydrateFromSupabase() {
       summary.shareSessions = restored;
     }
   } catch (e) { console.warn('[DB Hydrate] share sessions failed:', e.message); }
+
+  // Per-user personalization (Phase 5). Each row is one user's whole document;
+  // merged onto current defaults so older rows gain any new fields.
+  try {
+    const { data, error } = await supabase.from('user_personalization').select('*');
+    if (error) console.warn('[DB Hydrate] personalization select error:', error.code || '', error.message);
+    if (!error && Array.isArray(data)) {
+      for (const row of data) {
+        if (row && row.user_id) {
+          memoryStore.personalizationByUser[row.user_id] = mergePersonalization(row.data);
+        }
+      }
+      summary.personalization = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] personalization failed:', e.message); }
 
   return summary;
 }

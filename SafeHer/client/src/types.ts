@@ -172,3 +172,82 @@ export interface SOSEvent {
   // Count of active trusted contacts the user has (not a claim any were messaged).
   trusted_contacts_count: number;
 }
+
+// --- Phase 5: saved routes & personalization --------------------------------
+
+// A place as the client sends it when creating/updating saved data.
+export interface PlaceInput {
+  label?: string;
+  name?: string;
+  address?: string;
+  lat?: number;
+  lng?: number;
+}
+
+// A stored place (favourite, home, work) as the backend returns it.
+export interface SavedPlace {
+  label: string;
+  address: string;
+  lat: number | null;
+  lng: number | null;
+  updated_at?: string;
+}
+
+export interface FavoritePlace extends SavedPlace {
+  id: string;
+  created_at: string;
+}
+
+export interface SavedRoute {
+  id: string;
+  label: string;
+  origin: SavedPlace;
+  destination: SavedPlace;
+  mode: TravelMode | string;
+  created_at: string;
+}
+
+export interface RecentSearch {
+  query: string;
+  lat: number | null;
+  lng: number | null;
+  searched_at: string;
+}
+
+export interface JourneyEntry {
+  id: string;
+  origin: SavedPlace;
+  destination: SavedPlace;
+  mode: TravelMode | string;
+  distance_km: number | null;
+  started_at: string | null;
+  ended_at: string | null;
+}
+
+export interface Preferences {
+  notifications: {
+    safeArrival: boolean;
+    checkInReminders: boolean;
+    announcements: boolean;
+    routeDeviation: boolean;
+  };
+  emergencyContacts: {
+    autoNotifyOnSos: boolean;
+    notifyOnSafeArrival: boolean;
+    priorityOrder: string[];
+  };
+  privacy: {
+    saveJourneyHistory: boolean;
+    saveRecentSearches: boolean;
+    shareLocationHistory: boolean;
+  };
+}
+
+export interface Personalization {
+  savedRoutes: SavedRoute[];
+  favoritePlaces: FavoritePlace[];
+  recentSearches: RecentSearch[];
+  places: { home: SavedPlace | null; work: SavedPlace | null };
+  journeyHistory: JourneyEntry[];
+  preferences: Preferences;
+}
