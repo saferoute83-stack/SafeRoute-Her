@@ -1,249 +1,125 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { api } from '../services/api';
+import React, { useEffect, useRef, useState } from 'react';
+import { PhoneCall, Siren, Volume2, VolumeX } from 'lucide-react';
+import { isSmsAvailable } from '../services/nativeSms';
+import type { TrustedContact } from '../types';
 
-interface SOSDistressModalProps {
-  isOpen: boolean;
+export type EmergencyAction = 'sms' | 'whatsapp' | 'message';
+
+interface Props {
   onClose: () => void;
-  // Fired when the user activates emergency mode (used to flag the UI). This
-  // does NOT mean anyone was contacted — SafeHer never sends anything on its own.
-  onActivated?: () => void;
-  // Take the user to the live-location sharing screen (Trusted Contacts +
-  // WhatsApp), where THEY choose a contact and press Send themselves.
-  onShareLocation?: () => void;
+  onShare: (action: EmergencyAction) => void;
+  onContacts: () => void;
+  contacts: TrustedContact[];
+  contactsReady: boolean;
+  busy: boolean;
 }
 
-// Fetch one real GPS fix. Resolves null if location is unavailable or denied —
-// we never substitute a placeholder location for an emergency.
-function getGpsOnce(): Promise<{ lat: number; lng: number } | null> {
-  return new Promise((resolve) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
-    );
-  });
-}
-
-export const SOSDistressModal: React.FC<SOSDistressModalProps> = ({
-  isOpen,
-  onClose,
-  onActivated,
-  onShareLocation
-}) => {
-  const [countdown, setCountdown] = useState(5);
-  const [isActive, setIsActive] = useState(false);
-  // The real GPS fix captured at the moment of activation (null = unavailable).
-  const [fix, setFix] = useState<{ lat: number; lng: number } | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const intervalRef = useRef<any>(null);
-
-  // Play siren beep via Web Audio API
-  const playSirenBeep = () => {
-    try {
-      if (!soundEnabled) return;
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') ctx.resume();
-
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(800, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(1400, ctx.currentTime + 0.25);
-
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start();
-      osc.stop(ctx.currentTime + 0.25);
-    } catch (e) {
-      // Audio might be blocked by browser policy until user gesture
-    }
-  };
+export function SOSDistressModal({ onClose, onShare, onContacts, contacts, contactsReady, busy }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [seconds, setSeconds] = useState(5);
+  const [sound, setSound] = useState(true);
+  const audio = useRef<AudioContext | null>(null);
+  const [position, setPosition] = useState<'pending' | 'ready' | 'missing'>('pending');
+  const actions = seconds === 0;
+  const sms = isSmsAvailable();
 
   useEffect(() => {
-    if (!isOpen) {
-      setCountdown(5);
-      setIsActive(false);
-      setFix(null);
-      clearInterval(intervalRef.current);
-      return;
-    }
+    const el = dialog.current!;
+    el.showModal();
+    return () => {
+      el.close();
+      audio.current?.close().catch(() => {});
+      audio.current = null;
+    };
+  }, []);
 
-    // Start 5-second countdown. When it elapses we OPEN the emergency actions —
-    // we never send anything automatically.
-    intervalRef.current = setInterval(() => {
-      setCountdown((prev) => {
-        playSirenBeep();
-        if (prev <= 1) {
-          clearInterval(intervalRef.current);
-          activateEmergencyMode();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(intervalRef.current);
-  }, [isOpen, soundEnabled]);
-
-  // Reveal the emergency action panel. This records an in-app SOS marker for the
-  // user's own session only — it does NOT contact police or message contacts.
-  const activateEmergencyMode = async () => {
-    clearInterval(intervalRef.current);
-    setIsActive(true);
-    // Capture a fresh, real GPS fix for the record and the on-screen readout.
-    const gps = await getGpsOnce();
-    setFix(gps);
-    if (gps) {
-      try {
-        await api.triggerSOS({ lat: gps.lat, lng: gps.lng, location_name: 'Current location' });
-      } catch (e) {
-        // A logging failure must never block the on-screen emergency actions.
-        console.warn('SOS marker could not be recorded locally:', e);
+  useEffect(() => {
+    if (actions) return;
+    const timer = window.setTimeout(() => {
+      if (sound) {
+        try {
+          const ctx = audio.current ??= new AudioContext();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.frequency.setValueAtTime(800, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(1400, ctx.currentTime + 0.25);
+          gain.gain.setValueAtTime(0.18, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.25);
+        } catch { /* Audio may require a gesture. Actions remain available. */ }
       }
-    }
-    if (onActivated) onActivated();
-  };
+      setSeconds(seconds - 1);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [actions, seconds, sound]);
 
-  const handleCancel = async () => {
-    clearInterval(intervalRef.current);
-    try {
-      await api.cancelSOS();
-    } catch (e) {}
-    onClose();
-  };
+  // Opening the local action panel must never publish coordinates. Only an
+  // explicit share action creates a scoped tracking link via the sharing API.
+  useEffect(() => {
+    if (!actions) return;
+    dialog.current?.focus();
+    let cancelled = false;
+    const unavailable = () => { if (!cancelled) setPosition('missing'); };
+    if (!navigator.geolocation) unavailable();
+    else navigator.geolocation.getCurrentPosition(
+      () => { if (!cancelled) setPosition('ready'); }, unavailable,
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 }
+    );
+    return () => { cancelled = true; };
+  }, [actions]);
 
-  const handleShare = () => {
-    onClose();
-    if (onShareLocation) onShareLocation();
-  };
-
-  if (!isOpen) return null;
-
+  const hasContacts = contactsReady && contacts.length > 0;
+  const actionClass = 'w-full min-h-12 rounded-xl px-3 py-3 text-sm font-bold flex items-center justify-center gap-2';
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-red-950/80 backdrop-blur-md">
-      <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border-2 border-red-500 text-center animate-in zoom-in-95 duration-200">
-        {!isActive ? (
-          <div>
-            <div className="relative w-32 h-32 mx-auto my-4 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full bg-red-100 animate-ping opacity-60"></div>
-              <div className="relative w-28 h-28 rounded-full bg-red-600 text-white flex flex-col items-center justify-center shadow-xl">
-                <span className="text-4xl font-black">{countdown}</span>
-                <span className="text-[10px] font-bold uppercase tracking-wider">Sec</span>
-              </div>
-            </div>
-
-            <h2 className="text-2xl font-black text-slate-900 tracking-tight mb-2">
-              EMERGENCY SOS
-            </h2>
-            <p className="text-sm text-slate-600 mb-6 max-w-sm mx-auto">
-              In a moment SafeHer will open your emergency actions — <strong>call 112</strong> and
-              <strong> share your live location</strong> with a trusted contact. SafeHer does not
-              contact anyone on its own; you choose and send.
-            </p>
-
-            <div className="flex items-center justify-center gap-4 mb-6 text-xs text-slate-500">
-              <button
-                type="button"
-                onClick={() => setSoundEnabled(!soundEnabled)}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-200 hover:bg-slate-50"
-              >
-                <span>{soundEnabled ? '🔊 Siren Sound On' : '🔇 Mute Siren'}</span>
+    <dialog ref={dialog} aria-labelledby="emergency-title" onCancel={onClose} tabIndex={-1}
+      className="m-auto max-h-[94dvh] w-[420px] max-w-[94vw] overflow-y-auto overscroll-contain rounded-3xl bg-white text-center text-slate-900 shadow-2xl backdrop:bg-red-950/75 backdrop:backdrop-blur-sm">
+      <div className="space-y-3 px-4 pt-5 sm:px-7 sm:pt-7">
+        <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-red-600 text-3xl font-bold text-white ring-4 ring-red-100 motion-safe:animate-sos-pulse">
+          {actions ? <Siren size={32} aria-hidden /> : seconds}
+        </div>
+        <h2 id="emergency-title" className="text-xl font-bold">{actions ? 'Emergency actions' : 'Emergency SOS'}</h2>
+        {!actions ? <>
+          <p className="text-sm text-slate-600">Choose an action when the countdown ends. The timer alone won’t call or message anyone.</p>
+          <button type="button" className="mx-auto flex min-h-11 items-center gap-2 text-sm font-semibold"
+            aria-pressed={sound} onClick={() => setSound(value => !value)}>
+            {sound ? <Volume2 size={18} /> : <VolumeX size={18} />} Siren sound {sound ? 'on' : 'off'}
+          </button>
+          <button type="button" className={actionClass + ' bg-red-600 text-white'} onClick={() => setSeconds(0)}>Open Actions Now</button>
+        </> : <>
+          <a href="tel:112" className={actionClass + ' bg-red-600 text-white'}><PhoneCall size={18} />Call 112</a>
+          <p className="text-sm text-slate-600" role="status">
+            {position === 'ready' ? 'GPS ready for live sharing.' : position === 'pending'
+              ? 'Checking your location…' : 'Location unavailable. You can still call or send a help message.'}
+          </p>
+          {busy ? <p role="status" className="text-sm">Check the current sharing status in SOS before sending again.</p> : hasContacts ? <>
+            <p className="break-words text-sm font-semibold">Trusted contacts · {contacts.map(c => c.name).join(', ')}</p>
+            {position === 'ready' && <>
+              <button type="button" className={actionClass + ' bg-brand-700 text-white'}
+                onClick={() => onShare(sms ? 'sms' : 'whatsapp')}>
+                {sms ? 'Text all contacts now with live location' : 'Share live location on WhatsApp'}
               </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={handleCancel}
-                className="w-full py-3.5 rounded-xl border-2 border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-sm transition"
-              >
-                Cancel (False Alarm)
-              </button>
-              <button
-                type="button"
-                onClick={activateEmergencyMode}
-                className="w-full py-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm shadow-md transition"
-              >
-                Open Actions Now
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div>
-            <div className="relative w-20 h-20 mx-auto mb-4 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full bg-red-100 animate-ping opacity-60"></div>
-              <div className="relative w-16 h-16 rounded-full bg-red-600 text-white flex items-center justify-center shadow-lg">
-                <span className="text-2xl">🚨</span>
-              </div>
-            </div>
-
-            <h2 className="text-2xl font-black text-slate-900 mb-2">
-              Emergency mode — choose an action
-            </h2>
-            <p className="text-sm text-slate-600 mb-5">
-              Your live location is ready to share. Pick an action below — nothing is sent for you.
-            </p>
-
-            <div className="space-y-2 mb-5 text-left text-xs bg-slate-50 p-4 rounded-xl border border-slate-200">
-              <div className="flex justify-between font-medium">
-                <span className="text-slate-500">Your live GPS:</span>
-                {fix ? (
-                  <span className="font-mono text-slate-800">{fix.lat.toFixed(4)}, {fix.lng.toFixed(4)}</span>
-                ) : (
-                  <span className="font-semibold text-amber-600">Unavailable — enable location</span>
-                )}
-              </div>
-              <div className="flex justify-between font-medium">
-                <span className="text-slate-500">Time:</span>
-                <span className="text-slate-800 font-bold">{new Date().toLocaleTimeString()}</span>
-              </div>
-            </div>
-
-            {/* Real emergency actions */}
-            <div className="space-y-3">
-              <a
-                href="tel:112"
-                className="w-full py-3.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm text-center flex items-center justify-center gap-2 transition"
-              >
-                📞 Call Police — 112
-              </a>
-              <button
-                type="button"
-                onClick={handleShare}
-                className="w-full py-3.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5a] text-white font-bold text-sm flex items-center justify-center gap-2 transition"
-              >
-                📍 Share live location on WhatsApp
-              </button>
-            </div>
-
-            {/* Honest disclaimer — this is a safety app, not an emergency dispatcher. */}
-            <p className="mt-5 text-[11px] text-slate-500 leading-relaxed bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-left">
-              <strong>Important:</strong> SafeHer does <strong>not</strong> automatically contact the
-              police or send any messages. WhatsApp opens with your link ready — <strong>you</strong>{' '}
-              must press Send. SafeHer is a safety aid, <strong>not a replacement for official
-              emergency services</strong>. In a real emergency, call 112.
-            </p>
-
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="mt-4 w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm"
-            >
-              Dismiss / I'm Safe
+              <p className="text-xs leading-relaxed text-slate-600">
+                {sms ? 'Sends SMS directly to valid numbers from this device. Carrier charges may apply.'
+                  : 'Press Send in each WhatsApp chat, then return here for the next contact.'}
+              </p>
+            </>}
+            <button type="button" className={actionClass + ' border border-slate-300 text-brand-700'}
+              onClick={() => onShare('message')}>Open WhatsApp without location</button>
+          </> : (
+            <button type="button" className={actionClass + ' bg-brand-700 text-white'} onClick={onContacts}>
+              {contactsReady ? 'Set up trusted contacts' : 'Check trusted contacts'}
             </button>
-          </div>
-        )}
+          )}
+          <p className="text-xs text-slate-500">SafeHer cannot dispatch emergency services. Call 112 for urgent help in India.</p>
+        </>}
       </div>
-    </div>
+      <div className="sticky bottom-0 bg-white px-4 py-4 sm:px-7">
+        <button type="button" onClick={onClose} className={actionClass + ' bg-slate-800 text-white'}>
+          {actions ? "Dismiss / I'm Safe" : 'Cancel (False Alarm)'}
+        </button>
+      </div>
+    </dialog>
   );
-};
+}

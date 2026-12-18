@@ -175,7 +175,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
                 Full Name
@@ -190,15 +190,17 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
-                Email
+                Contact email
               </label>
               <input
+                aria-label="Contact email" aria-describedby="contact-email-hint"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
               />
+              <p id="contact-email-hint" className="mt-1 text-xs text-slate-600">Your sign-in email stays the same.</p>
             </div>
           </div>
 

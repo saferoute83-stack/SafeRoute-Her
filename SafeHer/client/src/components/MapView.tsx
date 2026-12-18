@@ -198,8 +198,9 @@ export const MapView: React.FC<MapViewProps> = ({
       const map = mapInstanceRef.current;
       // Keep the two markers clear of the navigation instructions and trip summary.
       const frameRoute = () => {
-        const top = navigationView && window.innerWidth < 640 ? 162 : 48;
-        const bottom = navigationView ? (window.innerWidth >= 1280 ? 158 : 252) : 48;
+        const compact = window.matchMedia('(max-height: 660px) and (max-width: 1279px)').matches;
+        const top = navigationView && window.innerWidth < 768 ? 158 : 48;
+        const bottom = navigationView ? (compact ? 140 : window.innerWidth >= 1280 ? 158 : 252) : 48;
         map.fitBounds(mainRoute.getBounds(), {
           paddingTopLeft: [48, top], paddingBottomRight: [48, bottom], animate: false
         });

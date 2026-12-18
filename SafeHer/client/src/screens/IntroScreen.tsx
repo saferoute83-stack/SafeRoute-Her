@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { PrivacyInfo } from '../components/PrivacyInfo';
 import { ArrowRight } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import journey from '../art/journey.webp';
@@ -7,8 +8,9 @@ interface IntroScreenProps {
   onGetStarted: () => void;
 }
 
-export const IntroScreen: React.FC<IntroScreenProps> = ({ onGetStarted }) => (
-  <div className="welcome-page">
+export const IntroScreen: React.FC<IntroScreenProps> = ({ onGetStarted }) => {
+  const privacy = useRef<HTMLDialogElement>(null);
+  return <div className="welcome-page">
     <div className="welcome-panel intro-panel">
       <div className="intro-copy">
         <Logo withWordmark={false} size={138} className="intro-mark" />
@@ -25,12 +27,22 @@ export const IntroScreen: React.FC<IntroScreenProps> = ({ onGetStarted }) => (
         <button type="button" onClick={onGetStarted} className="primary-action lg:max-w-[clamp(19rem,24vw,28rem)] lg:py-4 lg:text-[clamp(1rem,1.15vw,1.25rem)]">
           Get Started <ArrowRight size={20} aria-hidden="true" />
         </button>
-        <p className="mt-3 text-xs text-slate-600 lg:text-[clamp(.75rem,.88vw,1rem)]">By continuing, you agree to our Privacy Policy.</p>
+        <p className="mt-3 text-xs text-slate-600 lg:text-[clamp(.75rem,.88vw,1rem)]">
+          <button type="button" onClick={() => privacy.current?.showModal()} className="font-semibold underline underline-offset-2">
+            Privacy &amp; location information
+          </button>
+        </p>
       </div>
       <footer className="px-4 py-5 text-center text-[11px] leading-5 text-slate-500 lg:col-span-full lg:row-start-5 lg:text-[clamp(.75rem,.88vw,1rem)]">
         SafeHer Route – An independent safety navigation platform.{' '}
         <span className="block lg:inline">© 2026 SafeHer Route. All rights reserved.</span>
       </footer>
     </div>
-  </div>
-);
+    <dialog ref={privacy} aria-labelledby="privacy-heading"
+      className="m-auto w-[500px] max-w-[94vw] max-h-[90dvh] overflow-auto rounded-3xl bg-white p-6 text-slate-900 backdrop:bg-black/50">
+      <h2 id="privacy-heading" className="mb-4 text-xl font-bold">Privacy &amp; location</h2>
+      <PrivacyInfo />
+      <button type="button" className="primary-action mt-5" onClick={() => privacy.current?.close()}>Close</button>
+    </dialog>
+  </div>;
+};

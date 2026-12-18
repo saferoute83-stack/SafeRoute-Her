@@ -1,3 +1,4 @@
+import { MessagingInfo } from './PrivacyInfo';
 import React, { useLayoutEffect, useState } from 'react';
 import { Check, ChevronRight, Monitor, Moon, Sun, X } from 'lucide-react';
 import type { ScreenType } from '../types';
@@ -85,7 +86,7 @@ export function SettingsDialog({ dialog, currentScreen, onNavigate }: SettingsPr
       </div>
       <section className="rounded-2xl bg-emerald-50 px-4 py-3.5 text-emerald-900">
         <h3 className="text-sm font-semibold">SOS messages</h3>
-        <p className="mt-1 text-xs leading-relaxed">Press Send in WhatsApp, then confirm in SafeHer. Check WhatsApp for delivery.</p>
+        <div className="mt-1 text-xs leading-relaxed"><MessagingInfo /></div>
         <button type="button" onClick={() => { dialog.current?.close(); onNavigate('contacts'); }}
           className="mt-2 flex w-full items-center justify-between py-1.5 text-left text-sm font-semibold hover:underline">
           Manage trusted contacts <ChevronRight size={17} aria-hidden="true" />

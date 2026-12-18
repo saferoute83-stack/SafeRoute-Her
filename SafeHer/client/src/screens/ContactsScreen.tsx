@@ -5,6 +5,7 @@ import { EditContactModal } from '../components/EditContactModal';
 
 interface ContactsScreenProps {
   contacts: TrustedContact[];
+  contactStatus: 'loading' | 'ready' | 'error';
   onOpenAddContactModal: () => void;
   onRefreshContacts: () => void;
   showToast: (msg: string) => void;
@@ -17,6 +18,7 @@ const MAX_CONTACTS = 5;
 // screen — this screen only manages who is in the circle.
 export const ContactsScreen: React.FC<ContactsScreenProps> = ({
   contacts,
+  contactStatus,
   onOpenAddContactModal,
   onRefreshContacts,
   showToast
@@ -26,7 +28,12 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({
 
   async function handleDelete(contact: TrustedContact) {
     if (window.confirm(`Remove ${contact.name} from your trusted contacts?`)) {
-      await api.deleteContact(contact.id);
+      try {
+        await api.deleteContact(contact.id);
+      } catch {
+        showToast('Could not remove this contact. Please try again.');
+        return;
+      }
       onRefreshContacts();
       showToast(`${contact.name} removed.`);
     }
@@ -39,14 +46,13 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({
         <span className="text-xs font-semibold text-slate-500">{contacts.length}/{MAX_CONTACTS}</span>
       </div>
       <p className="text-sm text-slate-500 mb-6">
-        Add up to {MAX_CONTACTS} people. They receive your location only when <b>you</b> share it
-        in an emergency — nothing is sent automatically.
+        Choose up to {MAX_CONTACTS} people for emergency messages and live location links.
       </p>
 
       <button
         type="button"
         onClick={onOpenAddContactModal}
-        disabled={atLimit}
+        disabled={atLimit || contactStatus !== 'ready'}
         className="w-full sm:w-auto mb-5 py-2.5 px-5 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold transition"
         title={atLimit ? `Limit of ${MAX_CONTACTS} contacts reached` : 'Add a trusted contact'}
       >
@@ -59,7 +65,9 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({
         </p>
       )}
 
-      {contacts.length === 0 ? (
+      {contactStatus === 'error' ? (
+        <p role="alert">Couldn’t load your contacts. <button type="button" className="underline" onClick={onRefreshContacts}>Try again</button></p>
+      ) : contactStatus === 'loading' ? <p role="status">Loading contacts…</p> : contacts.length === 0 ? (
         <div className="text-sm text-slate-500 bg-brand-50/60 border border-brand-100 rounded-2xl p-8 text-center">
           No trusted contacts yet. Add someone you trust to share your live location with in an emergency.
         </div>

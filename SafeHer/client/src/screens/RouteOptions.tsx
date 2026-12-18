@@ -80,7 +80,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
       <div className="min-w-0 flex-1 text-center">
         <h1 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">Route Options</h1>
         {routes.length > 0 && (
-          <p className="truncate text-sm text-slate-600" title={destName}>To {destName}</p>
+          <p className="truncate text-sm text-slate-600" title={destName}>Driving · To {destName}</p>
         )}
       </div>
       {routes.length > 0 ? (
@@ -175,7 +175,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
       {Header}
       {!routeStatus.safetyAvailable && (
         <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Some facility data is missing. The recommendation uses the shortest distance.
+          {routes.length === 1 ? 'Only one route found. ' : ''}Support scores can’t be compared right now.
         </p>
       )}
       <div className="trip-list" role="group" aria-label="Compare routes">

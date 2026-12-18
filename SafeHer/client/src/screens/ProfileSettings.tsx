@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { PrivacyInfo } from '../components/PrivacyInfo';
 import { Camera, ChevronRight, Info, LockKeyhole, LogOut, Map, Phone, Settings, SquarePen, UserRound } from 'lucide-react';
 import { UserProfile, ScreenType } from '../types';
 import { api, SessionExpiredError } from '../services/api';
@@ -53,7 +54,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
   const items = [
     { label: 'Edit Profile', icon: SquarePen, open: onOpenEditModal },
-    { label: 'Trusted Contacts', icon: Phone, open: () => onNavigate('sos') },
+    { label: 'Trusted Contacts', icon: Phone, open: () => onNavigate('contacts') },
     { label: 'My Routes', icon: Map, open: () => setActiveSubModal('routes') },
     { label: 'Settings', icon: Settings, open: onOpenSettings },
     { label: 'Privacy & Permissions', icon: LockKeyhole, open: () => setActiveSubModal('privacy') },
@@ -126,19 +127,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               </button>
             </div>
 
-            {activeSubModal === 'privacy' && (
-              <div className="space-y-3 text-xs text-slate-600">
-                <p>
-                  <strong>GPS Location Sharing:</strong> Your location is only broadcast when you explicitly start a live navigation session or share a link.
-                </p>
-                <p>
-                  <strong>Automated Expiry:</strong> All live tracking links automatically terminate after 2 hours or when you tap 'Stop Sharing'.
-                </p>
-                <p>
-                  <strong>You stay in control:</strong> location links are shared only through apps you choose (e.g. WhatsApp), and SafeHer never sends a message on your behalf — you always press Send yourself.
-                </p>
-              </div>
-            )}
+            {activeSubModal === 'privacy' && <PrivacyInfo />}
 
             {activeSubModal === 'about' && (
               <div className="space-y-2 text-xs text-slate-600">
@@ -150,15 +139,9 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
             {activeSubModal === 'routes' && (
               <div className="space-y-2 text-xs">
-                <p className="text-slate-600">These are example trips. Saving routes is currently unavailable.</p>
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  <div className="font-bold text-slate-800">Home to Tidel Park</div>
-                  <div className="text-slate-500">via <span className="md:hidden">Most Nearby Support</span><span className="hidden md:inline">Support-Facility Route</span> • 18 mins</div>
-                </div>
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  <div className="font-bold text-slate-800">Home to Central Street Hub</div>
-                  <div className="text-slate-500">via Safe Boulevard • 5.8 km</div>
-                </div>
+                <p className="text-sm text-slate-600">Saving trips is currently unavailable. You can still plan a route and compare nearby support.</p>
+                <button type="button" className="py-3 text-sm font-semibold text-brand-700 underline"
+                  onClick={() => onNavigate('home')}>Plan a route</button>
               </div>
             )}
 

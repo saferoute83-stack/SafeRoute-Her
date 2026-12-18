@@ -26,7 +26,7 @@ export function RouteCard({ route, selected, mobile, onSelect }: {
         <div className="flex-1">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <h2 className="font-bold tracking-tight">{name}</h2>
-            {route.is_recommended && <span className="trip-badge">Recommended</span>}
+            {route.is_recommended && route.safety_available && route.safety_score != null && <span className="trip-badge">Recommended</span>}
           </div>
           <p className="mt-1 text-xs leading-snug text-slate-600">{description}</p>
         </div>

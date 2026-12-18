@@ -39,6 +39,7 @@ export interface RouteOption {
   nearest_police_m: number | null;
   nearest_hospital_m: number | null;
   first_maneuver?: string;
+  steps?: {text: string; distance?: string}[];
   color?: string;
   coordinates: [number, number][];
 }

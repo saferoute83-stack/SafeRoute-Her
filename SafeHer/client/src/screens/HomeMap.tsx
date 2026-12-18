@@ -9,6 +9,7 @@ import journey from '../art/journey.webp';
 
 interface HomeMapProps {
   displayName?: string;
+  previousDestination?: RouteStop;
   onNavigate: (screen: ScreenType) => void;
   origin: Origin | null;
   locating: boolean;
@@ -34,6 +35,7 @@ function markerTypeFor(category: string): MapMarkerItem['type'] {
 
 export const HomeMap: React.FC<HomeMapProps> = ({
   displayName,
+  previousDestination,
   onNavigate,
   origin,
   locating,
@@ -47,7 +49,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   retryFacilities
 }) => {
   const [typedStart, setTypedStart] = useState<string | null>(null);
-  const [destination, setDestination] = useState<RouteStop>({ name: '' });
+  const [destination, setDestination] = useState<RouteStop>(previousDestination ?? { name: '' });
   const [searching, setSearching] = useState(false);
   const userPosition = origin?.coords;
   const address = origin?.address || (userPosition ? coordinates(userPosition) : '');

@@ -8,6 +8,7 @@ const statuses = {
   queued: { icon: Clock3, label: 'Waiting to open WhatsApp', color: 'text-slate-600' },
   pending: { icon: Send, label: 'Awaiting your confirmation', color: 'text-amber-800' },
   failed: { icon: CircleAlert, label: 'Could not start sharing', color: 'text-red-700' },
+  sms: { icon: Check, label: 'SMS submitted · Delivery unknown', color: 'text-blue-800' },
   sent: { icon: Check, label: 'Sent by you · Delivery unknown', color: 'text-blue-800' },
   // Reserved for a receipt from the messaging provider. A manual send cannot verify delivery.
   delivered: { icon: CheckCheck, label: 'Delivered', color: 'text-emerald-800' }

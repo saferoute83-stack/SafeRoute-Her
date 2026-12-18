@@ -1,0 +1,32 @@
+import React from 'react';
+import { isSmsAvailable } from '../services/nativeSms';
+
+export function MessagingInfo() {
+  return <p>
+    {isSmsAvailable() && 'Choosing “Text all contacts now” sends SMS directly from this device. Carrier charges may apply. '}
+    WhatsApp opens a draft. Press Send for each contact. Check the messaging app for delivery.
+  </p>;
+}
+
+export function PrivacyInfo() {
+  return (
+    <div className="space-y-4 text-left text-sm leading-relaxed text-slate-600">
+      <section>
+        <h3 className="mb-1 font-bold text-slate-900">Your account</h3>
+        <p>SafeHer uses your account details to sign you in and keeps your profile and trusted contact details on the server. Your browser stores your session and appearance settings.</p>
+      </section>
+      <section>
+        <h3 className="mb-1 font-bold text-slate-900">Maps and search</h3>
+        <p>Allow location access for nearby places or set a starting point manually. Place suggestions send search text and an approximate area to Photon. Map and routing services process locations you select. You can change location access in your browser or device settings.</p>
+      </section>
+      <section>
+        <h3 className="mb-1 font-bold text-slate-900">Live location</h3>
+        <p>Anyone with a tracking link can view shared locations. Links expire after two hours and can end sooner on arrival. Keep SafeHer open for updates. Before closing the app or signing out, tap Stop Sharing and wait for confirmation.</p>
+      </section>
+      <section>
+        <h3 className="mb-1 font-bold text-slate-900">Emergency messages</h3>
+        <MessagingInfo />
+      </section>
+    </div>
+  );
+}

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Ambulance, MapPin, PhoneCall, Share2, Siren, UsersRound } from 'lucide-react';
-import { TrustedContact, Facility } from '../types';
+import { SOSDistressModal, type EmergencyAction } from '../components/SOSDistressModal';
+import { TrustedContact, Facility, ScreenType } from '../types';
 import { api } from '../services/api';
 import { DeliveryStatus, type DeliveryState } from '../components/DeliveryStatus';
 import { EditContactModal } from '../components/EditContactModal';
@@ -10,19 +11,17 @@ interface SOSCenterProps {
   contacts: TrustedContact[];
   facilities: Facility[];
   facilitiesDegraded: boolean;
-  userPosition: [number, number];
+  visible: boolean;
+  modalOpen: boolean;
+  onCloseModal: () => void;
+  onNavigate: (screen: ScreenType) => void;
+  contactStatus: 'loading' | 'ready' | 'error';
   currentAddress: string;
   destination?: { name: string; lat: number; lng: number } | null;
   onOpenSosModal: () => void;
   onOpenAddContactModal: () => void;
   onRefreshContacts: () => void;
   showToast: (msg: string) => void;
-  // When true (set after the SOS modal's "Share live location" action), the
-  // screen immediately opens WhatsApp for every trusted contact with an
-  // emergency-worded message — the one-tap SOS alert. The user still presses
-  // Send; SafeHer never sends anything on its own.
-  autoShareEmergency?: boolean;
-  onAutoShareHandled?: () => void;
 }
 
 const MAX_CONTACTS = 5;
@@ -51,6 +50,10 @@ function contactKey(contact: TrustedContact) {
 }
 
 function buildWhatsAppUrl(phone: string, trackingUrl: string, emergency = false): string {
+  if (emergency && !trackingUrl) {
+    const help = 'SOS — I need help. Please call me now. If you cannot reach me, contact emergency services. In India, dial 112.';
+    return `https://wa.me/${waPhone(phone)}?text=${encodeURIComponent(help)}`;
+  }
   const msg = emergency
     ? `🚨 SOS — I need help. This is an emergency alert from me, sent through SafeHer Route.\n\n` +
       `My live location (the map updates as I move):\n${trackingUrl}\n\n` +
@@ -108,15 +111,13 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   contacts,
   facilities,
   facilitiesDegraded,
-  userPosition,
+  visible, modalOpen, onCloseModal, onNavigate, contactStatus,
   currentAddress,
   destination,
   onOpenSosModal,
   onOpenAddContactModal,
   onRefreshContacts,
-  showToast,
-  autoShareEmergency,
-  onAutoShareHandled
+  showToast
 }) => {
   // Active sharing session (null when not sharing).
   const [share, setShare] = useState<{ token: string; trackingUrl: string } | null>(null);
@@ -140,30 +141,27 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   const watchIdRef = useRef<number | null>(null);
   const lastPostRef = useRef<number>(0);
   const arrivalHintShownRef = useRef<boolean>(false);
-  const autoShareFiredRef = useRef<boolean>(false);
-
-  // Clean up the geolocation watcher if the screen unmounts.
-  useEffect(() => () => stopWatching(), []);
-
-  // One-tap SOS: when the SOS modal hands off the "share live location" action,
-  // immediately open WhatsApp for every trusted contact with an emergency
-  // message. The user still presses Send — SafeHer sends nothing on its own.
+  const [stopping, setStopping] = useState(false);
+  const [stopFailed, setStopFailed] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [updated, setUpdated] = useState<Date | null>(null);
+  const mounted = useRef(false);
   useEffect(() => {
-    if (!autoShareEmergency) { autoShareFiredRef.current = false; return; }
-    if (autoShareFiredRef.current) return;
-    autoShareFiredRef.current = true;
-    if (contacts.length === 0) {
-      showToast('Add a trusted contact to send an SOS alert with your live location.');
-    } else if (isSmsAvailable()) {
-      // Packaged Android app: text every contact automatically, no tap.
-      alertAllBySms();
+    mounted.current = true;
+    return () => { mounted.current = false; stopWatching(); };
+  }, []);
+
+  function handleEmergency(action: EmergencyAction) {
+    onCloseModal();
+    onNavigate('sos');
+    if (starting || stopping) return;
+    if (action === 'sms') {
+      if (isSmsAvailable()) void alertAllBySms();
+      else showToast('SMS unavailable. Choose WhatsApp or call 112.');
     } else {
-      // Website: open WhatsApp for each contact; the user presses Send.
-      shareWithAll(true);
+      void shareWithAll(true, action === 'message');
     }
-    onAutoShareHandled?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoShareEmergency]);
+  }
 
   function stopWatching() {
     if (watchIdRef.current !== null && navigator.geolocation) {
@@ -176,60 +174,65 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   function startWatching(token: string) {
     if (!navigator.geolocation) return;
     stopWatching();
-    watchIdRef.current = navigator.geolocation.watchPosition(
+    lastPostRef.current = Date.now();
+    const id = navigator.geolocation.watchPosition(
       async (pos) => {
         const now = Date.now();
-        if (now - lastPostRef.current < 4000) return; // throttle network writes
+        if (now - lastPostRef.current < 4000) return;
         lastPostRef.current = now;
-        const r = await api.updateShareLocation(token, {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: Math.round(pos.coords.accuracy || 20)
-        });
-        // Session ended server-side (arrival / expiry / stopped) → stop here too.
-        if (r && r.active === false) {
-          stopWatching();
-          setShare(null);
-          setQueue(null);
-          setDelivery({});
-          arrivalHintShownRef.current = false;
-          showToast(r.arrived ? '✅ You reached your destination — live sharing stopped automatically.' : 'Live location sharing ended.');
-          return;
-        }
-        // Arrival is confirmed over several consecutive fixes (so one stray GPS
-        // reading can't end sharing early). Give a quiet, one-time heads-up while
-        // those confirmations build, and clear it if the person moves on again.
-        if (r && typeof r.arrivalStreak === 'number') {
-          if (r.arrivalStreak > 0 && !arrivalHintShownRef.current) {
-            arrivalHintShownRef.current = true;
-            showToast('📍 Looks like you\'re arriving — confirming before sharing stops.');
-          } else if (r.arrivalStreak === 0) {
-            arrivalHintShownRef.current = false;
+        try {
+          const result = await api.updateShareLocation(token, {
+            lat: pos.coords.latitude, lng: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy || 20)
+          });
+          if (watchIdRef.current !== id) return;
+          if (result.active === false) {
+            finishSharing();
+            showToast(result.arrived ? 'You arrived. Live sharing stopped.' : 'Live location sharing ended.');
+            return;
           }
+          setPaused(false);
+          setUpdated(new Date());
+          if (result.arrivalStreak && !arrivalHintShownRef.current) {
+            showToast('Checking for arrival before sharing stops.');
+          }
+          arrivalHintShownRef.current = Boolean(result.arrivalStreak);
+        } catch {
+          if (watchIdRef.current === id) setPaused(true);
         }
       },
-      (err) => {
-        showToast(err.code === err.PERMISSION_DENIED
-          ? 'Location permission was turned off — sharing paused.'
-          : 'Lost GPS signal — trying to reconnect.');
-      },
+      () => { if (watchIdRef.current === id) setPaused(true); },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
     );
+    watchIdRef.current = id;
   }
 
-  // Create a session if one isn't active yet, push the first fix, start watching.
-  async function ensureSession(): Promise<{ token: string; trackingUrl: string }> {
-    if (share) return share;
+  // Publish a link only after the first position was accepted.
+  async function ensureSession() {
+    if (share && !paused) return share;
     const fix = await getGpsOnce();
-    const res = await api.startShare({
-      destination: destination && destination.lat ? destination : null,
-      contactIds: contacts.map((c) => c.id)
+    if (!mounted.current) throw new Error('Session closed.');
+    const session = share ?? await api.startShare({
+      destination: destination ?? null,
+      contactIds: contacts.map(c => c.id)
     });
-    const s = { token: res.token, trackingUrl: res.trackingUrl };
-    setShare(s);
-    await api.updateShareLocation(s.token, fix);
-    startWatching(s.token);
-    return s;
+    try {
+      if (!mounted.current) throw new Error();
+      const result = await api.updateShareLocation(session.token, fix);
+      if (result.active === false || !mounted.current) {
+        finishSharing();
+        throw new Error();
+      }
+    } catch {
+      if (!share) await api.stopShare(session.token).catch(() => {});
+      if (share) setPaused(true);
+      throw new Error('Could not update your location. Try again or message without location.');
+    }
+    setShare(session);
+    setPaused(false);
+    setUpdated(new Date());
+    startWatching(session.token);
+    return session;
   }
 
   // Individual share: reserve a popup within the click gesture, then fill it
@@ -245,21 +248,10 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     const win = window.open('', '_blank');
     setStarting(true);
     try {
+      if (!win) throw new Error('Allow pop-ups to open WhatsApp, then try again.');
       const s = await ensureSession();
       const url = buildWhatsAppUrl(contact.phone, s.trackingUrl, emergency);
-      if (win) {
-        win.location.href = url;
-      } else {
-        // Popup was blocked — fall back to navigating this tab. If even that is
-        // unavailable, tell the user clearly instead of failing silently (req #7).
-        try {
-          window.location.href = url;
-        } catch {
-          mark(contact, 'failed');
-          showToast('Could not open WhatsApp. Check that WhatsApp is installed or allow pop-ups, then try again.');
-          return;
-        }
-      }
+      win.location.href = url;
       // We opened WhatsApp — but we do NOT mark the contact as notified yet.
       // The user must confirm they actually pressed Send (req #5).
       mark(contact, 'pending');
@@ -276,9 +268,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   // Share with all: one session, then open WhatsApp for the first contact and
   // queue the rest so the user sends each one manually (WhatsApp can't preselect
   // multiple recipients from a link).
-  async function shareWithAll(emergency = false) {
+  async function shareWithAll(emergency = false, withoutLocation = false) {
     // Only contacts with a usable WhatsApp number can be messaged (req #7).
-    const reachable = contacts.filter((c) => hasValidWaPhone(c.phone));
+    const reachable = eligible;
     if (reachable.length === 0) {
       showToast('None of your contacts have a valid WhatsApp number yet. Edit a contact to add one.');
       return;
@@ -288,10 +280,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     const win = window.open('', '_blank');
     setStarting(true);
     try {
-      const s = await ensureSession();
-      const url = buildWhatsAppUrl(reachable[0].phone, s.trackingUrl, emergency);
-      if (win) win.location.href = url;
-      else window.location.href = url;
+      if (!win) throw new Error('Allow pop-ups to open WhatsApp, then try again.');
+      const s = withoutLocation ? { trackingUrl: '' } : await ensureSession();
+      win.location.href = buildWhatsAppUrl(reachable[0].phone, s.trackingUrl, emergency);
       setQueue({ list: reachable, index: 1, trackingUrl: s.trackingUrl, emergency });
       mark(reachable[0], 'pending');
       const skipped = contacts.length - reachable.length;
@@ -314,10 +305,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   // Packaged Android app only: send the SOS text to every reachable contact
   // directly from the SIM, no tap. A successful plugin callback means the
   // message was actually handed to the carrier, so we mark it 'sent' honestly.
-  // If SMS is blocked or fails for everyone, fall back to the WhatsApp flow so
-  // the alert can still go out.
+  // If SMS fails, the user can choose a different channel explicitly.
   async function alertAllBySms() {
-    const reachable = contacts.filter((c) => hasValidWaPhone(c.phone));
+    const reachable = eligible;
     if (reachable.length === 0) {
       showToast('None of your contacts have a valid mobile number yet. Edit a contact to add one.');
       return;
@@ -330,10 +320,11 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       let sent = 0;
       let permissionDenied = false;
       for (const c of reachable) {
+        if (!mounted.current) break;
         mark(c, 'preparing');
         try {
           await sendSmsDirect(smsNumber(c.phone), body);
-          mark(c, 'sent');
+          mark(c, 'sms');
           sent += 1;
         } catch (e: any) {
           mark(c, 'failed');
@@ -341,17 +332,14 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         }
       }
       if (sent > 0) {
-        const skipped = contacts.length - reachable.length;
+        const skipped = contacts.length - sent;
         showToast(
           `🚨 SOS text sent automatically to ${sent} contact${sent > 1 ? 's' : ''}. Your live location is now sharing.` +
-          (skipped > 0 ? ` (${skipped} skipped — no mobile number.)` : '')
+          (skipped > 0 ? ` (${skipped} unsent.)` : '')
         );
-      } else if (permissionDenied) {
-        showToast('SMS permission is off — opening WhatsApp instead. Press Send.');
-        await shareWithAll(true);
       } else {
-        showToast('Could not send the SOS texts — opening WhatsApp instead. Press Send.');
-        await shareWithAll(true);
+        showToast(permissionDenied ? 'SMS permission denied. Choose WhatsApp or call 112.'
+          : 'No SMS sent. Choose WhatsApp or call 112.');
       }
     } catch (e: any) {
       showToast(e.message || 'Could not start the SOS alert.');
@@ -365,7 +353,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     if (!queue) return;
     const c = queue.list[queue.index];
     if (!c) { setQueue(null); return; }
-    if (!contacts.some(contact => contactKey(c) === contactKey(contact))) {
+    if (!eligible.some(contact => contactKey(c) === contactKey(contact))) {
       setQueue(null);
       showToast('Contacts changed. Choose who to share with again.');
       return;
@@ -378,18 +366,41 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     else setQueue({ ...queue, index: nextIndex });
   }
 
-  async function handleStopSharing() {
-    if (share) await api.stopShare(share.token);
+  function finishSharing() {
     stopWatching();
     setShare(null);
     setQueue(null);
     setDelivery({});
-    showToast('You stopped sharing your live location.');
+    setPaused(false);
+    setUpdated(null);
+    setStopFailed(false);
+    arrivalHintShownRef.current = false;
+  }
+
+  async function handleStopSharing() {
+    if (!share || stopping) return;
+    // Stop transmitting locally on the first tap, even if the network is down.
+    stopWatching();
+    setStopping(true);
+    try {
+      await api.stopShare(share.token);
+      finishSharing();
+      showToast('You stopped sharing your live location.');
+    } catch {
+      setStopFailed(true);
+    } finally {
+      setStopping(false);
+    }
   }
 
   async function handleDelete(contact: TrustedContact) {
     if (window.confirm(`Remove ${contact.name} from your trusted contacts?`)) {
-      await api.deleteContact(contact.id);
+      try {
+        await api.deleteContact(contact.id);
+      } catch {
+        showToast('Could not remove this contact. Please try again.');
+        return;
+      }
       onRefreshContacts();
       showToast(`${contact.name} removed.`);
     }
@@ -404,8 +415,28 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   const mapsLink = (f: Facility) =>
     `https://www.google.com/maps/search/?api=1&query=${f.lat},${f.lng}`;
 
-  return (
-    <div className="mx-auto w-full max-w-6xl p-4 sm:p-6">
+  const busy = starting || stopping || stopFailed;
+  const ready = contactStatus === 'ready';
+  const eligible = contacts.filter(c => c.is_active !== false && hasValidWaPhone(c.phone));
+  return <>
+    {modalOpen && <SOSDistressModal contacts={eligible} contactsReady={ready}
+      onShare={handleEmergency} onClose={onCloseModal}
+      onContacts={() => { onCloseModal(); onNavigate('contacts'); }} busy={busy} />}
+    {share && (
+      <div className="sticky top-[57px] lg:top-[81px] z-40 flex items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50 px-3 py-2 sm:px-6">
+        <div role="status" className="min-w-0 text-xs text-slate-800">
+          <p className="font-bold">{stopFailed ? 'Stop unconfirmed. The link may still work.'
+            : stopping ? 'Stopping sharing…' : paused ? 'Location updates paused' : 'Live location sharing is on'}</p>
+          {updated && <p>Last update {updated.toLocaleTimeString()}</p>}
+          {!visible && <button type="button" onClick={() => onNavigate('sos')} className="font-semibold underline">View SOS</button>}
+        </div>
+        <button type="button" disabled={stopping || starting} onClick={handleStopSharing}
+          className="min-h-11 shrink-0 rounded-xl bg-red-600 px-3 text-xs font-bold text-white disabled:opacity-60">
+          {stopFailed ? 'Retry stop' : 'Stop Sharing'}
+        </button>
+      </div>
+    )}
+    {visible && <div className="mx-auto w-full max-w-6xl p-4 sm:p-6">
       <section className="sos-hero mb-4 flex flex-col items-center gap-8 rounded-2xl bg-[radial-gradient(ellipse_at_center,#ffe5e5,transparent_70%)] pb-3 text-center">
         <h1 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">SOS Emergency</h1>
         <button
@@ -424,26 +455,6 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         </p>
       </section>
 
-      {/* Active sharing banner */}
-      {share && (
-        <div className="mb-6 rounded-2xl border border-emerald-300 bg-emerald-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
-          <div className="flex items-center gap-3">
-            <span className="w-3 h-3 rounded-full bg-emerald-500 animate-ping shrink-0"></span>
-            <div>
-              <p className="text-sm font-bold text-emerald-900">Live location sharing is ON</p>
-              <p className="text-xs text-emerald-700 break-all">Tracking link: {share.trackingUrl}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleStopSharing}
-            className="shrink-0 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold transition"
-          >
-            Stop Sharing
-          </button>
-        </div>
-      )}
-
       {/* "Share with all" sequential queue */}
       {queue && queue.index < queue.list.length && (
         <div className="mb-6 rounded-2xl border border-emerald-200 bg-white p-4 flex flex-wrap items-center justify-between gap-3">
@@ -452,6 +463,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           </p>
           <button
             type="button"
+            disabled={busy || !ready}
             onClick={sendToNext}
             className="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-sm font-bold transition"
           >
@@ -478,7 +490,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
             <button
               type="button"
               onClick={onOpenAddContactModal}
-              disabled={atLimit}
+              disabled={!ready || atLimit}
               className="min-h-11 py-2 px-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold transition"
               title={atLimit ? `Limit of ${MAX_CONTACTS} contacts reached` : 'Add a trusted contact'}
             >
@@ -487,7 +499,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
             <button
               type="button"
               onClick={() => shareWithAll(false)}
-              disabled={contacts.length === 0 || starting}
+              disabled={!ready || !eligible.length || busy}
               className="min-h-11 py-2 px-1 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5"
             >
               <Share2 size={15} aria-hidden="true" /> Share with All
@@ -500,7 +512,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
             </p>
           )}
 
-          {contacts.length === 0 ? (
+          {contactStatus === 'error' ? (
+            <p role="alert">Couldn’t load trusted contacts. <button type="button" className="underline" onClick={onRefreshContacts}>Retry</button></p>
+          ) : !ready ? <p role="status">Loading contacts…</p> : contacts.length === 0 ? (
             <div className="text-sm text-slate-600 bg-slate-50 rounded-xl p-3 text-center">
               Add someone you trust to get started.
             </div>
@@ -536,7 +550,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                   <button
                     type="button"
                     onClick={() => shareWithContact(c)}
-                    disabled={starting}
+                    disabled={!ready || busy || c.is_active === false}
                     className="mt-3 w-full py-2.5 rounded-lg bg-brand-700 hover:bg-brand-800 disabled:opacity-60 text-white text-xs font-bold transition flex items-center justify-center gap-1.5"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M.057 24l1.687-6.163a11.867 11.867 0 01-1.587-5.945C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 018.413 3.488 11.824 11.824 0 013.48 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 01-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884a9.82 9.82 0 001.519 5.263l-.999 3.648 3.47-.903z"/></svg>
@@ -654,6 +668,6 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         onClose={() => setEditing(null)}
         onSuccess={() => { onRefreshContacts(); showToast('Contact updated.'); }}
       />
-    </div>
-  );
+    </div>}
+  </>;
 };

@@ -13,6 +13,9 @@ import {
 
 // Map a backend /routes/calculate route object to our client RouteOption.
 function mapRoute(r: any): RouteOption {
+  // OSRM returns a step object. Older responses used an instruction string.
+  const first = r.firstManeuver ?? r.steps?.[0];
+  const instruction = typeof first === 'string' ? first : first?.text;
   return {
     id: String(r.id),
     name: r.name,
@@ -35,7 +38,10 @@ function mapRoute(r: any): RouteOption {
     },
     nearest_police_m: r.nearestPoliceM ?? null,
     nearest_hospital_m: r.nearestHospitalM ?? null,
-    first_maneuver: r.firstManeuver || undefined,
+    steps: Array.isArray(r.steps) ? r.steps
+      .filter((step: unknown) => typeof (step as {text?: unknown})?.text === 'string')
+      .map(({text, distance}) => ({text, distance: typeof distance === 'string' ? distance : undefined})) : [],
+    first_maneuver: typeof instruction === 'string' ? instruction.trim() : undefined,
     color: r.color || undefined,
     coordinates: Array.isArray(r.waypoints) ? r.waypoints : []
   };
@@ -192,14 +198,10 @@ export const api = {
 
   // Contacts (all require authentication)
   async getContacts(): Promise<TrustedContact[]> {
-    try {
-      const res = await fetch(`${API_BASE}/contacts`, { headers: authHeaders(false) });
-      const data = await res.json();
-      if (data.success) return data.contacts;
-    } catch (e) {
-      console.warn('API getContacts fallback:', e);
-    }
-    return [];
+    const res = await fetch(`${API_BASE}/contacts`, { headers: authHeaders(false) });
+    const data = await res.json();
+    if (!res.ok || !data.success || !Array.isArray(data.contacts)) throw new Error('Contacts unavailable.');
+    return data.contacts;
   },
 
   async addContact(contact: { name: string; phone: string; relationship?: string }): Promise<TrustedContact> {
@@ -225,7 +227,8 @@ export const api = {
   },
 
   async deleteContact(id: string): Promise<void> {
-    await fetch(`${API_BASE}/contacts/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+    const res = await fetch(`${API_BASE}/contacts/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+    if (!res.ok || !(await res.json()).success) throw new Error('Could not remove this contact.');
   },
 
   async getProfile(signal: AbortSignal): Promise<UserProfile> {
@@ -316,11 +319,14 @@ export const api = {
     });
     // 410 (ended) is an expected, non-throwing outcome for the caller to handle.
     const data = await res.json().catch(() => ({}));
-    return { success: res.ok, ...data };
+    if (res.status === 410 || res.status === 404) return { success: false, active: false, status: 'ended' };
+    if (!res.ok || !data.success) throw new Error('Location update failed.');
+    return data;
   },
 
   async stopShare(token: string): Promise<void> {
-    await fetch(`${API_BASE}/share/${token}/stop`, { method: 'POST', headers: authHeaders(false) });
+    const res = await fetch(`${API_BASE}/share/${token}/stop`, { method: 'POST', headers: authHeaders(false) });
+    if (!res.ok || !(await res.json()).success) throw new Error('Could not confirm that sharing stopped.');
   },
 
   // SOS

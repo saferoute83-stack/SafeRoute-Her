@@ -21,7 +21,6 @@ import { Sidebar } from './components/Sidebar';
 import { BottomNav } from './components/BottomNav';
 import { AddContactModal } from './components/AddContactModal';
 import { EditProfileModal } from './components/EditProfileModal';
-import { SOSDistressModal } from './components/SOSDistressModal';
 
 import { IntroScreen } from './screens/IntroScreen';
 import { HomeMap } from './screens/HomeMap';
@@ -73,6 +72,7 @@ export const App: React.FC = () => {
   }>({ loading: false, routingAvailable: true, safetyAvailable: false, disclaimer: '' });
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [facilitiesDegraded, setFacilitiesDegraded] = useState(false);
+  const [contactStatus, setContactStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
   const [searchedDestination, setSearchedDestination] = useState<{ name: string; coords: Point }>();
@@ -115,13 +115,6 @@ export const App: React.FC = () => {
       safetyAvailable: result.safetyAvailable,
       disclaimer: result.disclaimer
     });
-
-    const rec = result.routes.find((r) => r.is_recommended) || result.routes[0];
-    showToast(
-      result.safetyAvailable
-        ? `🛣️ ${result.routes.length} route${result.routes.length === 1 ? '' : 's'} found • recommended: ${rec.name}`
-        : `🛣️ ${result.routes.length} route${result.routes.length === 1 ? '' : 's'} found (safety scores unavailable right now)`
-    );
   };
 
   const handleDestinationUpdate = async (destName: string, customCoords?: Point, start = userPosition) => {
@@ -161,17 +154,12 @@ export const App: React.FC = () => {
 
   const [isSimulatingGps, setIsSimulatingGps] = useState(false);
   const [batteryLevel, setBatteryLevel] = useState(72);
-  const [isSosDistressActive, setIsSosDistressActive] = useState(false);
   const [notificationToast, setNotificationToast] = useState<string | null>(null);
 
   // Modal visibility states
   const [isAddContactModalOpen, setIsAddContactModalOpen] = useState(false);
   const [isEditProfileModalOpen, setIsEditProfileModalOpen] = useState(false);
   const [isSosModalOpen, setIsSosModalOpen] = useState(false);
-  // Set when the SOS modal hands off its "share live location" action, so the
-  // SOS screen fires the one-tap emergency WhatsApp alert on arrival.
-  const [sosAutoShare, setSosAutoShare] = useState(false);
-
   const waypointIndexRef = useRef(0);
 
   const endSession = useCallback((expired: boolean) => {
@@ -183,6 +171,7 @@ export const App: React.FC = () => {
     setIsEditProfileModalOpen(false);
     setIsAddContactModalOpen(false);
     setIsSosModalOpen(false);
+    setContactStatus('loading');
     settingsDialog.current?.close();
     setProfile(null);
     setContacts([]);
@@ -229,11 +218,27 @@ export const App: React.FC = () => {
     };
   }, [sessionUser, profileAttempt, endSession]);
 
-  // Neither request should delay the profile or repeat on a profile retry.
+  const [contactAttempt, handleRefreshContacts] = React.useReducer(n => n + 1, 0);
   useEffect(() => {
     if (!sessionUser) return;
     let cancelled = false;
-    api.getContacts().then((data) => { if (!cancelled) setContacts(data); });
+    setContactStatus('loading');
+    api.getContacts().then(data => {
+      if (cancelled) return;
+      setContacts(data);
+      setContactStatus('ready');
+    }).catch(() => {
+      if (cancelled) return;
+      setContacts([]);
+      setContactStatus('error');
+    });
+    return () => { cancelled = true; };
+  }, [sessionUser, contactAttempt]);
+
+  // Loading a live session is independent of the profile and contacts.
+  useEffect(() => {
+    if (!sessionUser) return;
+    let cancelled = false;
     api.getLiveSession('7f3a9d24').then((data) => { if (!cancelled) setLiveSession(data); });
     return () => { cancelled = true; };
   }, [sessionUser]);
@@ -272,17 +277,6 @@ export const App: React.FC = () => {
       }
     });
 
-    // Emergency SOS alert broadcast
-    socket.on('sos_alert', (data: any) => {
-      setIsSosDistressActive(true);
-      showToast(`🚨 ${data.message || 'Emergency SOS activated.'}`);
-    });
-
-    socket.on('sos_cancelled', () => {
-      setIsSosDistressActive(false);
-      showToast('SOS alert was cancelled.');
-    });
-
     // A published announcement — the ONLY admin action that reaches users —
     // refreshes the notification bell and shows a toast.
     socket.on('announcement_published', (data: any) => {
@@ -292,8 +286,6 @@ export const App: React.FC = () => {
 
     return () => {
       socket.off('location_update');
-      socket.off('sos_alert');
-      socket.off('sos_cancelled');
       socket.off('announcement_published');
     };
   }, []);
@@ -370,28 +362,8 @@ export const App: React.FC = () => {
     showToast(!isSimulatingGps ? '▶ Started Live GPS Walk Simulation' : '⏹ Stopped GPS Simulation');
   };
 
-  const handleRefreshContacts = async () => {
-    const list = await api.getContacts();
-    setContacts(list);
-  };
-
   return (
     <div className="min-h-screen bg-[#fcfdfd] text-slate-800 font-sans antialiased relative selection:bg-brand-500 selection:text-white">
-      {/* Toast Notification Banner */}
-      {currentScreen !== 'auth' && !showIntro && notificationToast && (
-        <div className="fixed top-16 lg:top-24 left-3 sm:left-auto right-3 z-50 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-3 rounded-xl shadow-2xl border border-slate-700 animate-in fade-in slide-in-from-top-3 duration-200 flex items-center gap-2 max-w-md">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-          <span>{notificationToast}</span>
-          <button
-            aria-label="Dismiss message"
-            onClick={() => setNotificationToast(null)}
-            className="ml-auto text-slate-400 hover:text-white text-base leading-none"
-          >
-            &times;
-          </button>
-        </div>
-      )}
-
       <SettingsDialog dialog={settingsDialog} currentScreen={currentScreen} onNavigate={setCurrentScreen} />
 
       {/* Desktop left sidebar (lg+), authenticated app only */}
@@ -409,7 +381,6 @@ export const App: React.FC = () => {
           onNavigate={setCurrentScreen}
           profile={profile}
           role={role}
-          isSosActive={isSosDistressActive}
           onOpenSos={() => setIsSosModalOpen(true)}
           currentAddress={locating ? 'Locating…' : currentAddress}
           deviceLocation={origin?.source === 'device' && !notice}
@@ -419,6 +390,21 @@ export const App: React.FC = () => {
           onMarkNotificationRead={handleMarkNotificationRead}
           onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
         />
+      )}
+
+      {/* Toast Notification Banner */}
+      {currentScreen !== 'auth' && !showIntro && notificationToast && (
+        <div role="status" className="mx-3 my-2 sm:mx-auto bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-3 rounded-xl shadow-2xl border border-slate-700 animate-in fade-in slide-in-from-top-3 duration-200 flex items-center gap-2 max-w-xl">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+          <span>{notificationToast}</span>
+          <button
+            aria-label="Dismiss message"
+            onClick={() => setNotificationToast(null)}
+            className="ml-auto min-h-8 min-w-8 text-slate-300 hover:text-white text-base leading-none"
+          >
+            &times;
+          </button>
+        </div>
       )}
 
       {/* Main Dynamic Screen View based on currentScreen */}
@@ -438,8 +424,31 @@ export const App: React.FC = () => {
           />
         ) : (
           <>
+            {/* Keep the watcher and delivery queue alive across page changes. */}
+            <SOSCenter
+              key={sessionUser.id}
+              visible={currentScreen === 'sos'}
+              currentAddress={currentAddress}
+              modalOpen={isSosModalOpen}
+              onCloseModal={() => setIsSosModalOpen(false)}
+              onNavigate={setCurrentScreen}
+              contactStatus={contactStatus}
+              facilitiesDegraded={facilitiesDegraded}
+              contacts={contacts}
+              facilities={facilities}
+              destination={searchedDestination && {
+                name: searchedDestination.name,
+                lat: searchedDestination.coords[0],
+                lng: searchedDestination.coords[1]
+              }}
+              onOpenSosModal={() => setIsSosModalOpen(true)}
+              onOpenAddContactModal={() => setIsAddContactModalOpen(true)}
+              onRefreshContacts={handleRefreshContacts}
+              showToast={showToast}
+            />
             {currentScreen === 'home' && (
               <HomeMap
+                previousDestination={searchedDestination}
                 displayName={profile?.full_name || sessionUser?.full_name || sessionUser?.name}
                 onNavigate={setCurrentScreen}
                 origin={origin}
@@ -534,29 +543,9 @@ export const App: React.FC = () => {
               />
             )}
 
-            {currentScreen === 'sos' && (
-              <SOSCenter
-                facilitiesDegraded={facilitiesDegraded}
-                contacts={contacts}
-                facilities={facilities}
-                userPosition={userPosition}
-                currentAddress={currentAddress}
-                destination={searchedDestination && {
-                  name: searchedDestination.name,
-                  lat: searchedDestination.coords[0],
-                  lng: searchedDestination.coords[1]
-                }}
-                onOpenSosModal={() => setIsSosModalOpen(true)}
-                onOpenAddContactModal={() => setIsAddContactModalOpen(true)}
-                onRefreshContacts={handleRefreshContacts}
-                showToast={showToast}
-                autoShareEmergency={sosAutoShare}
-                onAutoShareHandled={() => setSosAutoShare(false)}
-              />
-            )}
-
             {currentScreen === 'contacts' && (
               <ContactsScreen
+                contactStatus={contactStatus}
                 contacts={contacts}
                 onOpenAddContactModal={() => setIsAddContactModalOpen(true)}
                 onRefreshContacts={handleRefreshContacts}
@@ -655,18 +644,6 @@ export const App: React.FC = () => {
         />
       )}
 
-      <SOSDistressModal
-        isOpen={isSosModalOpen}
-        onClose={() => setIsSosModalOpen(false)}
-        onActivated={() => {
-          setIsSosDistressActive(true);
-        }}
-        onShareLocation={() => {
-          setIsSosModalOpen(false);
-          setSosAutoShare(true);
-          setCurrentScreen('sos');
-        }}
-      />
     </div>
   );
 };

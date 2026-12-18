@@ -432,8 +432,20 @@
 /* Keep the map controls clear of the direction panel and the trip summary. */
 .navigation-view .map-selector { left: auto; right: 1.5rem; top: 1.5rem; }
 .navigation-view .map-zoom, .navigation-view .map-recenter { bottom: 46%; }
-@media (max-width: 639px) {
-  .navigation-view .map-selector { top: 8.25rem; right: auto; left: 1rem; }
+@media (max-width: 767px) {
+  .navigation-view .map-selector { top: 7rem; right: auto; left: 1rem; }
+}
+/* Compact trip information leaves both zoom buttons and recenter reachable. */
+@media (max-height: 660px) and (max-width: 1279px) {
+  .navigation-view .map-recenter, .navigation-view .map-zoom { bottom: 9.5rem; }
+  .navigation-view [data-purpose="trip-safety-bar"] { bottom: 1.5rem; }
+  .navigation-view .trip-summary { padding: .65rem; gap: .5rem; }
+  .navigation-view .trip-totals { justify-content: flex-start; border: 0; padding: 0; }
+  .navigation-view .trip-totals > div > div:first-child { font-size: .96rem; }
+  .navigation-view .trip-end { width: auto; position: absolute; right: .65rem; bottom: .65rem; }
+  .navigation-view .trip-end button { padding: .75rem .65rem; }
+  .navigation-view .trip-totals .trip-caption { max-width: 7.5rem; text-align: left; }
+  .navigation-view .trip-caption span { display: none; }
 }
 @media (min-width: 1280px) {
   .navigation-view .map-zoom, .navigation-view .map-recenter { bottom: 12rem; }
