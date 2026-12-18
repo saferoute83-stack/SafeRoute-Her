@@ -9,6 +9,32 @@ const OSRM_URL = (process.env.OSRM_URL || 'https://router.project-osrm.org').rep
 const OSRM_PROFILE = process.env.OSRM_PROFILE || 'driving';
 const TIMEOUT_MS = Number(process.env.OSRM_TIMEOUT_MS || 8000);
 
+// Optional walking-capable OSRM server. The public demo server only offers the
+// driving profile, so real pedestrian routing needs a separately configured
+// deployment. When it is absent we DO NOT fabricate a walking route — we serve
+// the real driving route and flag modeExact=false so the UI can say so.
+const OSRM_WALK_URL = (process.env.OSRM_WALK_URL || '').replace(/\/$/, '');
+const OSRM_WALK_PROFILE = process.env.OSRM_WALK_PROFILE || 'foot';
+
+// Travel modes the API advertises. Motorised two-wheelers follow the driving
+// road network, so they share the driving profile (real roads, real distance);
+// walking uses a pedestrian profile when one is configured.
+export const TRAVEL_MODES = ['car', 'two_wheeler', 'walk'];
+
+// Resolve a requested travel mode to the OSRM server + profile that will serve
+// it. `exact` is false only when we had to fall back to the driving network for
+// a mode we cannot route natively (so the response can be honest about it).
+export function resolveMode(raw) {
+  const mode = TRAVEL_MODES.includes(String(raw)) ? String(raw) : 'car';
+  if (mode === 'walk') {
+    if (OSRM_WALK_URL) return { mode, url: OSRM_WALK_URL, profile: OSRM_WALK_PROFILE, exact: true };
+    // No pedestrian router configured: degrade to the real driving route.
+    return { mode, url: OSRM_URL, profile: OSRM_PROFILE, exact: false };
+  }
+  // car and two_wheeler both travel the driving road network.
+  return { mode, url: OSRM_URL, profile: OSRM_PROFILE, exact: true };
+}
+
 // Routes between the same two points barely change; cache briefly.
 const cache = new TtlCache({ ttlMs: 10 * 60 * 1000, max: 300 });
 
@@ -45,11 +71,11 @@ function normalizeRoute(r) {
 // Fetch route alternatives between start and end ([lat,lng] each).
 // Returns an array of normalized routes (1..N). Throws on failure (caller
 // decides how to degrade — we never fabricate a route).
-export async function fetchRouteAlternatives(start, end, { alternatives = true } = {}) {
+export async function fetchRouteAlternatives(start, end, { alternatives = true, profile = OSRM_PROFILE, url: server = OSRM_URL } = {}) {
   const coords = `${start[1]},${start[0]};${end[1]},${end[0]}`;
-  const key = `${OSRM_PROFILE}:${coords}:${alternatives ? 'alt' : 'one'}`;
+  const key = `${server}|${profile}:${coords}:${alternatives ? 'alt' : 'one'}`;
   return cache.wrap(key, async () => {
-    const url = `${OSRM_URL}/route/v1/${OSRM_PROFILE}/${coords}` +
+    const url = `${server}/route/v1/${profile}/${coords}` +
       `?overview=full&geometries=geojson&steps=true&alternatives=${alternatives ? 'true' : 'false'}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { 'User-Agent': USER_AGENT } });
     if (!res.ok) throw new Error(`OSRM HTTP ${res.status}`);

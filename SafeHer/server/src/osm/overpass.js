@@ -254,4 +254,61 @@ export async function facilitiesAlongPolyline(polyline, radiusM = 500) {
   });
 }
 
+// Union facility lists and drop repeats by stable OSM id (same facility can be
+// returned by both the corridor query and a point-fallback query).
+function unionById(lists) {
+  const seen = new Set();
+  const out = [];
+  for (const list of lists) {
+    for (const f of list || []) {
+      if (seen.has(f.id)) continue;
+      seen.add(f.id);
+      out.push(f);
+    }
+  }
+  return out;
+}
+
+// Pick up to `max` roughly evenly-spaced points along a polyline (always the
+// first and last) so a corridor can be reconstructed from point queries.
+function samplePoints(polyline, max = 5) {
+  if (!Array.isArray(polyline) || polyline.length === 0) return [];
+  if (polyline.length <= max) return polyline.slice();
+  const out = [];
+  const step = (polyline.length - 1) / (max - 1);
+  for (let i = 0; i < max; i++) out.push(polyline[Math.round(i * step)]);
+  return out;
+}
+
+// Facilities along a route, resilient to a corridor-query failure.
+//
+// 1. Try the single corridor query (fast, exact).
+// 2. If that throws, rebuild the corridor from a handful of point queries
+//    (each of which has its own Photon fallback) and union the results.
+// Returns { facilities, complete }:
+//   complete=true  — the exact corridor query succeeded.
+//   complete=false — assembled from point samples (good data, but a few gaps
+//                    between samples are possible; callers must NOT read this
+//                    as "zero facilities").
+// Throws only when every source fails, so the caller can record the score as
+// genuinely unknown (null) rather than zero.
+export async function facilitiesAlongRouteResilient(polyline, radiusM = 500) {
+  try {
+    const facilities = await facilitiesAlongPolyline(polyline, radiusM);
+    return { facilities, complete: true };
+  } catch (corridorErr) {
+    console.warn('[route] corridor Overpass:', failureCode(corridorErr), '— falling back to point samples');
+    const points = samplePoints(polyline, 5);
+    const results = await Promise.allSettled(
+      points.map(([lat, lng]) => facilitiesNearPoint(lat, lng, radiusM))
+    );
+    const ok = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+    if (ok.length === 0) {
+      // Every source failed — propagate so the route's score stays unknown.
+      throw corridorErr;
+    }
+    return { facilities: unionById(ok), complete: false };
+  }
+}
+
 export const CATEGORIES = CATEGORY_RULES.map((r) => r.category);
