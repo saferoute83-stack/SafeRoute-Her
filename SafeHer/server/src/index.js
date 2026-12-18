@@ -2,12 +2,14 @@ import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
+import compression from 'compression';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { authenticate, requireAdmin } from './auth-middleware.js';
+import { verifyProductionConfig, logConfigReport } from './config-check.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -156,6 +158,10 @@ app.use(helmet({
 app.disable('x-powered-by');
 
 // Middleware
+// gzip responses (JSON API payloads and the static bundle) to cut transfer
+// size and API latency on real networks. First in the chain so it wraps every
+// later response.
+app.use(compression());
 app.use(cors({ origin: corsOrigin }));
 app.use(express.json({ limit: '1mb' }));
 
@@ -198,9 +204,19 @@ app.get('/t/:token', (req, res) => {
 // Google Sign-In needs the popup to retain window.opener in browsers without
 // FedCM. Only the React document opens it. Keep Helmet's default elsewhere.
 const appShellHeaders = { 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups' };
+// Vite emits content-hashed asset filenames (e.g. index-E5d5KRb7.js), so an
+// asset's URL changes whenever its bytes change. Those files can be cached
+// immutably for a year, which removes a round-trip on every repeat visit. The
+// app shell (index.html) must never be cached, or clients would keep booting an
+// old bundle after a deploy.
 app.use(express.static(clientDist, {
   setHeaders(res, file) {
-    if (file === appShell) res.set(appShellHeaders);
+    if (file === appShell) {
+      res.set(appShellHeaders);
+      res.set('Cache-Control', 'no-cache');
+    } else if (file.includes(`${path.sep}assets${path.sep}`)) {
+      res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    }
   }
 }));
 
@@ -321,6 +337,10 @@ const PORT = process.env.PORT || 5000;
 // into the in-memory store as soon as it loads; demo/seed data is available
 // in the meantime. Hydration errors are logged and never crash startup.
 function start() {
+  // Verify production configuration up front and report it honestly (never
+  // logs secret values; never aborts — the app still boots on its seed data).
+  logConfigReport(verifyProductionConfig());
+
   server.listen(PORT, () => {
     console.log(`[SafeHer Backend] Server running on http://localhost:${PORT}`);
     console.log(`[SafeHer Backend] Real-time WebSockets initialized.`);

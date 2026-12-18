@@ -133,3 +133,24 @@ test('mergePersonalization-backed hydration tolerates partial/old rows', () => {
   const p = db.getPersonalization(u);
   assert.ok(p.preferences && p.preferences.notifications && p.preferences.privacy);
 });
+
+test('P7 persistence: a personalization document survives a DB serialize/restore round-trip', () => {
+  const u = newUser();
+  db.addSavedRoute(u, { label: 'Commute', origin: CHENNAI, destination: AIRPORT, mode: 'two_wheeler' });
+  db.addFavoritePlace(u, AIRPORT);
+  db.setPlace(u, 'home', CHENNAI);
+  db.updatePrivacyPrefs(u, { shareLocationHistory: false });
+
+  const live = db.getPersonalization(u);
+  // Exactly what the mirror writes to the JSONB column, and reads back on boot.
+  const roundTripped = JSON.parse(JSON.stringify(live));
+  assert.deepEqual(roundTripped, live, 'document is fully JSON-serialisable with no loss');
+
+  // Simulate a restart: drop the in-memory copy, then rehydrate from the "row".
+  delete memoryStore.personalizationByUser[u];
+  memoryStore.personalizationByUser[u] = roundTripped;
+  const restored = db.getPersonalization(u);
+  assert.equal(restored.savedRoutes.length, 1);
+  assert.equal(restored.places.home.lat, CHENNAI.lat);
+  assert.equal(restored.preferences.privacy.shareLocationHistory, false, 'preference survived restart');
+});

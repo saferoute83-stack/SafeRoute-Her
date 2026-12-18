@@ -1,0 +1,50 @@
+name: Unit Tests (server · client)
+
+# Runs the real automated unit suites that gate correctness:
+#   - server: node --test  (auth, sharing, admin, personalization, osm, …)
+#   - client: node --test over the TypeScript service/unit tests
+#   - client: production build (tsc typecheck + vite build)
+# These run fast, need no secrets and no network, and FAIL the job on any
+# failing test — so regressions are caught on every push and pull request.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server-unit:
+    name: Server unit tests (node --test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Install server dependencies
+        working-directory: SafeHer/server
+        run: npm install --no-audit --no-fund
+      - name: Run server unit tests
+        working-directory: SafeHer/server
+        run: npm test
+
+  client-unit:
+    name: Client unit tests + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Install client dependencies
+        working-directory: SafeHer/client
+        run: npm install --no-audit --no-fund
+      - name: Run client unit tests
+        working-directory: SafeHer/client
+        run: npm test
+      - name: Production build (typecheck + bundle)
+        working-directory: SafeHer/client
+        run: npm run build
