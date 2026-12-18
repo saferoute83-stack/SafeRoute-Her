@@ -29,6 +29,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
+  const [emailEnabled, setEmailEnabled] = useState(false);
+  const [resetMessage, setResetMessage] = useState('');
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [googleClientId, setGoogleClientId] = useState('');
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
@@ -69,6 +71,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
 
     api.getAuthConfig().then((cfg) => {
       if (cancelled) return;
+      setEmailEnabled(cfg.emailEnabled === true);
       if (cfg.googleEnabled && cfg.googleClientId) {
         setGoogleClientId(cfg.googleClientId);
         setGoogleEnabled(true);
@@ -230,7 +233,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
               </div>
               <details className="text-sm text-slate-700">
                 <summary className="cursor-pointer font-semibold text-brand-800">Forgot password?</summary>
-                <p className="mt-2">Email resets are unavailable. If you signed up with Google, use Google to sign in. To change a known password, go to Profile and open Account security.</p>
+                {emailEnabled ? <>
+                  <p className="mt-2">Enter your sign-in email above to request a reset link.</p>
+                  <button type="button" className="min-h-11 font-semibold text-brand-800 underline" disabled={loading}
+                    onClick={async event => {
+                      if (!event.currentTarget.form?.querySelector<HTMLInputElement>('input[type=email]')?.reportValidity()) return;
+                      setLoading(true);
+                      setResetMessage('');
+                      try {
+                        await api.forgotPassword(email.trim());
+                        setResetMessage('If this email matches an account, check your inbox and spam folder for a reset link.');
+                      } catch { setResetMessage('Could not request a reset link. Please try again later.'); }
+                      finally { setLoading(false); }
+                    }}>Request reset link</button>
+                  <p role="status">{resetMessage}</p>
+                </> : <p className="mt-2">Email resets are currently unavailable. If you signed up with Google, use Google to sign in.</p>}
               </details>
               <button type="submit" disabled={loading} className="primary-action">
                 {loading ? 'Signing in…' : 'Sign In'}

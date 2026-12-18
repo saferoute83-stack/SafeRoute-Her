@@ -245,3 +245,103 @@ test('deleteAccount removes the user and their own isolated data', async () => {
   authenticate({ headers: { authorization: `Bearer ${token}` } }, res, () => { throw new Error('should not pass'); });
   assert.equal(res.statusCode, 401);
 });
+
+// --- Phase 4: email-based auth tokens (reset / verify / email-change) ---------
+
+test('createPasswordResetToken only issues for real accounts and resetPassword is single-use', async () => {
+  const email = `rst-${Date.now()}@example.com`;
+  const user = await db.registerUser({ full_name: 'Rst', email, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  const oldToken = signToken(db.getAuthUser(user.id));
+
+  // No token for an unknown address (non-enumerating).
+  assert.equal(await db.createPasswordResetToken('nobody-xyz@example.com'), null);
+
+  const issued = await db.createPasswordResetToken(email);
+  assert.ok(issued && issued.token, 'a raw token is returned');
+  assert.equal(issued.email, user.email);
+  // Raw token is NOT stored anywhere in plaintext.
+  assert.equal(memoryStore.authTokens[issued.token], undefined, 'raw token is never a storage key');
+
+  const bcrypt = (await import('bcryptjs')).default;
+  const ok = await db.resetPassword(issued.token, bcrypt.hashSync('Reset!Str0ng9', 10));
+  assert.equal(ok.ok, true);
+
+  // Single use: the same token cannot be replayed.
+  const replay = await db.resetPassword(issued.token, bcrypt.hashSync('Another!9xx', 10));
+  assert.equal(replay.ok, false);
+  assert.equal(replay.status, 'invalid');
+
+  // New password works; old sessions are invalidated (token_version bumped).
+  await assert.doesNotReject(() => db.loginUser(email, 'Reset!Str0ng9'));
+  await assert.rejects(() => db.loginUser(email, 'Str0ng!Pass'));
+  const res = fakeRes();
+  authenticate({ headers: { authorization: `Bearer ${oldToken}` } }, res, () => { throw new Error('should not pass'); });
+  assert.equal(res.statusCode, 401, 'pre-reset token is now stale');
+});
+
+test('resetPassword rejects an invalid or expired token', async () => {
+  const email = `rst2-${Date.now()}@example.com`;
+  await db.registerUser({ full_name: 'Rst2', email, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  const bad = await db.resetPassword('not-a-real-token', 'irrelevant');
+  assert.equal(bad.ok, false);
+  assert.equal(bad.status, 'invalid');
+
+  // Forge an expired record and confirm it is rejected and consumed.
+  const issued = await db.createPasswordResetToken(email);
+  const hash = db._hashToken(issued.token);
+  memoryStore.authTokens[hash].expiresAt = Date.now() - 1000;
+  const expired = await db.resetPassword(issued.token, 'irrelevant');
+  assert.equal(expired.ok, false);
+  assert.equal(memoryStore.authTokens[hash], undefined, 'expired token is consumed');
+});
+
+test('verifyEmailToken marks the address verified and is single-use', async () => {
+  const email = `ver-${Date.now()}@example.com`;
+  const user = await db.registerUser({ full_name: 'Ver', email, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  assert.equal(db.getAuthUser(user.id).email_verified, false, 'register starts unverified');
+
+  const issued = await db.createEmailVerifyToken(user.id);
+  const ok = await db.verifyEmailToken(issued.token);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.user.email_verified, true);
+  // Replay fails.
+  assert.equal((await db.verifyEmailToken(issued.token)).ok, false);
+});
+
+test('email-change confirms via the new address, blocks duplicates, and bumps the token version', async () => {
+  const a = `chg-a-${Date.now()}@example.com`;
+  const b = `chg-b-${Date.now()}@example.com`;
+  const taken = `chg-taken-${Date.now()}@example.com`;
+  const user = await db.registerUser({ full_name: 'Chg', email: a, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  await db.registerUser({ full_name: 'Other', email: taken, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  const oldToken = signToken(db.getAuthUser(user.id));
+
+  // Cannot move to an address already in use, nor to the same address.
+  assert.equal((await db.createEmailChangeToken(user.id, taken)).status, 'taken');
+  assert.equal((await db.createEmailChangeToken(user.id, a)).status, 'same_email');
+  assert.equal((await db.createEmailChangeToken(user.id, 'bad-email')).status, 'bad_email');
+
+  const issued = await db.createEmailChangeToken(user.id, b);
+  assert.equal(issued.ok, true);
+  assert.equal(issued.email, b, 'token is bound to the NEW address');
+
+  const ok = await db.confirmEmailChange(issued.token);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.user.email, b);
+  assert.equal(ok.user.email_verified, true, 'new address is verified by the confirm link');
+
+  // Login identity moved; the pre-change token is stale.
+  await assert.doesNotReject(() => db.loginUser(b, 'Str0ng!Pass'));
+  await assert.rejects(() => db.loginUser(a, 'Str0ng!Pass'));
+  const res = fakeRes();
+  authenticate({ headers: { authorization: `Bearer ${oldToken}` } }, res, () => { throw new Error('should not pass'); });
+  assert.equal(res.statusCode, 401);
+});
+
+test('mailer is a safe no-op when SMTP is not configured', async () => {
+  const { isMailerConfigured, sendMail } = await import('../src/mailer.js');
+  assert.equal(isMailerConfigured(), false, 'unconfigured in the test env');
+  const result = await sendMail({ to: 'x@example.com', subject: 's', text: 't' });
+  assert.equal(result.sent, false);
+  assert.equal(result.skipped, true);
+});

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { api, getAuthToken, SessionExpiredError, TOKEN_KEY } from '../services/api';
 import { FormDialog } from './FormDialog';
@@ -10,6 +10,8 @@ interface Account {
   gender?: string;
   date_of_birth?: string;
   auth_provider?: string;
+  email_verified?: boolean;
+  email?: string;
   profile_complete?: boolean;
 }
 
@@ -25,11 +27,16 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
   const [notice, setNotice] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [emailEnabled, setEmailEnabled] = useState(false);
+  const [newEmail, setNewEmail] = useState('');
+  useEffect(() => {
+    if (mode === 'security') api.getAuthConfig().then(cfg => setEmailEnabled(cfg.emailEnabled === true));
+  }, [mode]);
   const [current, setCurrent] = useState('');
   const details = mode === 'details';
   const valid = passwordChecks(password, confirmation).every(([, ok]) => ok);
 
-  async function save(action: 'details' | 'password' | 'devices', event?: FormEvent<HTMLFormElement>) {
+  async function save(action: 'details' | 'password' | 'devices' | 'verify' | 'email', event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     if (busy) return;
     const token = getAuthToken();
@@ -38,6 +45,11 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
     setError('');
     setNotice('');
     try {
+      if (action === 'email' || action === 'verify') {
+        const response = action === 'verify' ? await api.sendVerificationEmail() : await api.requestEmailChange(newEmail.trim());
+        if (getAuthToken() === token) setNotice(response.sent ? 'Check your inbox for a confirmation link.' : 'Email delivery is unavailable right now.');
+        return;
+      }
       if (action === 'details') {
         const data = new FormData(event!.currentTarget);
         const phone = String(data.get('phone')).replace(/[\s().-]/g, '');
@@ -108,6 +120,24 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
             )}
             <button type="button" className="w-full rounded-xl border border-slate-300 p-3 font-semibold text-brand-800 hover:bg-brand-50"
               onClick={() => save('devices')} disabled={busy}>Sign out other devices</button>
+            {emailEnabled && account.auth_provider !== 'google' && (
+              <section className="space-y-2 border-t border-slate-200 pt-3">
+                <h3 className="font-semibold text-slate-900">Sign-in email</h3>
+                <p className="break-all">{account.email} · {account.email_verified ? 'Verified' : 'Unverified'}</p>
+                {!account.email_verified && <button type="button" className="min-h-11 font-semibold text-brand-800 underline" disabled={busy}
+                  onClick={() => save('verify')}>Send verification link</button>}
+                <details>
+                  <summary className="cursor-pointer py-2 font-semibold text-brand-800">Change email address</summary>
+                  <form className="registration-form" onSubmit={event => save('email', event)}>
+                    <label><span className="field-title">New sign-in email</span>
+                      <span className="auth-field"><input type="email" required autoComplete="email"
+                        value={newEmail} onChange={event => setNewEmail(event.target.value)} /></span></label>
+                    <p>We’ll change your address after you confirm the link in your new inbox.</p>
+                    <button className="primary-action" disabled={busy}>Send confirmation link</button>
+                  </form>
+                </details>
+              </section>
+            )}
           </>
         )}
         {error && <p role="alert" className="text-red-700">{error}</p>}

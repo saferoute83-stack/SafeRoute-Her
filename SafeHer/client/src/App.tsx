@@ -9,7 +9,9 @@ import {
   TrustedContact,
   UserProfile,
   UserRole,
-  AppNotification
+  AppNotification,
+  Personalization,
+  SavedPlace
 } from './types';
 import { api, clearStoredSession, getAuthToken, SESSION_KEY, TOKEN_KEY, SessionExpiredError } from './services/api';
 import { coordinates, useDeviceLocation, type Point } from './useDeviceLocation';
@@ -31,6 +33,8 @@ import { ContactsScreen } from './screens/ContactsScreen';
 
 import { AuthScreen } from './screens/AuthScreen';
 
+import type { Trip } from './components/SavedTrips';
+const SavedTrips = React.lazy(() => import('./components/SavedTrips'));
 const HomeMap = React.lazy(() => import('./screens/HomeMap').then(m => ({ default: m.HomeMap })));
 const RouteOptions = React.lazy(() => import('./screens/RouteOptions').then(m => ({ default: m.RouteOptions })));
 const LiveNavigation = React.lazy(() => import('./screens/LiveNavigation').then(m => ({ default: m.LiveNavigation })));
@@ -84,6 +88,43 @@ export const App: React.FC = () => {
   const [facilitiesLoading, setFacilitiesLoading] = useState(false);
   const [facilitiesAttempt, retryFacilities] = React.useReducer(n => n + 1, 0);
 
+  const [savedView, setSavedView] = useState<'list' | 'save' | null>(null);
+  const [saved, setSaved] = useState<Personalization>();
+  const savedRequest = useRef(0);
+  const refreshSaved = useCallback(async () => {
+    const request = ++savedRequest.current;
+    if (!getAuthToken()) return false;
+    try {
+      const result = await api.personalization.getAll();
+      if (!result?.preferences || request !== savedRequest.current) return false;
+      setSaved(result);
+      return true;
+    } catch { return false; }
+  }, []);
+  useEffect(() => {
+    setSaved(undefined);
+    if (sessionUser?.id) void refreshSaved();
+    return () => { ++savedRequest.current; };
+  }, [sessionUser?.id, refreshSaved]);
+  const openSaved = () => setSavedView('list');
+  const priority = saved?.preferences.emergencyContacts.priorityOrder || [];
+  const rank = (c: TrustedContact) => {
+    const index = priority.indexOf(String(c.id));
+    return index < 0 ? priority.length : index;
+  };
+  const orderedContacts = [...contacts].sort((a,b) => rank(a)-rank(b));
+  const [planned, setPlanned] = useState<Trip>();
+  const journey = useRef<Partial<import('./types').JourneyEntry> | null>(null);
+  const history = saved?.preferences.privacy;
+  const finishJourney = () => {
+    const entry = journey.current;
+    journey.current = null;
+    if (entry && history?.saveJourneyHistory) {
+      void api.personalization.addJourney({...entry, ended_at:new Date().toISOString()})
+        .then(() => refreshSaved()).catch(() => showToast('Journey could not be saved.'));
+    }
+  };
+
   // A slow geocode or mode change must never replace a newer trip.
   const beginTrip = () => {
     pendingTrip.current?.abort();
@@ -110,6 +151,10 @@ export const App: React.FC = () => {
   };
 
   const runRouting = async (name: string, coords: Point, start: Point, travelMode: TravelMode, signal: AbortSignal) => {
+    setPlanned({
+      origin: {label: start === userPosition && currentAddress ? currentAddress : coordinates(start), address:'', lat:start[0],lng:start[1]},
+      destination: {label:name, address:'',lat:coords[0],lng:coords[1]}, mode:travelMode
+    });
     setSearchedDestination({ name, coords });
     setActiveRoute(null);
     setRouteStatus({ ...emptyTrip, loading: true });
@@ -144,7 +189,25 @@ export const App: React.FC = () => {
       }
       coords = [matches[0].lat, matches[0].lng];
     }
+    if (history?.saveRecentSearches) {
+      void api.personalization.addSearch({query:destName,lat:coords[0],lng:coords[1]})
+        .then(() => refreshSaved()).catch(() => showToast('Search could not be saved.'));
+    }
     await runRouting(destName, coords, start, mode, signal);
+  };
+
+  const planSaved = (place: SavedPlace, from?: SavedPlace, savedMode?: string) => {
+    setSavedView(null);
+    const to: Point = [place.lat,place.lng];
+    if (!from) {
+      void handleDestinationUpdate(place.label || place.address, to);
+      return;
+    }
+    if (from.lat == null || from.lng == null) return showToast('Choose a starting point on the map.');
+    const next = savedMode === 'walk' || savedMode === 'two_wheeler' ? savedMode : 'car';
+    setMode(next);
+    selectOrigin(from.lat, from.lng, from.label || from.address);
+    void runRouting(place.label || place.address, to, [from.lat,from.lng], next, beginTrip());
   };
 
   const planFromHome = async (typedOrigin: string, destination?: RouteStop) => {
@@ -176,6 +239,9 @@ export const App: React.FC = () => {
   const endSession = useCallback((expired: boolean) => {
     clearStoredSession();
     setAccountDialog(null);
+    setSavedView(null);
+    setPlanned(undefined);
+    journey.current = null;
     setSessionUser(null);
     setSessionExpired(expired);
     setShowIntro(false);
@@ -280,14 +346,14 @@ export const App: React.FC = () => {
       if (closed) return;
       const published = (data: { title?: string }) => {
         refreshNotifications();
-        showToast(data?.title || 'New safety announcement');
+        if (saved?.preferences.notifications.announcements !== false) showToast(data?.title || 'New safety announcement');
       };
       socket.on('announcement_published', published);
       socket.connect();
       disconnect = () => { socket.off('announcement_published', published); socket.disconnect(); };
     }).catch(() => { /* The notification poll is independent of Socket.IO. */ });
     return () => { closed = true; disconnect?.(); };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, saved?.preferences.notifications.announcements]);
 
   // Pull the signed-in user's notifications (published announcements).
   const refreshNotifications = async () => {
@@ -342,7 +408,7 @@ export const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#fcfdfd] text-slate-800 font-sans antialiased relative selection:bg-brand-500 selection:text-white">
       <a href="#web-main" className="skip-content">Skip to content</a>
-      <SettingsDialog dialog={settingsDialog} currentScreen={currentScreen} onNavigate={setCurrentScreen} />
+      <SettingsDialog onSaved={openSaved} dialog={settingsDialog} currentScreen={currentScreen} onNavigate={setCurrentScreen} />
 
       {/* Desktop left sidebar (lg+), authenticated app only */}
       {!showIntro && isAuthenticated && currentScreen !== 'auth' && (
@@ -418,7 +484,8 @@ export const App: React.FC = () => {
               onNavigate={setCurrentScreen}
               contactStatus={contactStatus}
               facilitiesDegraded={facilitiesDegraded}
-              contacts={contacts}
+              contacts={orderedContacts}
+              defaultReminders={saved?.preferences.notifications.checkInReminders}
               facilities={facilities}
               destination={searchedDestination && {
                 name: searchedDestination.name,
@@ -432,7 +499,7 @@ export const App: React.FC = () => {
             />
             <React.Suspense fallback={<p role="status" className="p-6 text-center text-slate-700">Loading screen…</p>}>
             {currentScreen === 'home' && (
-              <HomeMap
+              <HomeMap onSaved={openSaved}
                 mode={mode}
                 onModeChange={changeMode}
                 previousDestination={searchedDestination}
@@ -452,7 +519,7 @@ export const App: React.FC = () => {
             )}
 
             {currentScreen === 'routes' && (
-              <RouteOptions
+              <RouteOptions onSave={() => setSavedView('save')}
                 mode={mode}
                 onModeChange={changeMode}
                 onNavigate={setCurrentScreen}
@@ -460,6 +527,9 @@ export const App: React.FC = () => {
                 onRetry={() => searchedDestination && handleDestinationUpdate(searchedDestination.name, searchedDestination.coords)}
                 destination={searchedDestination}
                 onSelectRouteForNavigation={(route) => {
+                  journey.current = history?.saveJourneyHistory && planned ? {
+                    ...planned, distance_km:route.distance_km, started_at:new Date().toISOString()
+                  } : null;
                   setActiveRoute(route);
                   setCurrentScreen('navigation');
                 }}
@@ -468,7 +538,7 @@ export const App: React.FC = () => {
             )}
 
             {currentScreen === 'navigation' && (activeRoute || routes[0]) ? (
-              <LiveNavigation
+              <LiveNavigation onArrival={finishJourney}
                 mode={mode}
                 onNavigate={setCurrentScreen}
                 activeRoute={activeRoute || routes[0]}
@@ -550,7 +620,7 @@ export const App: React.FC = () => {
             )}
 
             {currentScreen === 'profile' && profile && (
-              <ProfileSettings
+              <ProfileSettings onSaved={openSaved}
                 onAccountSecurity={() => setAccountDialog('security')}
                 onLogout={() => endSession(false)}
                 onSessionExpired={() => endSession(true)}
@@ -593,6 +663,12 @@ export const App: React.FC = () => {
       )}
       </div>{/* /content column */}
 
+      {sessionUser && savedView && (
+        <React.Suspense fallback={<p role="status">Loading your routes…</p>}>
+          <SavedTrips data={saved} trip={savedView === 'save' ? planned : undefined}
+            refresh={refreshSaved} plan={planSaved} contacts={orderedContacts} onClose={() => setSavedView(null)} />
+        </React.Suspense>
+      )}
       {sessionUser && accountDialog && (
         <AccountDialog mode={accountDialog} account={{...sessionUser, phone: profile?.phone || sessionUser.phone}}
           onClose={() => setAccountDialog(null)} onExpired={() => endSession(true)}

@@ -10,6 +10,7 @@ import { DirectionIcon } from '../components/DirectionIcon';
 import { travelModes } from '../components/TravelModes';
 
 interface LiveNavigationProps {
+  onArrival: () => void;
   onNavigate: (screen: ScreenType) => void;
   activeRoute: RouteOption;
   mode: TravelMode;
@@ -21,13 +22,14 @@ interface LiveNavigationProps {
 }
 
 export const LiveNavigation: React.FC<LiveNavigationProps> = ({
-  onNavigate, activeRoute, mode, origin, locationNotice, onLocate, onReroute, destination
+  onArrival, onNavigate, activeRoute, mode, origin, locationNotice, onLocate, onReroute, destination
 }) => {
   const stepsDialog = useRef<HTMLDialogElement>(null);
   const [voiceError, setVoiceError] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
   const [voice, setVoice] = useState(false);
   const nav = useNavigation({ route: activeRoute, mode, origin, locationNotice, destination, onReroute });
+  useEffect(() => { if (nav.arrived) onArrival(); }, [nav.arrived]);
   const userPosition = origin?.coords ?? activeRoute.coordinates[0];
   const positionLabel = origin?.source === 'device' ? (nav.problem ? 'Last device location' : 'Device location') : 'Selected starting point';
   useEffect(() => { setPreview(null); stepsDialog.current?.close(); }, [activeRoute]);

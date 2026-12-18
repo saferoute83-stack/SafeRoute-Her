@@ -147,3 +147,53 @@ test('announcements: user-facing feed returns only published ones', async () => 
   assert.equal(published[0].title, 'Live one');
   assert.ok(!published.some(a => a.id === draft.announcement.id));
 });
+
+// ---------------------------------------------------------------------------
+// Phase 6 — admin dashboard & database hardening
+// ---------------------------------------------------------------------------
+
+test('P6: suspending a user never returns the password hash to the admin', async () => {
+  const u = { id: 'p6-susp', full_name: 'Suspend Me', email: 'p6s@example.com', role: 'user', status: 'Active', password_hash: 'secret-bcrypt-hash', token_version: 0 };
+  memoryStore.users.unshift(u);
+
+  const returned = await db.updateUserStatus('p6-susp', 'Suspended');
+  assert.equal(returned.status, 'Suspended');
+  assert.equal(returned.password_hash, undefined, 'password_hash must be stripped from the response');
+  assert.equal(returned.password, undefined);
+  // The suspension still bumped the version in the authoritative record.
+  assert.ok(memoryStore.users.find(x => x.id === 'p6-susp').token_version >= 1);
+  // Re-activation also returns a sanitized user.
+  const reactivated = await db.updateUserStatus('p6-susp', 'Active');
+  assert.equal(reactivated.status, 'Active');
+  assert.equal(reactivated.password_hash, undefined);
+});
+
+test('P6: checkDatabaseHealth reports an honest shape (in-memory mode here)', async () => {
+  const health = await db.checkDatabaseHealth();
+  assert.equal(typeof health.configured, 'boolean');
+  assert.equal(typeof health.reachable, 'boolean');
+  assert.ok(typeof health.engine === 'string' && health.engine.length > 0);
+  // In the test env there is no Supabase client, so it must say so honestly
+  // rather than claim the database is reachable.
+  assert.equal(health.configured, false);
+  assert.equal(health.reachable, false);
+});
+
+test('P6: activity and audit logs are capped in memory', async () => {
+  const { LOG_MEMORY_MAX } = await import('../src/supabase.js');
+  for (let i = 0; i < LOG_MEMORY_MAX + 25; i++) {
+    await db.addActivityLog({ category: 'TEST', message: `log ${i}` });
+    await db.addAuditLog({ admin_name: 'tester', action: 'TEST', target: String(i), details: 'x' });
+  }
+  assert.ok(memoryStore.activityLogs.length <= LOG_MEMORY_MAX, 'activity logs capped');
+  assert.ok(memoryStore.auditLogs.length <= LOG_MEMORY_MAX, 'audit logs capped');
+  // Newest entries are kept (unshift at the head).
+  assert.match(memoryStore.activityLogs[0].message, /log \d+/);
+});
+
+test('P6: audit log records the real acting admin and action', async () => {
+  const entry = await db.addAuditLog({ admin_id: 'admin-7', admin_name: 'Real Admin', action: 'USER_STATUS_CHANGE', target: 'Jane', details: 'Suspended' });
+  assert.equal(entry.admin_id, 'admin-7');
+  assert.equal(entry.action, 'USER_STATUS_CHANGE');
+  assert.ok(entry.id && entry.timestamp, 'audit entries are identifiable and timestamped');
+});

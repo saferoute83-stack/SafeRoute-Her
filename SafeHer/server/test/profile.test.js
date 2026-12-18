@@ -25,6 +25,12 @@ globalThis.fetch = async (input, init) => {
     if (id === 'read-error') return Response.json({ code: 'DB_ERROR' }, { status: 400 });
     return Response.json(rows.has(id) ? [rows.get(id)] : []);
   }
+  if (init.method === 'PATCH') {
+    if (id === 'account-write-error') return Response.json({ code: 'DB_ERROR' }, { status: 400 });
+    const patch = JSON.parse(init.body);
+    if (rows.has(id)) rows.set(id, { ...rows.get(id), ...patch });
+    return Response.json({ id });
+  }
   assert.equal(init.method, 'POST');
   const row = JSON.parse(init.body);
   if (table === 'profiles') {
@@ -68,7 +74,7 @@ test('profile edits preserve saved fields, use the signed-in ID and survive a ca
   users.set(id, { id, email: 'owner@example.invalid' });
   profiles.set(id, { id, full_name: 'Saved name', email: 'owner@example.invalid', phone: '456' });
   const updated = await db.updateProfile(id, {
-    id: 'someone-else', user_id: 'someone-else', avatar: 'new-photo', role: 'admin'
+    id: 'someone-else', user_id: 'someone-else', avatar: 'new-photo', role: 'admin', email: 'unverified@example.invalid'
   });
   assert.equal(updated.user_id, id);
   assert.equal(updated.id, id);
@@ -77,6 +83,8 @@ test('profile edits preserve saved fields, use the signed-in ID and survive a ca
   assert.equal(profiles.get(id).avatar_url, 'new-photo');
   delete memoryStore.profilesByUser[id];
   const saved = await db.getProfile(id);
+  assert.equal(saved.email, 'owner@example.invalid');
+  assert.equal(profiles.get(id).email, 'owner@example.invalid');
   assert.equal(saved.full_name, 'Saved name');
   assert.equal(saved.phone, '456');
   assert.equal(saved.avatar_url, 'new-photo');
@@ -99,4 +107,19 @@ test('query failures cannot replace a saved profile or produce a false save', as
     assert.equal(profiles.get(id).full_name, 'Previous name');
     assert.notEqual(memoryStore.profilesByUser[id]?.full_name, 'Unconfirmed');
   }
+});
+
+test('first profile insert includes only the authenticated address', async () => {
+  const id = 'first-save';
+  users.set(id, { id, email: 'first@example.invalid', full_name: 'First' });
+  await db.updateProfile(id, { email: 'wrong@example.invalid', full_name: 'Saved' });
+  assert.equal(profiles.get(id).email, 'first@example.invalid');
+});
+
+test('failed session rotation cannot report success or change the cached version', async () => {
+  const id = 'account-write-error';
+  const user = { id, token_version: 3 };
+  memoryStore.users.push(user);
+  await assert.rejects(db.bumpTokenVersion(id), /not saved/);
+  assert.equal(user.token_version, 3);
 });

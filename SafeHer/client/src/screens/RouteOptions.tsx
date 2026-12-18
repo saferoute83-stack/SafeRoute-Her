@@ -8,6 +8,7 @@ import { routePresentation, useMobileRouteLayout } from '../routePresentation';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
 
 interface RouteOptionsProps {
+  onSave: () => void;
   onNavigate: (screen: ScreenType) => void;
   routeStatus: RouteResult & { loading: boolean };
   mode: TravelMode;
@@ -24,6 +25,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
   onModeChange,
   routeStatus,
   onRetry,
+  onSave,
   onSelectRouteForNavigation,
   userPosition,
   destination
@@ -257,6 +259,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
           <button onClick={() => onSelectRouteForNavigation(selectedRoute)} type="button" className="primary-action mt-4">
             Start Navigation <ArrowRight size={19} aria-hidden="true" />
           </button>
+          <button type="button" onClick={onSave} className="mt-1 min-h-11 text-sm font-semibold text-brand-800 hover:underline">Save route or place</button>
         </article>
       </div>
     </div>

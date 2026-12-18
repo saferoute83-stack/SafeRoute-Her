@@ -32,6 +32,103 @@ const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABA
 // Maximum trusted contacts a single user may save.
 export const MAX_TRUSTED_CONTACTS = 5;
 
+// Phase 5 — personalization caps. Lists are trimmed to these lengths so a
+// single per-user JSONB document can never grow without bound.
+export const SAVED_ROUTES_MAX = 30;
+export const FAVORITE_PLACES_MAX = 30;
+export const RECENT_SEARCHES_MAX = 12;
+export const JOURNEY_HISTORY_MAX = 100;
+
+// Activity/audit logs are kept in memory for the admin dashboard; the full
+// history lives in the database. Bound the in-memory copy so a long-running
+// production process cannot grow it without limit.
+export const LOG_MEMORY_MAX = 500;
+
+// Trim a value to a string of at most `max` characters (default 200).
+function clampStr(v, max = 200) {
+  if (v === undefined || v === null) return '';
+  return String(v).trim().slice(0, max);
+}
+
+// A finite latitude/longitude pair within valid earth ranges, or null.
+function validCoord(lat, lng) {
+  const a = Number(lat), b = Number(lng);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  if (a < -90 || a > 90 || b < -180 || b > 180) return null;
+  return { lat: a, lng: b };
+}
+
+// Normalize a place-like payload. `requireCoord` forces valid coordinates
+// (home/work/favourite); routes endpoints may store a label-only endpoint.
+// Returns null when invalid.
+function normalizePlace(raw, { requireCoord = true } = {}) {
+  if (!raw || typeof raw !== 'object') return null;
+  const coord = validCoord(raw.lat, raw.lng);
+  if (requireCoord && !coord) return null;
+  const label = clampStr(raw.label || raw.name, 120);
+  const address = clampStr(raw.address, 300);
+  if (requireCoord ? false : (!coord && !label && !address)) return null;
+  return {
+    label,
+    address,
+    ...(coord ? { lat: coord.lat, lng: coord.lng } : { lat: null, lng: null })
+  };
+}
+
+// The default personalization document for a brand-new user. Privacy defaults
+// are conservative where they concern storing or sharing location data.
+function defaultPersonalization() {
+  return {
+    savedRoutes: [],
+    favoritePlaces: [],
+    recentSearches: [],
+    places: { home: null, work: null },
+    journeyHistory: [],
+    preferences: {
+      notifications: {
+        safeArrival: true,
+        checkInReminders: false,
+        announcements: true,
+        routeDeviation: true
+      },
+      emergencyContacts: {
+        autoNotifyOnSos: true,      // include trusted contacts in the SOS flow
+        notifyOnSafeArrival: false, // tell contacts when I arrive safely
+        priorityOrder: []           // contact ids, in preferred notify order
+      },
+      privacy: {
+        saveJourneyHistory: false,   // record completed journeys
+        saveRecentSearches: false,   // remember place searches
+        shareLocationHistory: true  // include fix history on the live tracker
+      }
+    }
+  };
+}
+
+// Merge a stored (possibly older) document onto the current defaults so new
+// fields always exist and removed fields are ignored. One level of nesting for
+// the preference groups is enough for this shape.
+function mergePersonalization(stored) {
+  const base = defaultPersonalization();
+  if (!stored || typeof stored !== 'object') return base;
+  const prefs = stored.preferences || {};
+  return {
+    savedRoutes: Array.isArray(stored.savedRoutes) ? stored.savedRoutes : base.savedRoutes,
+    favoritePlaces: Array.isArray(stored.favoritePlaces) ? stored.favoritePlaces : base.favoritePlaces,
+    recentSearches: Array.isArray(stored.recentSearches) ? stored.recentSearches : base.recentSearches,
+    places: {
+      home: stored.places?.home || null,
+      work: stored.places?.work || null
+    },
+    journeyHistory: Array.isArray(stored.journeyHistory) ? stored.journeyHistory : base.journeyHistory,
+    preferences: {
+      notifications: { ...base.preferences.notifications, ...(prefs.notifications || {}) },
+      emergencyContacts: { ...base.preferences.emergencyContacts, ...(prefs.emergencyContacts || {}) },
+      privacy: { ...base.preferences.privacy, ...(prefs.privacy || {}) }
+    }
+  };
+}
+
 // Serialize overlapping saves for one owner in this server process so two
 // rapid requests cannot both claim the last available contact slot.
 const contactWrites = new Map();
@@ -128,7 +225,16 @@ export const memoryStore = {
   // Secure live-location sharing sessions, keyed by an unguessable token.
   // Each entry belongs to exactly one owner (userId) and holds the latest GPS
   // fix plus a short history. History and ended sessions are purged after 24h.
-  shareSessions: {}
+  shareSessions: {},
+  // Short-lived single-use auth tokens (password reset, email verification,
+  // email change), keyed by the SHA-256 hash of the raw token — the raw token
+  // only ever exists in the email link, never in storage.
+  authTokens: {},
+  // Phase 5 — per-user personalization, keyed by userId. One document per user:
+  // saved routes, favourite places, recent searches, home/work addresses,
+  // journey history, and notification / emergency-contact / privacy prefs.
+  // Every access is scoped to the owning userId (see _getPersonalization).
+  personalizationByUser: {}
 };
 
 // Sharing tuning constants.
@@ -284,6 +390,20 @@ function userContactsStore(userId) {
   return memoryStore.contactsByUser[userId];
 }
 
+// Account changes must be acknowledged before showing success in the web UI.
+// Apply only changed columns. A stale request cannot overwrite a newer session.
+async function saveAccountChanges(user, changes) {
+  if (supabase) {
+    let query = supabase.from('users').update(changes).eq('id', user.id);
+    if (changes.token_version != null) query = query.eq('token_version', user.token_version ?? 0);
+    const { data, error } = await query.select('id').single();
+    if (error || data?.id !== user.id) throw new Error('Account change was not saved.');
+  } else if (process.env.NODE_ENV === 'production') {
+    throw new Error('Account storage unavailable.');
+  }
+  Object.assign(user, changes);
+}
+
 // Database Service Layer with unified interface
 export const db = {
   // Profiles
@@ -308,7 +428,7 @@ export const db = {
       .select('*').eq('id', userId).maybeSingle();
     if (error) throw error;
     const profile = data || (userId === DEMO_SEED_USER_ID ? initialProfile : blankProfileFor(userId, account));
-    memoryStore.profilesByUser[userId] = { ...profile, user_id: userId };
+    memoryStore.profilesByUser[userId] = { ...profile, email: account.email || profile.email, user_id: userId };
     return memoryStore.profilesByUser[userId];
   },
 
@@ -319,7 +439,10 @@ export const db = {
     // SECURITY: `email` and `status` are deliberately NOT self-editable here —
     // an email change must go through the verified email-change flow, and a user
     // must never be able to lift their own suspension by writing `status`.
-    const row = { id: userId, updated_at: new Date().toISOString() };
+    // The database requires email on INSERT. Use the verified account
+    // address, never a value submitted to the profile editor.
+    const account = memoryStore.users.find(u => u.id === userId);
+    const row = { id: userId, email: account?.email || current.email, updated_at: new Date().toISOString() };
     for (const field of ['full_name', 'phone', 'emergency_notes',
       'home_address', 'work_address', 'battery_level', 'settings']) {
       row[field] = updates[field] ?? current[field];
@@ -744,7 +867,8 @@ export const db = {
         patch.token_version = user.token_version;
       }
       await mirror('updateUserStatus', (s) => s.from('users').update(patch).eq('id', userId));
-      return user;
+      // Return a sanitized copy — admins must never receive the password hash.
+      return sanitizeUser(user);
     }
     return null;
   },
@@ -891,8 +1015,7 @@ export const db = {
   async bumpTokenVersion(userId) {
     const user = memoryStore.users.find(u => u.id === userId);
     if (!user) return { ok: false, status: 'not_found' };
-    user.token_version = (Number.isFinite(user.token_version) ? user.token_version : 0) + 1;
-    await mirror('bumpTokenVersion', (s) => s.from('users').update({ token_version: user.token_version }).eq('id', userId));
+    await saveAccountChanges(user, { token_version: (user.token_version ?? 0) + 1 });
     return { ok: true, token_version: user.token_version, user: sanitizeUser(user) };
   },
 
@@ -906,9 +1029,9 @@ export const db = {
     const hasPassword = user.auth_provider !== 'google' || (user.password_hash && true);
     const ok = user.password_hash && bcrypt.compareSync(currentPassword || '', user.password_hash);
     if (!hasPassword || !ok) return { ok: false, status: 'bad_current' };
-    user.password_hash = newPasswordHash;
-    user.token_version = (Number.isFinite(user.token_version) ? user.token_version : 0) + 1;
-    await persistUserRow(user);
+    await saveAccountChanges(user, {
+      password_hash: newPasswordHash, token_version: (user.token_version ?? 0) + 1
+    });
     return { ok: true, user: sanitizeUser(user), token_version: user.token_version };
   },
 
@@ -921,11 +1044,14 @@ export const db = {
     const gen = normalizeGender(gender);
     if (!dob) return { ok: false, status: 'bad_dob', error: 'A valid date of birth is required.' };
     if (!gen) return { ok: false, status: 'bad_gender', error: 'Please select your gender.' };
-    user.date_of_birth = dob;
-    user.gender = gen;
-    if (typeof phone === 'string' && phone.trim()) user.phone = phone.trim();
-    user.last_active = new Date().toISOString();
-    await persistUserRow(user);
+    const mobile = typeof phone === 'string' && phone.trim() ? phone.trim() : user.phone;
+    if (supabase && mobile) {
+      const { error } = await supabase.from('profiles').update({ phone: mobile }).eq('id', user.id);
+      if (error) throw new Error('Profile could not be updated.');
+    }
+    await saveAccountChanges(user, {
+      date_of_birth: dob, gender: gen, phone: mobile, last_active: new Date().toISOString()
+    });
     // Keep the profile record in step where one exists.
     if (memoryStore.profilesByUser[userId]) {
       memoryStore.profilesByUser[userId] = {
@@ -936,10 +1062,121 @@ export const db = {
     return { ok: true, user: sanitizeUser(user) };
   },
 
+  // --- Short-lived, single-use auth tokens (reset / verify / email-change) ---
+
+  _hashToken(raw) {
+    return crypto.createHash('sha256').update(String(raw)).digest('hex');
+  },
+
+  // Issue a token: returns the RAW token (goes only into the email link) and
+  // stores only its hash with a type, subject and expiry.
+  _issueAuthToken({ type, userId, email, ttlMs }) {
+    const raw = crypto.randomBytes(32).toString('hex');
+    const hash = this._hashToken(raw);
+    // Invalidate any earlier token of the same type for this user.
+    for (const [h, rec] of Object.entries(memoryStore.authTokens)) {
+      if (rec.type === type && rec.userId === userId) delete memoryStore.authTokens[h];
+    }
+    memoryStore.authTokens[hash] = { type, userId, email: email || null, expiresAt: Date.now() + ttlMs };
+    return raw;
+  },
+
+  // Validate and CONSUME a token (single use). Returns the record or null.
+  _consumeAuthToken(raw, type) {
+    if (!raw) return null;
+    const hash = this._hashToken(raw);
+    const rec = memoryStore.authTokens[hash];
+    if (!rec || rec.type !== type) return null;
+    delete memoryStore.authTokens[hash]; // single use — remove whether or not valid
+    if (Date.now() > rec.expiresAt) return null;
+    return rec;
+  },
+
+  // Forgot password: issue a reset token for a REAL account (returns the raw
+  // token + email so the route can send the link). Returns null when no account
+  // exists — the route still responds uniformly, never revealing which.
+  async createPasswordResetToken(email) {
+    const normEmail = (email || '').toLowerCase().trim();
+    const user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    if (!user) return null;
+    const ttlMs = Number(process.env.RESET_TOKEN_TTL_MS || 30 * 60 * 1000); // 30 min
+    const token = this._issueAuthToken({ type: 'reset', userId: user.id, email: user.email, ttlMs });
+    return { token, email: user.email };
+  },
+
+  // Reset the password given a valid token. Bumps token_version so every prior
+  // session is signed out. The route enforces the password policy.
+  async resetPassword(rawToken, newPasswordHash) {
+    const rec = this._consumeAuthToken(rawToken, 'reset');
+    if (!rec) return { ok: false, status: 'invalid' };
+    const user = memoryStore.users.find(u => u.id === rec.userId);
+    if (!user) return { ok: false, status: 'invalid' };
+    await saveAccountChanges(user, {
+      password_hash: newPasswordHash, token_version: (user.token_version ?? 0) + 1
+    });
+    return { ok: true, user: sanitizeUser(user) };
+  },
+
+  // Email verification: issue a token for the user's current address.
+  async createEmailVerifyToken(userId) {
+    const user = memoryStore.users.find(u => u.id === userId);
+    if (!user) return null;
+    const ttlMs = Number(process.env.VERIFY_TOKEN_TTL_MS || 24 * 60 * 60 * 1000); // 24h
+    const token = this._issueAuthToken({ type: 'verify', userId: user.id, email: user.email, ttlMs });
+    return { token, email: user.email };
+  },
+
+  async verifyEmailToken(rawToken) {
+    const rec = this._consumeAuthToken(rawToken, 'verify');
+    if (!rec) return { ok: false, status: 'invalid' };
+    const user = memoryStore.users.find(u => u.id === rec.userId);
+    if (!user) return { ok: false, status: 'invalid' };
+    // Only verify if the address still matches the one the token was issued for.
+    if (rec.email && user.email.toLowerCase() !== rec.email.toLowerCase()) {
+      return { ok: false, status: 'stale' };
+    }
+    await saveAccountChanges(user, { email_verified: true });
+    return { ok: true, user: sanitizeUser(user) };
+  },
+
+  // Email change (4.5): issue a token bound to the NEW address; the link is sent
+  // there, so only someone who controls the new inbox can confirm the change.
+  async createEmailChangeToken(userId, newEmail) {
+    const user = memoryStore.users.find(u => u.id === userId);
+    if (!user) return { ok: false, status: 'not_found' };
+    const normNew = (newEmail || '').toLowerCase().trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normNew)) return { ok: false, status: 'bad_email' };
+    if (normNew === user.email.toLowerCase()) return { ok: false, status: 'same_email' };
+    if (memoryStore.users.some(u => u.id !== userId && u.email.toLowerCase() === normNew)) {
+      return { ok: false, status: 'taken' };
+    }
+    const ttlMs = Number(process.env.EMAIL_CHANGE_TTL_MS || 30 * 60 * 1000);
+    const token = this._issueAuthToken({ type: 'email_change', userId, email: normNew, ttlMs });
+    return { ok: true, token, email: normNew };
+  },
+
+  // Confirm an email change: apply the new address, mark it verified, and bump
+  // token_version (the login identity changed, so re-authenticate elsewhere).
+  async confirmEmailChange(rawToken) {
+    const rec = this._consumeAuthToken(rawToken, 'email_change');
+    if (!rec) return { ok: false, status: 'invalid' };
+    const user = memoryStore.users.find(u => u.id === rec.userId);
+    if (!user) return { ok: false, status: 'invalid' };
+    const normNew = (rec.email || '').toLowerCase();
+    // Guard again at confirm time in case the address was taken meanwhile.
+    if (memoryStore.users.some(u => u.id !== user.id && u.email.toLowerCase() === normNew)) {
+      return { ok: false, status: 'taken' };
+    }
+    await saveAccountChanges(user, {
+      email: normNew, email_verified: true, token_version: (user.token_version ?? 0) + 1
+    });
+    if (memoryStore.profilesByUser[user.id]) memoryStore.profilesByUser[user.id].email = normNew;
+    return { ok: true, user: sanitizeUser(user) };
+  },
+
   async forgotPassword(email) {
-    // NOTE: the actual reset-token issue + delivery is handled by the
-    // password-reset module once an email transport is configured. This keeps
-    // the uniform, non-enumerating response regardless.
+    // Retained for backward compatibility; the route now uses
+    // createPasswordResetToken + the mailer. Uniform, non-enumerating response.
     return {
       success: true,
       message: 'If an account exists for that address, password reset instructions have been sent.'
@@ -949,12 +1186,232 @@ export const db = {
   // Permanent, irreversible account deletion. Removes the user and ALL of their
   // own data from memory and (best-effort) from the database. Never touches
   // anyone else's records.
+  // --- Phase 5: saved routes & personalization ------------------------------
+  // Every method is scoped to the caller's own userId (the route passes
+  // req.user.sub), so one user can never read or change another's data.
+
+  // Lazily create and return the mutable in-memory document for a user.
+  _getPersonalization(userId) {
+    if (!userId) throw new Error('Missing personalization owner.');
+    if (!memoryStore.personalizationByUser[userId]) {
+      memoryStore.personalizationByUser[userId] = defaultPersonalization();
+    }
+    return memoryStore.personalizationByUser[userId];
+  },
+
+  // Best-effort write-through of the whole document to the database. The
+  // in-memory store stays authoritative; a mirror failure never breaks a request.
+  _persistPersonalization(userId) {
+    const data = memoryStore.personalizationByUser[userId];
+    if (!data) return;
+    void mirror('personalization', (sb) =>
+      sb.from('user_personalization').upsert(
+        { user_id: userId, data, updated_at: new Date().toISOString() },
+        { onConflict: 'user_id' }
+      )
+    );
+  },
+
+  // Read the full personalization document (used by the UI to hydrate once).
+  getPersonalization(userId) {
+    return this._getPersonalization(userId);
+  },
+
+  // Saved routes ---------------------------------------------------------------
+  getSavedRoutes(userId) {
+    return this._getPersonalization(userId).savedRoutes;
+  },
+  addSavedRoute(userId, { label, origin, destination, mode } = {}) {
+    const o = normalizePlace(origin, { requireCoord: true });
+    const d = normalizePlace(destination, { requireCoord: true });
+    if (!o || !d) return { ok: false, status: 'bad_endpoints' };
+    const p = this._getPersonalization(userId);
+    const row = {
+      id: 'route-' + crypto.randomUUID(),
+      label: clampStr(label, 120) || `${o.label || 'Start'} → ${d.label || 'Destination'}`,
+      origin: o,
+      destination: d,
+      mode: ['car', 'two_wheeler', 'walk'].includes(mode) ? mode : 'car',
+      created_at: new Date().toISOString()
+    };
+    p.savedRoutes.unshift(row);
+    if (p.savedRoutes.length > SAVED_ROUTES_MAX) p.savedRoutes.length = SAVED_ROUTES_MAX;
+    this._persistPersonalization(userId);
+    return { ok: true, route: row };
+  },
+  deleteSavedRoute(userId, id) {
+    const p = this._getPersonalization(userId);
+    const before = p.savedRoutes.length;
+    p.savedRoutes = p.savedRoutes.filter(r => r.id !== id);
+    if (p.savedRoutes.length === before) return { ok: false, status: 'not_found' };
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+
+  // Favourite destinations -----------------------------------------------------
+  getFavoritePlaces(userId) {
+    return this._getPersonalization(userId).favoritePlaces;
+  },
+  addFavoritePlace(userId, place = {}) {
+    const norm = normalizePlace(place, { requireCoord: true });
+    if (!norm) return { ok: false, status: 'bad_place' };
+    const p = this._getPersonalization(userId);
+    const row = { id: 'fav-' + crypto.randomUUID(), ...norm, created_at: new Date().toISOString() };
+    p.favoritePlaces.unshift(row);
+    if (p.favoritePlaces.length > FAVORITE_PLACES_MAX) p.favoritePlaces.length = FAVORITE_PLACES_MAX;
+    this._persistPersonalization(userId);
+    return { ok: true, place: row };
+  },
+  deleteFavoritePlace(userId, id) {
+    const p = this._getPersonalization(userId);
+    const before = p.favoritePlaces.length;
+    p.favoritePlaces = p.favoritePlaces.filter(f => f.id !== id);
+    if (p.favoritePlaces.length === before) return { ok: false, status: 'not_found' };
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+
+  // Recent searches ------------------------------------------------------------
+  getRecentSearches(userId) {
+    return this._getPersonalization(userId).recentSearches;
+  },
+  // Respects the saveRecentSearches privacy toggle: when off, nothing is stored.
+  addRecentSearch(userId, { query, lat, lng } = {}) {
+    const p = this._getPersonalization(userId);
+    if (!p.preferences.privacy.saveRecentSearches) return { ok: true, skipped: true };
+    const q = clampStr(query, 200);
+    if (!q) return { ok: false, status: 'empty' };
+    // De-dupe (case-insensitive) so a repeated search moves to the top.
+    p.recentSearches = p.recentSearches.filter(s => (s.query || '').toLowerCase() !== q.toLowerCase());
+    const coord = validCoord(lat, lng);
+    p.recentSearches.unshift({ query: q, ...(coord || { lat: null, lng: null }), searched_at: new Date().toISOString() });
+    if (p.recentSearches.length > RECENT_SEARCHES_MAX) p.recentSearches.length = RECENT_SEARCHES_MAX;
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+  clearRecentSearches(userId) {
+    const p = this._getPersonalization(userId);
+    p.recentSearches = [];
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+
+  // Home / Work addresses ------------------------------------------------------
+  getPlaces(userId) {
+    return this._getPersonalization(userId).places;
+  },
+  setPlace(userId, kind, place = {}) {
+    if (kind !== 'home' && kind !== 'work') return { ok: false, status: 'bad_kind' };
+    const norm = normalizePlace(place, { requireCoord: true });
+    if (!norm) return { ok: false, status: 'bad_place' };
+    const p = this._getPersonalization(userId);
+    p.places[kind] = { ...norm, updated_at: new Date().toISOString() };
+    this._persistPersonalization(userId);
+    return { ok: true, place: p.places[kind] };
+  },
+  deletePlace(userId, kind) {
+    if (kind !== 'home' && kind !== 'work') return { ok: false, status: 'bad_kind' };
+    const p = this._getPersonalization(userId);
+    p.places[kind] = null;
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+
+  // Journey history ------------------------------------------------------------
+  getJourneyHistory(userId) {
+    return this._getPersonalization(userId).journeyHistory;
+  },
+  // Respects the saveJourneyHistory privacy toggle: when off, nothing is stored.
+  addJourneyHistory(userId, { origin, destination, mode, distance_km, started_at, ended_at } = {}) {
+    const p = this._getPersonalization(userId);
+    if (!p.preferences.privacy.saveJourneyHistory) return { ok: true, skipped: true };
+    const o = normalizePlace(origin, { requireCoord: false });
+    const d = normalizePlace(destination, { requireCoord: false });
+    if (!o || !d) return { ok: false, status: 'bad_endpoints' };
+    const dist = Number(distance_km);
+    const row = {
+      id: 'journey-' + crypto.randomUUID(),
+      origin: o,
+      destination: d,
+      mode: ['car', 'two_wheeler', 'walk'].includes(mode) ? mode : 'car',
+      distance_km: Number.isFinite(dist) && dist >= 0 ? dist : null,
+      started_at: clampStr(started_at, 40) || null,
+      ended_at: clampStr(ended_at, 40) || new Date().toISOString()
+    };
+    p.journeyHistory.unshift(row);
+    if (p.journeyHistory.length > JOURNEY_HISTORY_MAX) p.journeyHistory.length = JOURNEY_HISTORY_MAX;
+    this._persistPersonalization(userId);
+    return { ok: true, journey: row };
+  },
+  deleteJourneyEntry(userId, id) {
+    const p = this._getPersonalization(userId);
+    const before = p.journeyHistory.length;
+    p.journeyHistory = p.journeyHistory.filter(j => j.id !== id);
+    if (p.journeyHistory.length === before) return { ok: false, status: 'not_found' };
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+  clearJourneyHistory(userId) {
+    const p = this._getPersonalization(userId);
+    p.journeyHistory = [];
+    this._persistPersonalization(userId);
+    return { ok: true };
+  },
+
+  // Preferences ----------------------------------------------------------------
+  getPreferences(userId) {
+    return this._getPersonalization(userId).preferences;
+  },
+  // Shallow-merge a patch into one preference group, only accepting known keys
+  // with the correct primitive type so the shape can't be polluted.
+  _patchPrefGroup(group, patch, booleanKeys, extra = () => {}) {
+    if (!patch || typeof patch !== 'object') return;
+    for (const key of booleanKeys) {
+      if (typeof patch[key] === 'boolean') group[key] = patch[key];
+    }
+    extra(group, patch);
+  },
+  updateNotificationPrefs(userId, patch) {
+    const p = this._getPersonalization(userId);
+    this._patchPrefGroup(p.preferences.notifications, patch,
+      ['safeArrival', 'checkInReminders', 'announcements', 'routeDeviation']);
+    this._persistPersonalization(userId);
+    return { ok: true, preferences: p.preferences.notifications };
+  },
+  updateEmergencyContactPrefs(userId, patch) {
+    const p = this._getPersonalization(userId);
+    this._patchPrefGroup(p.preferences.emergencyContacts, patch,
+      ['autoNotifyOnSos', 'notifyOnSafeArrival'],
+      (group, pch) => {
+        if (Array.isArray(pch.priorityOrder)) {
+          group.priorityOrder = pch.priorityOrder.map(v => clampStr(v, 80)).filter(Boolean).slice(0, MAX_TRUSTED_CONTACTS);
+        }
+      });
+    this._persistPersonalization(userId);
+    return { ok: true, preferences: p.preferences.emergencyContacts };
+  },
+  updatePrivacyPrefs(userId, patch) {
+    const p = this._getPersonalization(userId);
+    const privacy = p.preferences.privacy;
+    const wasJourney = privacy.saveJourneyHistory;
+    const wasSearches = privacy.saveRecentSearches;
+    this._patchPrefGroup(privacy, patch,
+      ['saveJourneyHistory', 'saveRecentSearches', 'shareLocationHistory']);
+    // Turning a store OFF also clears what was already kept, so the toggle is a
+    // genuine privacy control rather than a view filter.
+    if (wasJourney && !privacy.saveJourneyHistory) p.journeyHistory = [];
+    if (wasSearches && !privacy.saveRecentSearches) p.recentSearches = [];
+    this._persistPersonalization(userId);
+    return { ok: true, preferences: privacy };
+  },
+
   async deleteAccount(userId) {
     memoryStore.users = memoryStore.users.filter(u => u.id !== userId);
     if (userId) {
       delete memoryStore.contactsByUser[userId];
       delete memoryStore.profilesByUser[userId];
       if (memoryStore.notificationsByUser) delete memoryStore.notificationsByUser[userId];
+      if (memoryStore.personalizationByUser) delete memoryStore.personalizationByUser[userId];
       // End and drop any live-share sessions this user owns.
       for (const [token, s] of Object.entries(memoryStore.shareSessions || {})) {
         if (s.ownerId === userId) {
@@ -968,6 +1425,7 @@ export const db = {
       void mirror('deleteAccountContacts', (s) => s.from('trusted_contacts').delete().eq('user_id', userId));
       void mirror('deleteAccountNotifications', (s) => s.from('notifications').delete().eq('user_id', userId));
       void mirror('deleteAccountSos', (s) => s.from('sos_events').delete().eq('user_id', userId));
+      void mirror('deleteAccountPersonalization', (s) => s.from('user_personalization').delete().eq('user_id', userId));
     }
     return { success: true };
   },
@@ -994,6 +1452,27 @@ export const db = {
   },
 
   // Activity Logs
+  // Real database health probe. Actually round-trips to Supabase (a cheap
+  // head/count on `users`) rather than reporting a hard-coded status, so the
+  // admin dashboard reflects the DATABASE'S true reachability. Returns an honest
+  // shape for every case: not configured, reachable, or a real error.
+  async checkDatabaseHealth() {
+    if (!supabase) {
+      return { configured: false, reachable: false, engine: 'In-memory store', detail: 'No Supabase configured (in-memory only).' };
+    }
+    const started = Date.now();
+    try {
+      const { error } = await supabase.from('users').select('id', { head: true, count: 'exact' });
+      const latency_ms = Date.now() - started;
+      if (error) {
+        return { configured: true, reachable: false, engine: 'Supabase PostgreSQL', latency_ms, detail: error.message || 'Database query failed.' };
+      }
+      return { configured: true, reachable: true, engine: 'Supabase PostgreSQL', latency_ms, detail: 'OK' };
+    } catch (e) {
+      return { configured: true, reachable: false, engine: 'Supabase PostgreSQL', latency_ms: Date.now() - started, detail: e.message || 'Database unreachable.' };
+    }
+  },
+
   async getActivityLogs() {
     return memoryStore.activityLogs;
   },
@@ -1006,6 +1485,7 @@ export const db = {
       ...log
     };
     memoryStore.activityLogs.unshift(newLog);
+    if (memoryStore.activityLogs.length > LOG_MEMORY_MAX) memoryStore.activityLogs.length = LOG_MEMORY_MAX;
     await mirror('addActivityLog', (s) => s.from('activity_logs').insert(newLog));
     return newLog;
   },
@@ -1022,6 +1502,7 @@ export const db = {
       ...entry
     };
     memoryStore.auditLogs.unshift(newAudit);
+    if (memoryStore.auditLogs.length > LOG_MEMORY_MAX) memoryStore.auditLogs.length = LOG_MEMORY_MAX;
     await mirror('addAuditLog', (s) => s.from('audit_logs').insert(newAudit));
     return newAudit;
   },
@@ -1359,6 +1840,42 @@ export async function hydrateFromSupabase() {
       summary.shareSessions = restored;
     }
   } catch (e) { console.warn('[DB Hydrate] share sessions failed:', e.message); }
+
+  // Per-user personalization (Phase 5). Each row is one user's whole document;
+  // merged onto current defaults so older rows gain any new fields.
+  try {
+    const { data, error } = await supabase.from('user_personalization').select('*');
+    if (error) console.warn('[DB Hydrate] personalization select error:', error.code || '', error.message);
+    if (!error && Array.isArray(data)) {
+      for (const row of data) {
+        if (row && row.user_id) {
+          memoryStore.personalizationByUser[row.user_id] = mergePersonalization(row.data);
+        }
+      }
+      summary.personalization = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] personalization failed:', e.message); }
+
+  // Activity logs — restore the recent tail so the admin dashboard is not blank
+  // after a restart. Newest first, bounded to the in-memory cap.
+  try {
+    const { data, error } = await supabase.from('activity_logs')
+      .select('*').order('timestamp', { ascending: false }).limit(LOG_MEMORY_MAX);
+    if (!error && Array.isArray(data)) {
+      memoryStore.activityLogs = data;
+      summary.activityLogs = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] activity logs failed:', e.message); }
+
+  // Audit logs — same treatment; the full trail remains in the database.
+  try {
+    const { data, error } = await supabase.from('audit_logs')
+      .select('*').order('timestamp', { ascending: false }).limit(LOG_MEMORY_MAX);
+    if (!error && Array.isArray(data)) {
+      memoryStore.auditLogs = data;
+      summary.auditLogs = data.length;
+    }
+  } catch (e) { console.warn('[DB Hydrate] audit logs failed:', e.message); }
 
   return summary;
 }

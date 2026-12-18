@@ -11,6 +11,7 @@ interface ProfileSettingsProps {
   onOpenEditModal: () => void;
   onOpenSettings: () => void;
   onAccountSecurity: () => void;
+  onSaved: () => void;
   onLogout: () => void;
   onSessionExpired: () => void;
   onUpdateProfile: (updated: UserProfile) => void;
@@ -22,11 +23,12 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   onOpenSettings,
   onOpenEditModal,
   onAccountSecurity,
+  onSaved,
   onLogout,
   onSessionExpired,
   onUpdateProfile
 }) => {
-  const [activeSubModal, setActiveSubModal] = useState<'privacy' | 'about' | 'routes' | null>(null);
+  const [activeSubModal, setActiveSubModal] = useState<'privacy' | 'about' | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleAvatarChange = (file: File) => {
@@ -58,7 +60,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const items = [
     { label: 'Edit Profile', icon: SquarePen, open: onOpenEditModal },
     { label: 'Trusted Contacts', icon: Phone, open: () => onNavigate('contacts') },
-    { label: 'My Routes', icon: Map, open: () => setActiveSubModal('routes') },
+    { label: 'My Routes', icon: Map, open: onSaved },
     { label: 'Account security', icon: KeyRound, open: onAccountSecurity },
     { label: 'Settings', icon: Settings, open: onOpenSettings },
     { label: 'Privacy & Permissions', icon: LockKeyhole, open: () => setActiveSubModal('privacy') },
@@ -121,7 +123,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               <h2 id="ProfileSettings-title" className="font-bold text-slate-900 text-lg">
                 {activeSubModal === 'privacy' && 'Privacy & Permissions'}
                 {activeSubModal === 'about' && 'About SafeHer Route'}
-                {activeSubModal === 'routes' && 'My Routes'}
               </h2>
               <button
                 onClick={() => setActiveSubModal(null)}
@@ -138,14 +139,6 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 <p className="font-semibold text-slate-800">SafeHer Route v2.0</p>
                 <p>Empowering women with secure mobility, live location sharing with trusted contacts, and quick access to emergency support. SafeHer is a safety aid, not a replacement for official emergency services.</p>
                 <p className="pt-2 text-slate-600">Built with React, Vite, TypeScript, Tailwind CSS, OpenStreetMap (Leaflet, OSRM, Nominatim), Node.js + Express, and Supabase.</p>
-              </div>
-            )}
-
-            {activeSubModal === 'routes' && (
-              <div className="space-y-2 text-xs">
-                <p className="text-sm text-slate-600">Saving trips is currently unavailable. You can still plan a route and compare nearby support.</p>
-                <button type="button" className="py-3 text-sm font-semibold text-brand-700 underline"
-                  onClick={() => onNavigate('home')}>Plan a route</button>
               </div>
             )}
 

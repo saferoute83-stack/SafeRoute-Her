@@ -19,12 +19,13 @@ function savePreference(key: string, value: string) {
 }
 
 interface SettingsProps {
+  onSaved: () => void;
   dialog: React.RefObject<HTMLDialogElement | null>;
   currentScreen: ScreenType;
   onNavigate: (screen: ScreenType) => void;
 }
 
-export function SettingsDialog({ dialog, currentScreen, onNavigate }: SettingsProps) {
+export function SettingsDialog({ onSaved, dialog, currentScreen, onNavigate }: SettingsProps) {
   const [theme, setTheme] = useState<Theme>(() => {
     const value = readPreference('safeher_theme');
     return value === 'light' || value === 'dark' ? value : 'default';
@@ -84,6 +85,10 @@ export function SettingsDialog({ dialog, currentScreen, onNavigate }: SettingsPr
           Gently animate route cards and map lines. Your device’s reduced motion setting takes priority.
         </p>
       </div>
+      <button type="button" onClick={() => { dialog.current?.close(); onSaved(); }}
+        className="mb-3 flex min-h-11 w-full items-center justify-between text-left text-sm font-semibold hover:underline">
+        Saved places, history &amp; reminders <ChevronRight size={17} aria-hidden="true" />
+      </button>
       <section className="rounded-2xl bg-emerald-50 px-4 py-3.5 text-emerald-900">
         <h3 className="text-sm font-semibold">SOS messages</h3>
         <div className="mt-1 text-xs leading-relaxed"><MessagingInfo /></div>

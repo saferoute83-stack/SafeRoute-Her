@@ -9,7 +9,15 @@ import {
   LiveSession,
   SOSEvent,
   Announcement,
-  AppNotification
+  AppNotification,
+  Personalization,
+  SavedRoute,
+  FavoritePlace,
+  RecentSearch,
+  SavedPlace,
+  PlaceInput,
+  JourneyEntry,
+  Preferences
 } from '../types';
 
 function percent(value: unknown): number | null {
@@ -112,6 +120,8 @@ function authHeaders(json = true): Record<string, string> {
   if (token) headers['Authorization'] = `Bearer ${token}`;
   return headers;
 }
+
+export interface EmailResult { user: { id: string; email?: string; email_verified?: boolean }; token?: string }
 
 export const api = {
   // Routes — live road-network routing + real corridor safety scoring.
@@ -403,7 +413,7 @@ export const api = {
 
   // --- Authentication ---
   // Public auth config (whether Google Sign-In is enabled + its client id).
-  async getAuthConfig(): Promise<{ googleEnabled: boolean; googleClientId: string; passwordPolicy?: string }> {
+  async getAuthConfig(): Promise<{ googleEnabled: boolean; googleClientId: string; emailEnabled?: boolean; passwordPolicy?: string }> {
     try {
       const res = await fetch(`${API_BASE}/auth/config`);
       if (res.ok) return await res.json();
@@ -457,7 +467,67 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email })
     });
-    return res.json().catch(() => ({ success: true, message: 'If an account exists, reset instructions have been sent.' }));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not request a reset link.');
+    return data;
+  },
+
+  // Complete a password reset using the single-use token from the emailed link.
+  // Returns a fresh JWT so the user is signed straight in.
+  async resetPassword(token: string, newPassword: string, confirmPassword?: string): Promise<EmailResult> {
+    const res = await fetch(`${API_BASE}/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, newPassword, confirmPassword })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not reset your password');
+    return data;
+  },
+
+  // Ask the server to email a verification link to the signed-in address.
+  async sendVerificationEmail(): Promise<{ success: boolean; sent: boolean; message: string }> {
+    const res = await fetch(`${API_BASE}/auth/send-verification`, { method: 'POST', headers: authHeaders(false) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not send a verification email');
+    return data;
+  },
+
+  // Confirm email verification from the emailed link (token is the proof).
+  async verifyEmail(token: string): Promise<EmailResult> {
+    const res = await fetch(`${API_BASE}/auth/verify-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not verify your email');
+    return data;
+  },
+
+  // Request a change of email. The confirmation link is sent to the NEW address;
+  // nothing changes until it is confirmed.
+  async requestEmailChange(newEmail: string): Promise<{ success: boolean; sent: boolean; message: string }> {
+    const res = await fetch(`${API_BASE}/auth/request-email-change`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ newEmail })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not start the email change');
+    return data;
+  },
+
+  // Confirm an email change from the link sent to the new address.
+  async confirmEmailChange(token: string): Promise<EmailResult> {
+    const res = await fetch(`${API_BASE}/auth/confirm-email-change`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not confirm the email change');
+    return data;
   },
 
   // Permanently delete the signed-in account and all of its data.
@@ -533,6 +603,141 @@ export const api = {
 
   async markAllNotificationsRead(): Promise<void> {
     await fetch(`${API_BASE}/notifications/read-all`, { method: 'POST', headers: authHeaders(false) });
+  },
+
+  // --- Personalization API (Phase 5; all owner-scoped by the JWT) ---
+  personalization: {
+    // One-shot snapshot of everything.
+    async getAll(): Promise<Personalization> {
+      const res = await fetch(`${API_BASE}/personalization`, { headers: authHeaders(false) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not load your data');
+      return data.personalization;
+    },
+
+    // Saved routes
+    async getRoutes(): Promise<SavedRoute[]> {
+      const res = await fetch(`${API_BASE}/personalization/routes`, { headers: authHeaders(false) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not load saved routes');
+      return data.routes;
+    },
+    async addRoute(payload: { label?: string; origin: PlaceInput; destination: PlaceInput; mode?: string }): Promise<SavedRoute> {
+      const res = await fetch(`${API_BASE}/personalization/routes`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not save the route');
+      return data.route;
+    },
+    async deleteRoute(id: string): Promise<void> {
+      const res = await fetch(`${API_BASE}/personalization/routes/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not delete the route');
+    },
+
+    // Favourite destinations
+    async getFavorites(): Promise<FavoritePlace[]> {
+      const res = await fetch(`${API_BASE}/personalization/favorites`, { headers: authHeaders(false) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not load favourites');
+      return data.favorites;
+    },
+    async addFavorite(payload: PlaceInput): Promise<FavoritePlace> {
+      const res = await fetch(`${API_BASE}/personalization/favorites`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not save the favourite');
+      return data.place;
+    },
+    async deleteFavorite(id: string): Promise<void> {
+      const res = await fetch(`${API_BASE}/personalization/favorites/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not delete the favourite');
+    },
+
+    // Recent searches
+    async getSearches(): Promise<RecentSearch[]> {
+      const res = await fetch(`${API_BASE}/personalization/searches`, { headers: authHeaders(false) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not load recent searches');
+      return data.searches;
+    },
+    async addSearch(payload: { query: string; lat?: number; lng?: number }): Promise<RecentSearch[]> {
+      const res = await fetch(`${API_BASE}/personalization/searches`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not save the search');
+      return data.searches;
+    },
+    async clearSearches(): Promise<void> {
+      const res = await fetch(`${API_BASE}/personalization/searches`, { method: 'DELETE', headers: authHeaders(false) });
+      if (!res.ok || !(await res.json()).success) throw new Error('Could not clear history.');
+    },
+
+    // Home / Work addresses
+    async getPlaces(): Promise<{ home: SavedPlace | null; work: SavedPlace | null }> {
+      const res = await fetch(`${API_BASE}/personalization/places`, { headers: authHeaders(false) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not load your places');
+      return data.places;
+    },
+    async setPlace(kind: 'home' | 'work', payload: PlaceInput): Promise<SavedPlace> {
+      const res = await fetch(`${API_BASE}/personalization/places/${kind}`, { method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not save the address');
+      return data.place;
+    },
+    async deletePlace(kind: 'home' | 'work'): Promise<void> {
+      const res = await fetch(`${API_BASE}/personalization/places/${kind}`, { method: 'DELETE', headers: authHeaders(false) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not delete the address');
+    },
+
+    // Journey history
+    async getJourneys(): Promise<JourneyEntry[]> {
+      const res = await fetch(`${API_BASE}/personalization/journeys`, { headers: authHeaders(false) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not load journey history');
+      return data.journeys;
+    },
+    async addJourney(payload: Partial<JourneyEntry>): Promise<{ journey: JourneyEntry | null; skipped: boolean }> {
+      const res = await fetch(`${API_BASE}/personalization/journeys`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not save the journey');
+      return { journey: data.journey, skipped: !!data.skipped };
+    },
+    async deleteJourney(id: string): Promise<void> {
+      const res = await fetch(`${API_BASE}/personalization/journeys/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not delete the journey');
+    },
+    async clearJourneys(): Promise<void> {
+      const res = await fetch(`${API_BASE}/personalization/journeys`, { method: 'DELETE', headers: authHeaders(false) });
+      if (!res.ok || !(await res.json()).success) throw new Error('Could not clear history.');
+    },
+
+    // Preferences
+    async getPreferences(): Promise<Preferences> {
+      const res = await fetch(`${API_BASE}/personalization/preferences`, { headers: authHeaders(false) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not load preferences');
+      return data.preferences;
+    },
+    async updateNotifications(patch: Partial<Preferences['notifications']>): Promise<Preferences['notifications']> {
+      const res = await fetch(`${API_BASE}/personalization/preferences/notifications`, { method: 'PUT', headers: authHeaders(), body: JSON.stringify(patch) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not update preferences');
+      return data.preferences;
+    },
+    async updateEmergencyContacts(patch: Partial<Preferences['emergencyContacts']>): Promise<Preferences['emergencyContacts']> {
+      const res = await fetch(`${API_BASE}/personalization/preferences/emergency-contacts`, { method: 'PUT', headers: authHeaders(), body: JSON.stringify(patch) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not update preferences');
+      return data.preferences;
+    },
+    async updatePrivacy(patch: Partial<Preferences['privacy']>): Promise<Preferences['privacy']> {
+      const res = await fetch(`${API_BASE}/personalization/preferences/privacy`, { method: 'PUT', headers: authHeaders(), body: JSON.stringify(patch) });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Could not update preferences');
+      return data.preferences;
+    }
   },
 
   // --- Admin API (requires an admin/super_admin token) ---

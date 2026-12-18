@@ -10,6 +10,7 @@ import { isSmsAvailable, sendSmsDirect } from '../services/nativeSms';
 
 interface SOSCenterProps {
   contacts: TrustedContact[];
+  defaultReminders?: boolean;
   facilities: Facility[];
   facilitiesDegraded: boolean;
   visible: boolean;
@@ -111,6 +112,7 @@ function isHospital(f: Facility) { return /hospital/i.test(f.category || ''); }
 
 export const SOSCenter: React.FC<SOSCenterProps> = ({
   contacts,
+  defaultReminders,
   facilities,
   facilitiesDegraded,
   visible, modalOpen, onCloseModal, onNavigate, contactStatus,
@@ -126,6 +128,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   const [notifyArrival, setNotifyArrival] = useState(false);
   const [arrivalPrompt, setArrivalPrompt] = useState(false);
   const [reminders, setReminders] = useState(false);
+  useEffect(() => {
+    if (defaultReminders !== undefined) setReminders(defaultReminders);
+  }, [defaultReminders]);
   const checkIn = useCheckInReminders({ enabled: !!share && reminders, startMs: share?.startedAt });
   const drill = share?.drill === true;
   const cancelPush = useRef<() => void>(() => {});

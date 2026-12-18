@@ -9,6 +9,7 @@ import { ArrowRight, ArrowUpDown, ChevronRight, Hospital, Info, LoaderCircle, Lo
 import journey from '../art/journey.webp';
 
 interface HomeMapProps {
+  onSaved: () => void;
   mode: TravelMode;
   onModeChange: (mode: TravelMode) => void;
   displayName?: string;
@@ -40,6 +41,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   mode,
   onModeChange,
   displayName,
+  onSaved,
   previousDestination,
   onNavigate,
   origin,
@@ -181,6 +183,9 @@ export const HomeMap: React.FC<HomeMapProps> = ({
           </button>
         </section>
 
+        <button type="button" onClick={onSaved} className="flex min-h-11 w-full items-center justify-between border-b border-slate-200 text-sm font-semibold text-brand-800 hover:underline">
+          My routes &amp; places <ChevronRight size={18} aria-hidden="true" />
+        </button>
         <section aria-label="Nearby support" className="space-y-2">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-950">Nearby support</h2>

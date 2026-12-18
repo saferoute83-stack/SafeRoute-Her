@@ -19,7 +19,10 @@ const base = {
 async function exercise(browser) {
   const width = Number(process.env.WIDTH || 1366);
   const page = await browser.newPage({ viewport:{width,height:width < 600 ? 780 : 850},reducedMotion:'reduce' });
-  const errors = [], queries = [], shares = [], fixes = [];
+  const errors = [], queries = [], shares = [], fixes = [], sessions = [];
+  const saved={savedRoutes:[],favoritePlaces:[],places:{home:null,work:null},recentSearches:[],journeyHistory:[],
+    preferences:{privacy:{saveJourneyHistory:false,saveRecentSearches:false},notifications:{announcements:true,checkInReminders:false},emergencyContacts:{priorityOrder:[]}}};
+  let expired=false;
   page.setDefaultTimeout(30000);
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(dark => {
@@ -45,6 +48,23 @@ async function exercise(browser) {
     if (url.origin !== app.origin || path.startsWith('/socket.io')) return route.abort();
     if (!path.startsWith('/api/')) return route.continue();
     const json={success:true,facilities:[],notifications:[],contacts:[{id:'1',name:'Test Contact',phone:'+12025550123',is_active:true}]};
+    if (path==='/api/auth/config') json.emailEnabled=true;
+    if (path==='/api/auth/complete-profile') json.user={...route.request().postDataJSON(),id:'demo',role:'user',profile_complete:true};
+    if (path==='/api/auth/change-password'||path==='/api/auth/logout-all') {
+      sessions.push(route.request().headers().authorization);
+      json.token='updated-'+sessions.length;
+    }
+    if (path==='/api/personalization') json.personalization=saved;
+    if (path==='/api/personalization/preferences/privacy') {
+      Object.assign(saved.preferences.privacy,route.request().postDataJSON()); json.preferences=saved.preferences.privacy;
+    }
+    if (path==='/api/personalization/routes') {
+      json.route={...route.request().postDataJSON(),id:'route-id'}; saved.savedRoutes.push(json.route);
+    }
+    if(path==='/api/personalization/journeys') {
+      json.journey={...route.request().postDataJSON(),id:'trip-id'}; saved.journeyHistory.push(json.journey);
+    }
+    if (path==='/api/profile' && expired) return route.fulfill({status:401,json:{success:false}});
     if (path==='/api/profile') json.profile={id:'demo',full_name:'Test User',email:'test@example.org',phone:'+12025550121'};
     if (path==='/api/geo/reverse') json.place={city:'Chennai'};
     if (path==='/api/geo/search') json.results=[{name:'Tower Park',lat:13,lng:80.02}];
@@ -87,12 +107,28 @@ async function exercise(browser) {
   await check('signup');
 
   await page.evaluate(()=>{
-    localStorage.setItem('safeher_user_session',JSON.stringify({id:'demo',role:'user'}));
+    localStorage.setItem('safeher_user_session',JSON.stringify({id:'demo',role:'user',profile_complete:false}));
     localStorage.setItem('safeher_token','demo');
   });
   await page.reload({waitUntil:'domcontentloaded'});
   await button('Find Routes').waitFor();
   await check('home');
+  await button('Complete your profile').click();
+  const dialog=page.getByRole('dialog');
+  await dialog.locator('input[type=tel]').waitFor();
+  await check('complete-profile');
+  await dialog.locator('input[type=tel]').fill('+12025550121');
+  await dialog.locator('input[type=date]').fill('1998-08-08');
+  await dialog.locator('select').selectOption('prefer_not_to_say');
+  await button('Save details').click();
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await button('Complete your profile').count(),0);
+  await button('My routes & places').click();
+  await dialog.getByRole('heading',{name:'History & reminders'}).waitFor();
+  await check('my-routes');
+  await dialog.getByLabel('Save completed journeys').click();
+  await page.getByText('Preference saved.').waitFor();
+  await button('Close saved trips').click();
   await tab('Nearby');
   await page.getByText('Nearby Facilities',{exact:true}).waitFor();
   await check('nearby');
@@ -103,6 +139,21 @@ async function exercise(browser) {
   await page.getByText(/Edit Profile & Details/).waitFor();
   await check('edit-profile');
   await button('Cancel').click();
+  await button('Account security').click();
+  await dialog.getByText('Change email address',{exact:true}).click();
+  await check('account-security');
+  await dialog.locator('input[autocomplete=current-password]').fill('Original1!');
+  await dialog.locator('#password').fill('weak');
+  assert.equal(await button('Change password').isDisabled(),true);
+  await dialog.locator('#password').fill('Different2!');
+  await dialog.locator('#confirm-password').fill('Different2!');
+  await button('Change password').click();
+  await dialog.getByText(/Password changed/).waitFor();
+  await button('Sign out other devices').click();
+  await dialog.getByText('Other devices signed out.',{exact:true}).waitFor();
+  assert.deepEqual(sessions,['Bearer demo','Bearer updated-1']);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('safeher_token')),'updated-2');
+  await button('Close account dialog').click();
   await button(/Trusted Contacts/).click();
   await button(/Add Contact/).waitFor();
   await check('contacts');
@@ -128,7 +179,7 @@ async function exercise(browser) {
   await button(/Dismiss/).waitFor();
   await check('emergency');
   await button(/Dismiss/).click();
-  if (await button('Start practice').count()) {
+  {
     await button('Start practice').click();
     await button('End practice').waitFor();
     assert.equal(shares[0].drill,true);
@@ -144,6 +195,12 @@ async function exercise(browser) {
   await dest.press('Enter');
   await button('Start Navigation').waitFor();
   await check('routes');
+  await button('Save route or place').click();
+  await button('Save route').click();
+  await page.getByText('Route saved.').waitFor();
+  assert.equal(saved.savedRoutes[0].destination.lng,80.02);
+  await check('save-trip');
+  await button('Close saved trips').click();
   await button('Start Navigation').click();
   await button('End Navigation').waitFor();
   await check('guidance');
@@ -172,6 +229,12 @@ async function exercise(browser) {
   assert.equal(queries[1].destName,'Tower Park');
   await move(13,80.02);
   await page.getByText('Arrived',{exact:true}).waitFor();
+  await page.waitForResponse(r=>r.url().endsWith('/api/personalization/journeys'),{timeout:1200}).catch(()=>{});
+  assert.equal(saved.journeyHistory.length,1);
+  expired=true;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.getByText(/Your session expired/).waitFor();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('safeher_token')),null);
   assert.deepEqual(errors,[]);
   assert.equal(findings.length,0,'See WCAG violations above');
   console.log(engine,width,dark?'dark':'light','passed');

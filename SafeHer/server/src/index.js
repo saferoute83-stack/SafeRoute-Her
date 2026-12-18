@@ -18,6 +18,7 @@ const appShell = path.join(clientDist, 'index.html');
 
 import profileRouter from './routes/profile.js';
 import contactsRouter from './routes/contacts.js';
+import personalizationRouter from './routes/personalization.js';
 import facilitiesRouter from './routes/facilities.js';
 import routesRouter from './routes/routes.js';
 import geoRouter from './routes/geo.js';
@@ -179,6 +180,7 @@ app.use('/api/announcements', announcementsRouter);      // published feed (auth
 app.use('/api/notifications', notificationsRouter);      // per-user (authenticated)
 app.use('/api/profile', authenticate, profileRouter);    // authenticated owner
 app.use('/api/contacts', authenticate, contactsRouter);  // authenticated owner
+app.use('/api/personalization', authenticate, personalizationRouter); // authenticated owner
 app.use('/api/facilities', facilitiesRouter);            // public read (live OSM)
 app.use('/api/routes', routesRouter);                    // public read (live OSRM)
 app.use('/api/geo', geoRouter);                          // public read (Nominatim)

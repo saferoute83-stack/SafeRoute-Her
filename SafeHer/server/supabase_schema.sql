@@ -400,6 +400,28 @@ CREATE POLICY "share_sessions_service_only" ON public.share_sessions FOR ALL USI
 
 
 -- ------------------------------------------------------------------------------
+-- 13b. USER PERSONALIZATION (Phase 5: saved routes & personalization)
+-- ------------------------------------------------------------------------------
+-- One row per user holding ALL of their personalization in a single JSONB
+-- document: saved routes, favourite places, recent searches, home/work
+-- addresses, journey history, and notification / emergency-contact / privacy
+-- preferences. A single document keeps the migration minimal and matches the
+-- share_sessions JSONB approach; the app caps list sizes so the row stays small.
+-- RLS denies every client; only the backend's service-role key reads/writes it,
+-- and every app query is scoped to the owning user_id so no user can ever reach
+-- another user's data.
+CREATE TABLE IF NOT EXISTS public.user_personalization (
+    user_id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.user_personalization ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "user_personalization_service_only" ON public.user_personalization;
+CREATE POLICY "user_personalization_service_only" ON public.user_personalization FOR ALL USING (false) WITH CHECK (false);
+
+
+-- ------------------------------------------------------------------------------
 -- 14. SERVICE-ROLE GRANTS
 -- ------------------------------------------------------------------------------
 -- RLS above denies every role by policy. The backend connects with the

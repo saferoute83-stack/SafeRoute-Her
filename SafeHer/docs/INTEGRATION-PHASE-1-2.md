@@ -237,7 +237,7 @@ message. Do **not** show "delivered" without genuine confirmation.
 
 ---
 
-# Phase 4 — Authentication & account management (core; email items pending)
+# Phase 4 — Authentication & account management (complete)
 
 > Additive DB migration (not applied to live DB — awaiting approval): two new
 > `users` columns `token_version INTEGER DEFAULT 0` and
@@ -256,11 +256,29 @@ the confirm-password field with this** (`api.register({..., confirmPassword})`).
 | `POST /api/auth/change-password` | yes | `{currentPassword,newPassword,confirmPassword}` → `{token}` (fresh token for this device; others are signed out). |
 | `POST /api/auth/logout-all` | yes | invalidate all tokens → `{token}` (keeps this device). |
 | `POST /api/auth/complete-profile` | yes | `{phone,date_of_birth,gender}` → `{user}`; for Google accounts missing details. |
-| `POST /api/auth/forgot-password` | no | uniform response; **delivery pending email decision**. |
+| `POST /api/auth/forgot-password` | no | `{email}` → uniform response (never reveals whether the account exists); emails a single-use reset link when SMTP is configured. |
+| `POST /api/auth/reset-password` | no | `{token,newPassword,confirmPassword}` → `{user,token}`. Token comes from the emailed link (`/reset-password?token=…`). Policy-enforced; signs other sessions out. |
+| `POST /api/auth/send-verification` | yes | emails a verification link to the signed-in address → `{sent}`. |
+| `POST /api/auth/verify-email` | no | `{token}` (from `/verify-email?token=…`) → `{user}` with `email_verified:true`. |
+| `POST /api/auth/request-email-change` | yes | `{newEmail}` → confirmation link sent **to the new address**; nothing changes until confirmed. 409 if the new address is already in use. |
+| `POST /api/auth/confirm-email-change` | no | `{token}` (from `/confirm-email-change?token=…`) → `{user,token}`; applies + verifies the new address, signs other sessions out. |
 | `POST /api/auth/delete-account` | yes | permanent deletion of the account + all its own data. |
 
 Client helpers added: `api.changePassword`, `api.logoutAll`,
-`api.completeProfile`, `api.forgotPassword`, `api.deleteAccount`.
+`api.completeProfile`, `api.forgotPassword`, `api.resetPassword`,
+`api.sendVerificationEmail`, `api.verifyEmail`, `api.requestEmailChange`,
+`api.confirmEmailChange`, `api.deleteAccount`.
+
+### Email links — pages Codex needs to build
+The reset / verify / email-change emails link back to the SPA. Three routes read
+a `token` query param and call the matching api helper, then show success/error:
+- `/reset-password?token=…` → form (new password + confirm) → `api.resetPassword`.
+- `/verify-email?token=…` → on mount call `api.verifyEmail(token)`, show result.
+- `/confirm-email-change?token=…` → on mount call `api.confirmEmailChange(token)`.
+
+Tokens are single-use and expire (reset/email-change ~30 min, verify ~24 h), so
+the UI must handle an "invalid or expired link" error gracefully with a way to
+request a fresh one.
 
 ## Behaviour the UI should rely on
 - **`user.profile_complete`** (on the user object) — `false` for Google accounts
@@ -281,13 +299,150 @@ Client helpers added: `api.changePassword`, `api.logoutAll`,
 - Full local E2E: weak-password register → 400; change-password invalidates the
   old token (401) while the new one works (200); old password login → 401.
 
-## Pending (needs your email-delivery decision)
-Forgot/Reset password delivery, email verification, and verified email-change
-sync. The endpoints/response shapes are in place; only the delivery mechanism
-is undecided.
+## Email delivery (SMTP / nodemailer) — ops setup
+Transactional email is sent over SMTP via `server/src/mailer.js`. It is a safe
+no-op until these env vars are set (no credentials in git), so dev + CI run
+without email and the endpoints keep their honest responses:
+
+```
+SMTP_HOST=smtp.yourprovider.com
+SMTP_PORT=587            # 587 STARTTLS, or 465 TLS
+SMTP_USER=…
+SMTP_PASS=…              # app password / SMTP secret
+SMTP_FROM=SafeHer Route <no-reply@yourdomain.com>
+APP_BASE_URL=https://safeher-route.onrender.com   # used to build email links
+```
+
+When SMTP is unset: `forgot-password` still returns its uniform message (but
+nothing is delivered), and `send-verification` / `request-email-change` return
+`{sent:false}`. Delivery is never claimed unless the send actually succeeded.
 
 ## Phase 4 tests
-`server/test/auth.test.js` (17 cases): password policy, suspended login,
+`server/test/auth.test.js` (22 cases): password policy, suspended login,
 `authenticate` middleware (valid/suspended/stale-version), change-password +
-token invalidation, Google profile completion, profile-edit hardening, and
-account deletion.
+token invalidation, Google profile completion, profile-edit hardening, account
+deletion, password-reset token (single-use + expiry + session invalidation),
+email verification token, email-change (new-address binding, duplicate block,
+token-version bump), and the mailer no-op guard.
+
+---
+
+# Phase 5 — Saved routes & personalization (complete; backend)
+
+> Additive DB migration (not applied to live DB — awaiting approval): a new
+> table `public.user_personalization (user_id TEXT PK, data JSONB, updated_at)`
+> with RLS `USING(false) WITH CHECK(false)` (service-role only). Until it is
+> applied the feature works fully **in memory**; persistence/hydration begin the
+> moment the table exists (the write-through degrades gracefully, logging a
+> mirror warning and never breaking a request).
+
+All endpoints are mounted at `/api/personalization`, **behind `authenticate`**,
+and every one is scoped to the caller's own `req.user.sub`. A user can only ever
+see or change their own data; there is no cross-user access path and no id is
+ever taken from the request body.
+
+## Endpoints
+| method + path | purpose |
+|---|---|
+| `GET /api/personalization` | one-shot snapshot of everything (hydrate the UI once) |
+| `GET/POST /api/personalization/routes`, `DELETE …/routes/:id` | saved routes (origin+destination need valid coords; `mode` ∈ car/two_wheeler/walk) |
+| `GET/POST /api/personalization/favorites`, `DELETE …/favorites/:id` | favourite destinations (coords required) |
+| `GET/POST /api/personalization/searches`, `DELETE …/searches` | recent searches (de-duped, capped at 12; POST may return `skipped:true`) |
+| `GET /api/personalization/places`, `PUT/DELETE …/places/:kind` | home/work addresses (`:kind` = `home`\|`work`) |
+| `GET/POST /api/personalization/journeys`, `DELETE …/journeys/:id`, `DELETE …/journeys` | journey history (capped at 100; POST may return `skipped:true`) |
+| `GET /api/personalization/preferences` | all preference groups |
+| `PUT …/preferences/notifications` | `{safeArrival,checkInReminders,announcements,routeDeviation}` |
+| `PUT …/preferences/emergency-contacts` | `{autoNotifyOnSos,notifyOnSafeArrival,priorityOrder[]}` |
+| `PUT …/preferences/privacy` | `{saveJourneyHistory,saveRecentSearches,shareLocationHistory}` |
+
+Client helpers: `api.personalization.*` (getAll, getRoutes/addRoute/deleteRoute,
+getFavorites/addFavorite/deleteFavorite, getSearches/addSearch/clearSearches,
+getPlaces/setPlace/deletePlace, getJourneys/addJourney/deleteJourney/clearJourneys,
+getPreferences/updateNotifications/updateEmergencyContacts/updatePrivacy). New
+TS types in `client/src/types.ts`: `Personalization`, `SavedRoute`,
+`FavoritePlace`, `RecentSearch`, `SavedPlace`, `PlaceInput`, `JourneyEntry`,
+`Preferences`.
+
+## Privacy behaviour the UI should rely on
+- **Privacy toggles are real controls, not view filters.** Turning
+  `saveJourneyHistory` or `saveRecentSearches` **off clears what was already
+  stored** and blocks new entries (a later POST returns `{success:true,
+  skipped:true}` and stores nothing). Reflect that in the UI copy.
+- `priorityOrder` is sanitised to at most 5 non-empty contact ids; send trusted-
+  contact ids in the order the user chooses.
+- Unknown preference keys and wrong-typed values are ignored by the backend, so
+  the stored shape stays stable.
+- POSTing a journey/search when saving is off is **not** an error — check
+  `skipped` rather than assuming it was stored.
+
+## Phase 5 tests
+`server/test/personalization.test.js` (9 cases): defaults, saved-route endpoint
+validation + delete, favourites coord requirement, recent-search de-dupe/cap +
+privacy opt-out clearing, home/work validation, journey history cap/delete +
+privacy opt-out, preference key/type whitelisting, and strict per-user isolation.
+Live HTTP smoke test also passed (create across all entities; 401 without a
+token; privacy opt-out clears journeys).
+
+---
+
+# Phase 6 — Admin dashboard & database (backend audit + hardening)
+
+Phase 6 was largely an **audit** of work already in place (admin router, role
+model, announcements/notifications persistence, audit trail). Most requirements
+were already met and verified; the items below are the concrete changes made.
+**No schema migration and no destructive DB change** — RLS stays on, service-role
+keys stay server-side.
+
+## Security fix (important)
+- **`PUT /api/admin/users/:id/status` no longer leaks the password hash.**
+  `db.updateUserStatus` previously returned the raw in-memory user (including
+  `password_hash`) and the route sent it to the admin client. It now returns a
+  sanitized user. (The admin UI already only reads `status`/`full_name`, so no
+  frontend change is needed.)
+
+## Real health monitoring (was a static label)
+- `GET /api/admin/health` now performs an **actual database probe**
+  (`db.checkDatabaseHealth()` round-trips to Supabase) instead of always saying
+  "HEALTHY". The response gains a `health.database` object:
+  `{ configured, reachable, engine, latency_ms, detail }`, and `health.status`
+  is **`DEGRADED`** when a database is configured but unreachable (a real outage
+  is now visible rather than hidden). An in-memory-only deployment is reported
+  honestly as `configured:false` (not a failure).
+
+## Reliable logs across restarts
+- Activity logs and audit logs now **hydrate on startup** (newest first, bounded)
+  so the admin dashboard is not blank after a deploy; the full trail remains in
+  the database.
+- In-memory log arrays are **capped at `LOG_MEMORY_MAX` (500)** so a long-running
+  process cannot grow them without bound. (Writes already mirror to
+  `activity_logs` / `audit_logs`.)
+
+## Verified already-correct (no change needed)
+- **Permissions/least-privilege:** live Supabase **security advisors returned
+  zero findings**; every table has RLS enabled (`USING(false) WITH CHECK(false)`)
+  and only the service-role key (server-side) can read/write.
+- **Admin vs super-admin:** `requireAdmin` / `requireSuperAdmin` gate by the
+  signed JWT role; role changes are super-admin-only and limited to
+  `user <-> admin` — `super_admin` can never be granted or stripped via the API,
+  and a `super_admin` target can't be modified. Self status/role/delete are
+  blocked.
+- **Suspension/activation:** immediate — suspension bumps `token_version` so all
+  existing sessions are signed out at once (Phase 4), and `authenticate` re-checks
+  live status on every request.
+- **Announcements & notifications persist:** both mirror to their tables and
+  hydrate on startup; publishing is the only action that fans out notifications.
+
+## Deliberately NOT done here (needs your approval)
+- **"Remove dependencies on temporary in-memory storage for production data"** in
+  full is an architectural change: making the database the sole source of truth
+  would be a large refactor of every read path and only takes effect once the
+  Phase 3/4/5 migrations are applied and the service is deployed. What is in
+  place today makes the in-memory store a **bounded cache, not the only copy** —
+  every entity mirrors to Postgres and re-hydrates on boot. I've left the deeper
+  refactor for your go-ahead rather than risk existing functionality.
+
+## Phase 6 tests
+`server/test/admin.test.js` (+4): suspension never returns a password hash,
+`checkDatabaseHealth` honest shape, activity/audit log capping, and audit entries
+recording the real acting admin. Live smoke test also passed (admin health shape;
+401 without a token; suspend returns a sanitized user).

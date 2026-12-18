@@ -408,12 +408,16 @@ export const AdminDashboard: React.FC<{ role: UserRole }> = ({ role }) => {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
                   <span className="text-xs font-semibold text-slate-400 block mb-1">Server Runtime</span>
-                  <p className="text-xl font-bold text-slate-800">Online</p>
+                  <p className="text-xl font-bold text-slate-800">{healthData.status === 'DEGRADED' ? 'Degraded' : 'Online'}</p>
                   <span className="text-[11px] text-slate-500">{healthData.nodejs_version} · {healthData.platform} · {healthData.uptime_seconds}s uptime</span>
                 </div>
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <span className="text-xs font-semibold text-emerald-700 block mb-1">Database</span>
-                  <p className="text-xl font-bold text-emerald-900">{healthData.services?.database}</p>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="text-xs font-semibold text-slate-600 block mb-1">Database</span>
+                  <p className="text-xl font-bold text-slate-900">{!healthData.database ? 'Status unknown'
+                    : !healthData.database.configured ? 'In memory only'
+                    : healthData.database.reachable ? 'Connected' : 'Unreachable'}</p>
+                  <p className="text-xs text-slate-600">{healthData.services?.database}
+                    {healthData.database?.latency_ms != null && ' · ' + healthData.database.latency_ms + ' ms'}</p>
                 </div>
                 <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
                   <span className="text-xs font-semibold text-blue-700 block mb-1">Memory (RSS)</span>

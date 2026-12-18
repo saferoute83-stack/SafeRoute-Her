@@ -4,6 +4,14 @@ import { db } from '../supabase.js';
 import { signToken, authenticate } from '../auth-middleware.js';
 import { verifyGoogleIdToken, isGoogleConfigured, googleClientId } from '../google-auth.js';
 import { validatePasswordStrength, passwordsMatch, PASSWORD_POLICY_TEXT } from '../password.js';
+import {
+  sendMail,
+  isMailerConfigured,
+  appBaseUrl,
+  passwordResetEmail,
+  verifyEmailEmail,
+  emailChangeEmail
+} from '../mailer.js';
 
 const router = express.Router();
 
@@ -25,6 +33,7 @@ function isValidEmail(email) {
 router.get('/config', (req, res) => {
   res.json({
     googleEnabled: isGoogleConfigured(),
+    emailEnabled: isMailerConfigured(),
     googleClientId: googleClientId(),
     passwordPolicy: PASSWORD_POLICY_TEXT   // so the UI can mirror the backend rule
   });
@@ -125,21 +134,65 @@ router.post('/login', async (req, res) => {
 });
 
 // Password recovery (uniform response; never reveals whether an account exists).
+// When the account is real AND email is configured, a single-use reset link is
+// sent. The response is identical either way so the endpoint can't enumerate
+// accounts. We never confirm delivery of an email we didn't actually send.
 router.post('/forgot-password', async (req, res) => {
+  const uniform = {
+    success: true,
+    message: 'If an account exists for that address, password reset instructions have been sent.'
+  };
   try {
     const { email } = req.body || {};
     if (!isValidEmail(email)) {
       return res.status(400).json({ success: false, error: 'A valid email address is required.' });
     }
-    const result = await db.forgotPassword(email);
-    await db.addActivityLog({
-      level: 'INFO',
-      category: 'AUTH',
-      message: `Password reset requested for: ${maskEmail(email)}`
-    });
-    res.json(result);
+    const issued = await db.createPasswordResetToken(email);
+    if (issued && isMailerConfigured()) {
+      const resetUrl = `${appBaseUrl()}/reset-password?token=${encodeURIComponent(issued.token)}`;
+      // sendMail never throws; it reports delivery via `sent`. Log honestly.
+      const delivery = await sendMail({ to: issued.email, ...passwordResetEmail(resetUrl) });
+      await db.addActivityLog({
+        level: delivery.sent ? 'INFO' : 'WARN',
+        category: 'AUTH',
+        message: delivery.sent
+          ? `Password reset email sent: ${maskEmail(issued.email)}`
+          : `Password reset email FAILED to send: ${maskEmail(issued.email)}`
+      });
+    } else {
+      // Either no such account, or email isn't configured. Record the attempt
+      // without revealing which, and without pretending anything was delivered.
+      await db.addActivityLog({
+        level: 'INFO', category: 'AUTH',
+        message: `Password reset requested: ${maskEmail(email)}${isMailerConfigured() ? '' : ' (email transport not configured)'}`
+      });
+    }
+    res.json(uniform);
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: 'Could not process your request.' });
+  }
+});
+
+// Complete a password reset with the token from the emailed link. Enforces the
+// password policy and signs every existing session out (token_version bump).
+router.post('/reset-password', async (req, res) => {
+  try {
+    const { token, newPassword, confirmPassword } = req.body || {};
+    if (!token) return res.status(400).json({ success: false, error: 'A reset token is required.' });
+    const strength = validatePasswordStrength(newPassword);
+    if (!strength.ok) return res.status(400).json({ success: false, error: strength.error });
+    const match = passwordsMatch(newPassword, confirmPassword);
+    if (!match.ok) return res.status(400).json({ success: false, error: match.error });
+
+    const result = await db.resetPassword(token, bcrypt.hashSync(newPassword, 10));
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: 'This reset link is invalid or has expired. Please request a new one.' });
+    }
+    await db.addActivityLog({ level: 'INFO', category: 'AUTH', message: `Password reset completed: ${result.user.id}` });
+    // Hand back a fresh token so the user is signed straight in on this device.
+    res.json({ success: true, message: 'Your password has been reset.', user: result.user, token: signToken(result.user) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Could not reset your password.' });
   }
 });
 
@@ -195,6 +248,97 @@ router.post('/complete-profile', authenticate, async (req, res) => {
     res.json({ success: true, user: result.user, message: 'Profile completed.' });
   } catch (err) {
     res.status(500).json({ success: false, error: 'Could not save your profile details.' });
+  }
+});
+
+// Request an email-verification link for the signed-in account's CURRENT
+// address. Safe no-op response when email isn't configured.
+router.post('/send-verification', authenticate, async (req, res) => {
+  try {
+    const issued = await db.createEmailVerifyToken(req.user.sub);
+    if (!issued) return res.status(404).json({ success: false, error: 'Account not found.' });
+    if (!isMailerConfigured()) {
+      return res.json({ success: true, sent: false, message: 'Email verification is not available right now.' });
+    }
+    const verifyUrl = `${appBaseUrl()}/verify-email?token=${encodeURIComponent(issued.token)}`;
+    const delivery = await sendMail({ to: issued.email, ...verifyEmailEmail(verifyUrl) });
+    if (!delivery.sent) {
+      await db.addActivityLog({ level: 'WARN', category: 'AUTH', message: `Verification email FAILED to send: ${maskEmail(issued.email)}` });
+      return res.status(502).json({ success: false, error: 'We could not send the verification email. Please try again later.' });
+    }
+    await db.addActivityLog({ level: 'INFO', category: 'AUTH', message: `Verification email sent: ${maskEmail(issued.email)}` });
+    res.json({ success: true, sent: true, message: 'Verification email sent. Please check your inbox.' });
+  } catch (err) {
+    console.warn('[AUTH] Verification email failed:', err.message);
+    res.status(500).json({ success: false, error: 'Could not send a verification email.' });
+  }
+});
+
+// Confirm email verification from the emailed link. Public (the token itself is
+// the proof); no session required.
+router.post('/verify-email', async (req, res) => {
+  try {
+    const { token } = req.body || {};
+    if (!token) return res.status(400).json({ success: false, error: 'A verification token is required.' });
+    const result = await db.verifyEmailToken(token);
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: 'This verification link is invalid or has expired.' });
+    }
+    await db.addActivityLog({ level: 'INFO', category: 'AUTH', message: `Email verified: ${result.user.id}` });
+    res.json({ success: true, message: 'Your email address has been verified.', user: result.user });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Could not verify your email.' });
+  }
+});
+
+// Request an email change — authenticated. The confirmation link is sent to the
+// NEW address, so only someone who controls that inbox can complete the change.
+// Nothing changes until the link is confirmed.
+router.post('/request-email-change', authenticate, async (req, res) => {
+  try {
+    const { newEmail } = req.body || {};
+    if (!isValidEmail(newEmail)) {
+      return res.status(400).json({ success: false, error: 'A valid new email address is required.' });
+    }
+    const issued = await db.createEmailChangeToken(req.user.sub, newEmail);
+    if (!issued.ok) {
+      if (issued.status === 'not_found') return res.status(404).json({ success: false, error: 'Account not found.' });
+      if (issued.status === 'same_email') return res.status(400).json({ success: false, error: 'That is already your email address.' });
+      if (issued.status === 'taken') return res.status(409).json({ success: false, error: 'That email address is already in use.' });
+      return res.status(400).json({ success: false, error: 'A valid new email address is required.' });
+    }
+    if (!isMailerConfigured()) {
+      return res.json({ success: true, sent: false, message: 'Email change is not available right now.' });
+    }
+    const confirmUrl = `${appBaseUrl()}/confirm-email-change?token=${encodeURIComponent(issued.token)}`;
+    const delivery = await sendMail({ to: issued.email, ...emailChangeEmail(confirmUrl) });
+    if (!delivery.sent) {
+      await db.addActivityLog({ level: 'WARN', category: 'AUTH', message: `Email change email FAILED to send: ${req.user.sub} -> ${maskEmail(issued.email)}` });
+      return res.status(502).json({ success: false, error: 'We could not send the confirmation email. Please try again later.' });
+    }
+    await db.addActivityLog({ level: 'INFO', category: 'AUTH', message: `Email change requested: ${req.user.sub} -> ${maskEmail(issued.email)}` });
+    res.json({ success: true, sent: true, message: 'A confirmation link has been sent to the new address.' });
+  } catch (err) {
+    console.warn('[AUTH] Email-change request failed:', err.message);
+    res.status(500).json({ success: false, error: 'Could not start the email change.' });
+  }
+});
+
+// Confirm an email change from the link sent to the new address. Public (the
+// token is the proof); signs other sessions out since the login identity moved.
+router.post('/confirm-email-change', async (req, res) => {
+  try {
+    const { token } = req.body || {};
+    if (!token) return res.status(400).json({ success: false, error: 'A confirmation token is required.' });
+    const result = await db.confirmEmailChange(token);
+    if (!result.ok) {
+      if (result.status === 'taken') return res.status(409).json({ success: false, error: 'That email address is already in use.' });
+      return res.status(400).json({ success: false, error: 'This confirmation link is invalid or has expired.' });
+    }
+    await db.addActivityLog({ level: 'INFO', category: 'AUTH', message: `Email change confirmed: ${result.user.id}` });
+    res.json({ success: true, message: 'Your email address has been updated.', user: result.user, token: signToken(result.user) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Could not confirm the email change.' });
   }
 });
 
