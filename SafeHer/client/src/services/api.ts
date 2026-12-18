@@ -8,7 +8,8 @@ import {
   LiveSession,
   SOSEvent,
   Announcement,
-  AppNotification
+  AppNotification,
+  TravelMode
 } from '../types';
 
 // Map a backend /routes/calculate route object to our client RouteOption.
@@ -27,6 +28,8 @@ function mapRoute(r: any): RouteOption {
     safety_score: r.score === null || r.score === undefined ? null : Number(r.score),
     coverage_pct: r.coveragePct === null || r.coveragePct === undefined ? null : Number(r.coveragePct),
     safety_available: !!r.safetyAvailable,
+    facilities_available: r.facilitiesAvailable !== false, // default true for older responses
+    data_complete: r.dataComplete !== false,
     facilities_count: {
       police: r.policeCount || 0,
       hospitals: r.hospitalCount || 0,
@@ -40,7 +43,12 @@ function mapRoute(r: any): RouteOption {
     nearest_hospital_m: r.nearestHospitalM ?? null,
     steps: Array.isArray(r.steps) ? r.steps
       .filter((step: unknown) => typeof (step as {text?: unknown})?.text === 'string')
-      .map(({text, distance}) => ({text, distance: typeof distance === 'string' ? distance : undefined})) : [],
+      .map(({text, distance, distanceM, location}) => ({
+        text,
+        distance: typeof distance === 'string' ? distance : undefined,
+        distance_m: typeof distanceM === 'number' ? distanceM : undefined,
+        location: Array.isArray(location) && location.length === 2 ? location as [number, number] : null
+      })) : [],
     first_maneuver: typeof instruction === 'string' ? instruction.trim() : undefined,
     color: r.color || undefined,
     coordinates: Array.isArray(r.waypoints) ? r.waypoints : []
@@ -93,7 +101,8 @@ export const api = {
   async calculateRoutes(
     start: [number, number],
     end: [number, number],
-    destName?: string
+    destName?: string,
+    mode?: TravelMode
   ): Promise<RouteResult> {
     const base: RouteResult = {
       routingAvailable: false,
@@ -106,7 +115,8 @@ export const api = {
       const url =
         `${API_BASE}/routes/calculate?startLat=${start[0]}&startLng=${start[1]}` +
         `&endLat=${end[0]}&endLng=${end[1]}` +
-        (destName ? `&destName=${encodeURIComponent(destName)}` : '');
+        (destName ? `&destName=${encodeURIComponent(destName)}` : '') +
+        (mode ? `&mode=${encodeURIComponent(mode)}` : '');
       const res = await fetch(url);
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && Array.isArray(data.routes)) {
@@ -115,6 +125,8 @@ export const api = {
           safetyAvailable: !!data.safetyAvailable,
           corridorMeters: data.corridorMeters || 500,
           disclaimer: data.disclaimer || '',
+          mode: data.mode,
+          modeExact: data.modeExact !== false,
           routes: data.routes.map(mapRoute)
         };
       }

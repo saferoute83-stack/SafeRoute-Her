@@ -51,9 +51,16 @@ function normalizeRoute(r) {
       const m = s.maneuver || {};
       const name = s.name || '';
       if (name || m.type) {
+        // maneuver.location is [lng, lat]; expose [lat, lng] so the client's
+        // turn-by-turn engine can match the user's position to this maneuver.
+        const loc = Array.isArray(m.location) && m.location.length === 2
+          ? [round5(m.location[1]), round5(m.location[0])]
+          : null;
         steps.push({
           text: `${m.type || 'proceed'} ${m.modifier || ''}${name ? ' onto ' + name : ''}`.replace(/\s+/g, ' ').trim(),
           distance: `${Math.round(s.distance || 0)} m`,
+          distanceM: Math.round(s.distance || 0), // numeric step length for ETA / step advance
+          location: loc,                          // [lat,lng] of the maneuver, or null
           street: name
         });
       }

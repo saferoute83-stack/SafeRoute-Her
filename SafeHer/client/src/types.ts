@@ -27,6 +27,8 @@ export interface RouteOption {
   safety_score: number | null;       // null = safety data unavailable for this route
   coverage_pct: number | null;       // % of route with a support facility nearby (null = unknown)
   safety_available: boolean;         // true only when every route could be scored
+  facilities_available?: boolean;    // false = facility source failed (UNKNOWN, not "zero")
+  data_complete?: boolean;           // false = assembled from point samples (minor gaps possible)
   facilities_count: {
     police: number;
     hospitals: number;
@@ -39,10 +41,15 @@ export interface RouteOption {
   nearest_police_m: number | null;
   nearest_hospital_m: number | null;
   first_maneuver?: string;
-  steps?: {text: string; distance?: string}[];
+  // Maneuver steps. distance_m / location are used by the turn-by-turn engine.
+  steps?: { text: string; distance?: string; distance_m?: number; location?: [number, number] | null }[];
   color?: string;
   coordinates: [number, number][];
 }
+
+// Travel mode for a routing request. Motorised two-wheelers share the driving
+// road network; walking uses a pedestrian profile when the server has one.
+export type TravelMode = 'car' | 'two_wheeler' | 'walk';
 
 // The full response of a routing request, so the UI can honestly distinguish
 // "routing unavailable" from "no destination yet" from "routes ready".
@@ -53,6 +60,8 @@ export interface RouteResult {
   disclaimer: string;
   routes: RouteOption[];
   message?: string;
+  mode?: TravelMode;          // the travel mode interpreted from the request
+  modeExact?: boolean;        // false when the router fell back to driving (e.g. walk unsupported)
 }
 
 // A real point-of-interest from OpenStreetMap (or the seed list when no
