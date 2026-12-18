@@ -65,9 +65,17 @@ if (process.env.RENDER_EXTERNAL_URL) {
 // and uses only CORS_ORIGINS / the defaults above.
 const LOCAL_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
+// Origins the packaged mobile app sends from. The Capacitor Android build is
+// served from https://localhost (androidScheme: "https"); iOS uses
+// capacitor://localhost. These are fixed, app-only origins (not browsable
+// websites), so allowing them in production is safe and is required for the
+// native app's API/socket calls to work.
+const NATIVE_APP_ORIGINS = new Set(['https://localhost', 'capacitor://localhost']);
+
 function isAllowedOrigin(origin) {
   if (!origin) return true;                      // same-origin / server-to-server
   if (ALLOWED_ORIGINS.includes(origin)) return true;
+  if (NATIVE_APP_ORIGINS.has(origin)) return true;
   if (!IS_PROD && LOCAL_ORIGIN_RE.test(origin)) return true;
   return false;
 }
