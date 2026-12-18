@@ -14,6 +14,7 @@ import { api, clearStoredSession, getAuthToken, SESSION_KEY, TOKEN_KEY, SessionE
 import { coordinates, useDeviceLocation, type Point } from './useDeviceLocation';
 import type { RouteStop } from './services/placeSuggestions';
 import { socket } from './services/socket';
+import { primeNativeGeolocation } from './services/nativeGeo';
 
 import { Navbar } from './components/Navbar';
 import { SettingsDialog } from './components/SettingsDialog';
@@ -194,6 +195,10 @@ export const App: React.FC = () => {
     window.addEventListener('storage', syncSession);
     return () => window.removeEventListener('storage', syncSession);
   }, [sessionUser]);
+
+  // Packaged app only: ask for the native location permission once at startup so
+  // the WebView's navigator.geolocation (live location, SOS) works. No-op on web.
+  useEffect(() => { void primeNativeGeolocation(); }, []);
 
   useEffect(() => {
     if (!sessionUser) return;
