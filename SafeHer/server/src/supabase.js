@@ -32,6 +32,20 @@ const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABA
 // Maximum trusted contacts a single user may save.
 export const MAX_TRUSTED_CONTACTS = 5;
 
+// Serialize overlapping saves for one owner in this server process so two
+// rapid requests cannot both claim the last available contact slot.
+const contactWrites = new Map();
+async function withContactWrite(owner, operation) {
+  const previous = contactWrites.get(owner) ?? Promise.resolve();
+  const write = previous.then(operation, operation);
+  contactWrites.set(owner, write);
+  try {
+    return await write;
+  } finally {
+    if (contactWrites.get(owner) === write) contactWrites.delete(owner);
+  }
+}
+
 export let supabase = null;
 
 if (supabaseUrl && supabaseKey && !supabaseUrl.includes('placeholder')) {
@@ -44,7 +58,6 @@ if (supabaseUrl && supabaseKey && !supabaseUrl.includes('placeholder')) {
       auth: { persistSession: false, autoRefreshToken: false }
     });
     console.log('[SafeHer DB] Successfully connected to Supabase at:', supabaseUrl);
-    console.log('[SafeHer DB] Using key prefix:', supabaseKey.substring(0, 12) + '...');
     // A quick note on the key type so misconfiguration is obvious in the logs.
     // Writes need a service-role key: the new `sb_secret_...` secret key, or the
     // legacy `service_role` JWT (starts with `eyJ`). A publishable/anon key
@@ -300,81 +313,71 @@ export const db = {
     return next;
   },
 
-  // Trusted Contacts — SAF-018: scoped to the authenticated userId.
+  // With Supabase configured, its response is authoritative, including [].
+  // A missing grant or failed write must never look like a successful save.
   async getContacts(userId) {
-    if (supabase) {
-      try {
-        let q = supabase.from('trusted_contacts').select('*');
-        if (userId) q = q.eq('user_id', userId);
-        const { data, error } = await q.order('created_at', { ascending: false });
-        if (!error && data && data.length > 0) return data;
-      } catch (e) {
-        console.warn('[DB Fallback] getContacts failed on Supabase:', e.message);
-      }
+    if (!userId) throw new Error('Missing contact owner.');
+    if (!supabase) {
+      if (process.env.NODE_ENV === 'production') throw new Error('Contact storage unavailable.');
+      return userContactsStore(userId);
     }
-    return userContactsStore(userId);
+    const { data, error } = await supabase.from('trusted_contacts').select('*')
+      .eq('user_id', userId).order('created_at', { ascending: false });
+    if (error || !Array.isArray(data)) throw error || new Error('Invalid contact response.');
+    return data;
   },
 
   async addContact(userId, contact) {
-    // Each user may keep at most MAX_TRUSTED_CONTACTS contacts. Enforced here so
-    // every code path (route, tests) shares the same rule.
-    const existing = userContactsStore(userId);
-    if (existing.length >= MAX_TRUSTED_CONTACTS) {
-      const err = new Error(`You can save a maximum of ${MAX_TRUSTED_CONTACTS} trusted contacts.`);
-      err.code = 'CONTACT_LIMIT';
-      throw err;
-    }
-    const newContact = {
-      id: `contact-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      created_at: new Date().toISOString(),
-      is_active: true,
-      ...(userId ? { user_id: userId } : {}),
-      ...contact
-    };
-    existing.unshift(newContact);
-    await mirror('addContact', (s) => s.from('trusted_contacts').insert(newContact));
-    return newContact;
+    return withContactWrite(userId, async () => {
+      const existing = await this.getContacts(userId);
+      if (existing.length >= MAX_TRUSTED_CONTACTS) {
+        throw Object.assign(new Error('You can save a maximum of 5 trusted contacts.'), { code: 'CONTACT_LIMIT' });
+      }
+      const row = {
+        id: 'contact-' + crypto.randomUUID(), user_id: userId,
+        created_at: new Date().toISOString(), is_active: true,
+        name: contact.name, phone: contact.phone, relationship: contact.relationship || 'Contact'
+      };
+      if (!supabase) {
+        existing.unshift(row);
+        return row;
+      }
+      const { data, error } = await supabase.from('trusted_contacts').insert(row).select().single();
+      if (error || !data) throw error || new Error('Contact was not saved.');
+      return data;
+    });
   },
 
-  // Edit an existing contact. Scoped to the owner: a userId may only change a
-  // contact that is in their own store (ownership enforced by lookup).
   async updateContact(userId, id, updates) {
-    const list = userContactsStore(userId);
-    const idx = list.findIndex((c) => c.id === id);
-    if (idx === -1) {
-      const err = new Error('Contact not found.');
-      err.code = 'NOT_FOUND';
-      throw err;
+    const patch = {};
+    for (const field of ['name', 'phone', 'relationship', 'is_active']) {
+      if (updates?.[field] !== undefined) patch[field] = updates[field];
     }
-    // Only a known, safe subset of fields may be changed.
-    const { name, phone, relationship, is_active } = updates || {};
-    const next = {
-      ...list[idx],
-      ...(name !== undefined ? { name } : {}),
-      ...(phone !== undefined ? { phone } : {}),
-      ...(relationship !== undefined ? { relationship } : {}),
-      ...(is_active !== undefined ? { is_active } : {}),
-      updated_at: new Date().toISOString()
-    };
-    list[idx] = next;
-    await mirror('updateContact', (s) => {
-      let q = s.from('trusted_contacts').update(next).eq('id', id);
-      if (userId) q = q.eq('user_id', userId);
-      return q;
-    });
-    return next;
+    if (supabase && userId) {
+      const { data, error } = await supabase.from('trusted_contacts').update(patch)
+        .eq('id', id).eq('user_id', userId).select().maybeSingle();
+      if (error) throw error;
+      if (data) return data;
+    } else {
+      const row = (await this.getContacts(userId)).find(c => c.id === id);
+      if (row) return Object.assign(row, patch);
+    }
+    throw Object.assign(new Error('Contact not found.'), { code: 'NOT_FOUND' });
   },
 
   async deleteContact(userId, id) {
-    const next = userContactsStore(userId).filter(c => c.id !== id);
-    if (userId) memoryStore.contactsByUser[userId] = next;
-    else memoryStore.contacts = next;
-    // Only delete a row that belongs to this user (ownership check).
-    await mirror('deleteContact', (s) => {
-      let q = s.from('trusted_contacts').delete().eq('id', id);
-      if (userId) q = q.eq('user_id', userId);
-      return q;
-    });
+    if (supabase && userId) {
+      const { data, error } = await supabase.from('trusted_contacts').delete()
+        .eq('id', id).eq('user_id', userId).select('id').maybeSingle();
+      if (error) throw error;
+      if (!data) throw Object.assign(new Error('Contact not found.'), { code: 'NOT_FOUND' });
+    } else {
+      const existing = await this.getContacts(userId);
+      if (!existing.some(c => c.id === id)) {
+        throw Object.assign(new Error('Contact not found.'), { code: 'NOT_FOUND' });
+      }
+      memoryStore.contactsByUser[userId] = existing.filter(c => c.id !== id);
+    }
     return { success: true };
   },
 
@@ -605,19 +608,23 @@ export const db = {
   // SOS Events
   async triggerSOS(sosData, userId) {
     const prof = userProfileStore(userId);
-    const conts = userContactsStore(userId);
+    const conts = await this.getContacts(userId);
     const event = {
-      id: `sos-${Date.now()}`,
+      id: 'sos-' + crypto.randomUUID(),
       user_name: prof.full_name,
       timestamp: new Date().toISOString(),
       status: 'ACTIVE',
       // Number of active trusted contacts the user HAS available to share with —
-      // not a claim that any were messaged (SafeHer never sends on its own).
+      // this is independent of message delivery.
       trusted_contacts_count: conts.filter(c => c.is_active).length,
       ...sosData
     };
-    memoryStore.sosEvents.unshift(event);
-    await mirror('triggerSOS', (s) => s.from('sos_events').insert(event));
+    if (supabase) {
+      const { error } = await supabase.from('sos_events').insert(event);
+      if (error) throw error;
+    }
+    // Dashboard counters need only the time, never a name or coordinates.
+    memoryStore.sosEvents.unshift({ timestamp: event.timestamp });
     return event;
   },
 
@@ -1045,7 +1052,7 @@ function deserializeNotification(row) {
 
 // ---------------------------------------------------------------------------
 // Startup hydration. When Supabase is configured, load existing rows into the
-// in-memory store once at boot so user accounts, trusted contacts, announcements
+// in-memory store once at boot so user accounts, announcements
 // and notifications SURVIVE restarts and redeployments. Entirely best-effort:
 // every table is independent and wrapped in try/catch, so a missing table or a
 // transient error never stops the server from starting on the in-memory seed.
@@ -1101,21 +1108,7 @@ export async function hydrateFromSupabase() {
     if (pw && !user.password_hash) user.password_hash = bcrypt.hashSync(pw, 10);
   }
 
-  // Trusted contacts — grouped per owner so each user's SOS circle is restored.
-  try {
-    const { data, error } = await supabase.from('trusted_contacts').select('*');
-    if (!error && Array.isArray(data) && data.length) {
-      const byUser = {};
-      for (const row of data) {
-        const uid = row.user_id || 'user-priya-01';
-        (byUser[uid] = byUser[uid] || []).push(row);
-      }
-      for (const [uid, list] of Object.entries(byUser)) {
-        memoryStore.contactsByUser[uid] = list;
-      }
-      summary.contacts = data.length;
-    }
-  } catch (e) { console.warn('[DB Hydrate] contacts failed:', e.message); }
+  // Contacts are read on demand for the authenticated owner.
 
   // Announcements (admin broadcasts).
   try {

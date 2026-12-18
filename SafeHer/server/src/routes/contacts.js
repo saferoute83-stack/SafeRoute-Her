@@ -21,7 +21,7 @@ router.get('/', async (req, res) => {
     const contacts = await db.getContacts(req.user.sub);
     res.json({ success: true, max: MAX_TRUSTED_CONTACTS, contacts });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(503).json({ success: false, error: 'Trusted contacts are unavailable. Please try again.' });
   }
 });
 
@@ -46,7 +46,7 @@ router.post('/', async (req, res) => {
     if (err.code === 'CONTACT_LIMIT') {
       return res.status(409).json({ success: false, error: err.message });
     }
-    res.status(500).json({ success: false, error: err.message });
+    res.status(503).json({ success: false, error: 'Trusted contacts are unavailable. Please try again.' });
   }
 });
 
@@ -70,7 +70,7 @@ router.put('/:id', async (req, res) => {
     if (err.code === 'NOT_FOUND') {
       return res.status(404).json({ success: false, error: err.message });
     }
-    res.status(500).json({ success: false, error: err.message });
+    res.status(503).json({ success: false, error: 'Trusted contacts are unavailable. Please try again.' });
   }
 });
 
@@ -80,7 +80,10 @@ router.delete('/:id', async (req, res) => {
     await db.deleteContact(req.user.sub, req.params.id);
     res.json({ success: true, message: 'Contact deleted.' });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    if (err.code === 'NOT_FOUND') {
+      return res.status(404).json({ success: false, error: err.message });
+    }
+    res.status(503).json({ success: false, error: 'Trusted contacts are unavailable. Please try again.' });
   }
 });
 

@@ -260,6 +260,10 @@ CREATE POLICY "users_service_only" ON public.users FOR ALL USING (false) WITH CH
 
 -- Bypassing RLS still requires table privileges on newer Supabase projects.
 GRANT SELECT, INSERT, UPDATE ON TABLE public.users, public.profiles TO service_role;
+-- Server-only access. Existing row level security and browser roles stay unchanged.
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.trusted_contacts TO service_role;
+GRANT INSERT ON public.sos_events TO service_role;
+
 
 -- Role model: 'user' < 'admin' < 'super_admin'. super_admin is seed-only and is
 -- never grantable through the API. These seeds mirror server/src/mockData.js.

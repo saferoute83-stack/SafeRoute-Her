@@ -175,7 +175,7 @@ app.use('/api/facilities', facilitiesRouter);            // public read (live OS
 app.use('/api/routes', routesRouter);                    // public read (live OSRM)
 app.use('/api/geo', geoRouter);                          // public read (Nominatim)
 app.use('/api/live', createLiveRouter(io));              // GET public (share link), writes authenticated (in-router)
-app.use('/api/sos', authenticate, createSosRouter(io));  // authenticated
+app.use('/api/sos', authenticate, createSosRouter());    // authenticated
 app.use('/api/share', createShareRouter(io));            // GET public (token), writes authenticated+owner (in-router)
 
 // Standalone live-tracker page for recipients of a share link. Served from its
@@ -306,7 +306,7 @@ const PORT = process.env.PORT || 5000;
 
 // Start listening immediately so the service is ALWAYS reachable — even if
 // Supabase is slow or unreachable (a hanging hydration must never stop the
-// server from booting). Persisted data (accounts, trusted contacts,
+// server from booting). Persisted data (accounts,
 // announcements, notifications) is then hydrated in the background and merged
 // into the in-memory store as soon as it loads; demo/seed data is available
 // in the meantime. Hydration errors are logged and never crash startup.
