@@ -167,9 +167,20 @@ for (const user of memoryStore.users) {
 }
 
 // Strip secret fields before a user object ever leaves the server.
+// Whether a user has supplied the core profile details. Email+password accounts
+// provide date of birth and gender at registration; Google accounts do not, so
+// the client uses this flag to prompt them to complete their profile.
+export function isProfileComplete(user) {
+  return !!(user && user.date_of_birth && user.gender);
+}
+
 export function sanitizeUser(user) {
   if (!user) return user;
+  // Never expose the password hash. token_version is a non-sensitive counter
+  // kept on the object so the auth routes can sign a token at the right version.
   const { password, password_hash, ...safe } = user;
+  safe.token_version = Number.isFinite(user.token_version) ? user.token_version : 0;
+  safe.profile_complete = isProfileComplete(user);
   return safe;
 }
 
@@ -215,6 +226,8 @@ async function persistUserRow(user) {
     password_hash: user.password_hash || null,
     auth_provider: user.auth_provider || 'password',
     google_sub: user.google_sub || null,
+    token_version: Number.isFinite(user.token_version) ? user.token_version : 0,
+    email_verified: user.email_verified === true,
     created_at: user.created_at || new Date().toISOString(),
     last_active: user.last_active || new Date().toISOString()
   }));
@@ -303,9 +316,12 @@ export const db = {
     const current = await this.getProfile(userId);
     if (!current) return null;
     // Only persist real profile columns. The owner always comes from the JWT.
+    // SECURITY: `email` and `status` are deliberately NOT self-editable here —
+    // an email change must go through the verified email-change flow, and a user
+    // must never be able to lift their own suspension by writing `status`.
     const row = { id: userId, updated_at: new Date().toISOString() };
-    for (const field of ['full_name', 'email', 'phone', 'emergency_notes',
-      'home_address', 'work_address', 'battery_level', 'status', 'settings']) {
+    for (const field of ['full_name', 'phone', 'emergency_notes',
+      'home_address', 'work_address', 'battery_level', 'settings']) {
       row[field] = updates[field] ?? current[field];
     }
     row.avatar_url = updates.avatar_url ?? updates.avatar ?? current.avatar_url;
@@ -719,7 +735,15 @@ export const db = {
     const user = memoryStore.users.find(u => u.id === userId);
     if (user) {
       user.status = status;
-      await mirror('updateUserStatus', (s) => s.from('users').update({ status }).eq('id', userId));
+      const patch = { status };
+      // Suspending also invalidates the user's active tokens immediately, so a
+      // suspended user is signed out of every current session, not just blocked
+      // at the next status check.
+      if (status === 'Suspended') {
+        user.token_version = (Number.isFinite(user.token_version) ? user.token_version : 0) + 1;
+        patch.token_version = user.token_version;
+      }
+      await mirror('updateUserStatus', (s) => s.from('users').update(patch).eq('id', userId));
       return user;
     }
     return null;
@@ -753,6 +777,8 @@ export const db = {
       role: 'user',
       status: 'Active',
       auth_provider: 'password',
+      token_version: 0,
+      email_verified: false,
       // Hash the supplied password.
       password_hash: bcrypt.hashSync(password || crypto.randomBytes(24).toString('hex'), 10),
       created_at: new Date().toISOString(),
@@ -786,6 +812,8 @@ export const db = {
         phone: '',
         role: 'user',
         status: 'Active',
+        token_version: 0,
+        email_verified: true, // provisioned only after an email token was verified
         password_hash: bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10),
         created_at: new Date().toISOString(),
         last_active: new Date().toISOString()
@@ -795,6 +823,12 @@ export const db = {
     } else if (!trusted) {
       const ok = user.password_hash && bcrypt.compareSync(password || '', user.password_hash);
       if (!ok) throw new Error('Invalid email or password.');
+    }
+
+    // A suspended account cannot sign in (checked after the password so the
+    // response time does not reveal whether suspension or a bad password failed).
+    if ((user.status || 'Active') === 'Suspended') {
+      throw Object.assign(new Error('This account has been suspended. Please contact support.'), { code: 'SUSPENDED' });
     }
 
     user.last_active = new Date().toISOString();
@@ -819,6 +853,8 @@ export const db = {
         status: 'Active',
         auth_provider: 'google',
         google_sub: google_sub || null,
+        token_version: 0,
+        email_verified: true, // Google has already verified the address
         // Google accounts have no local password; store a random hash so the
         // password-login path can never match.
         password_hash: bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10),
@@ -835,24 +871,103 @@ export const db = {
       await persistUserRow(user);
     }
 
+    if ((user.status || 'Active') === 'Suspended') {
+      throw Object.assign(new Error('This account has been suspended. Please contact support.'), { code: 'SUSPENDED' });
+    }
+
     user.last_active = new Date().toISOString();
     return { user: sanitizeUser(user) };
   },
 
+  // Raw account record (incl. status + token_version) for the auth middleware.
+  // Returns undefined when no such user is loaded. Synchronous by design so the
+  // middleware stays synchronous.
+  getAuthUser(userId) {
+    return memoryStore.users.find(u => u.id === userId);
+  },
+
+  // Invalidate every previously-issued token for a user by advancing their
+  // token version (used after a password change/reset or "sign out everywhere").
+  async bumpTokenVersion(userId) {
+    const user = memoryStore.users.find(u => u.id === userId);
+    if (!user) return { ok: false, status: 'not_found' };
+    user.token_version = (Number.isFinite(user.token_version) ? user.token_version : 0) + 1;
+    await mirror('bumpTokenVersion', (s) => s.from('users').update({ token_version: user.token_version }).eq('id', userId));
+    return { ok: true, token_version: user.token_version, user: sanitizeUser(user) };
+  },
+
+  // Change a password for an authenticated user. Verifies the current password,
+  // sets the new hash, and bumps the token version so other sessions sign out.
+  // The caller (route) enforces the password-strength policy.
+  async changePassword(userId, currentPassword, newPasswordHash) {
+    const user = memoryStore.users.find(u => u.id === userId);
+    if (!user) return { ok: false, status: 'not_found' };
+    // Only accounts that actually have a local password can "change" one.
+    const hasPassword = user.auth_provider !== 'google' || (user.password_hash && true);
+    const ok = user.password_hash && bcrypt.compareSync(currentPassword || '', user.password_hash);
+    if (!hasPassword || !ok) return { ok: false, status: 'bad_current' };
+    user.password_hash = newPasswordHash;
+    user.token_version = (Number.isFinite(user.token_version) ? user.token_version : 0) + 1;
+    await persistUserRow(user);
+    return { ok: true, user: sanitizeUser(user), token_version: user.token_version };
+  },
+
+  // Complete the core profile (used especially by Google accounts, which arrive
+  // without a date of birth or gender). Validates the same way as registration.
+  async completeProfile(userId, { phone, date_of_birth, gender } = {}) {
+    const user = memoryStore.users.find(u => u.id === userId);
+    if (!user) return { ok: false, status: 'not_found' };
+    const dob = normalizeDob(date_of_birth);
+    const gen = normalizeGender(gender);
+    if (!dob) return { ok: false, status: 'bad_dob', error: 'A valid date of birth is required.' };
+    if (!gen) return { ok: false, status: 'bad_gender', error: 'Please select your gender.' };
+    user.date_of_birth = dob;
+    user.gender = gen;
+    if (typeof phone === 'string' && phone.trim()) user.phone = phone.trim();
+    user.last_active = new Date().toISOString();
+    await persistUserRow(user);
+    // Keep the profile record in step where one exists.
+    if (memoryStore.profilesByUser[userId]) {
+      memoryStore.profilesByUser[userId] = {
+        ...memoryStore.profilesByUser[userId],
+        phone: user.phone, date_of_birth: dob, gender: gen
+      };
+    }
+    return { ok: true, user: sanitizeUser(user) };
+  },
+
   async forgotPassword(email) {
-    const user = memoryStore.users.find(u => u.email.toLowerCase() === email.toLowerCase());
+    // NOTE: the actual reset-token issue + delivery is handled by the
+    // password-reset module once an email transport is configured. This keeps
+    // the uniform, non-enumerating response regardless.
     return {
       success: true,
-      message: `If an account exists for ${email}, password reset instructions have been sent.`
+      message: 'If an account exists for that address, password reset instructions have been sent.'
     };
   },
 
+  // Permanent, irreversible account deletion. Removes the user and ALL of their
+  // own data from memory and (best-effort) from the database. Never touches
+  // anyone else's records.
   async deleteAccount(userId) {
     memoryStore.users = memoryStore.users.filter(u => u.id !== userId);
-    // SAF-018: remove only this user's own isolated records, never everyone's.
     if (userId) {
       delete memoryStore.contactsByUser[userId];
       delete memoryStore.profilesByUser[userId];
+      if (memoryStore.notificationsByUser) delete memoryStore.notificationsByUser[userId];
+      // End and drop any live-share sessions this user owns.
+      for (const [token, s] of Object.entries(memoryStore.shareSessions || {})) {
+        if (s.ownerId === userId) {
+          delete memoryStore.shareSessions[token];
+          void mirror('deleteAccountShare', (sb) => sb.from('share_sessions').delete().eq('token', token));
+        }
+      }
+      // Best-effort removal of the user's own rows in the database.
+      void mirror('deleteAccountUser', (s) => s.from('users').delete().eq('id', userId));
+      void mirror('deleteAccountProfile', (s) => s.from('profiles').delete().eq('id', userId));
+      void mirror('deleteAccountContacts', (s) => s.from('trusted_contacts').delete().eq('user_id', userId));
+      void mirror('deleteAccountNotifications', (s) => s.from('notifications').delete().eq('user_id', userId));
+      void mirror('deleteAccountSos', (s) => s.from('sos_events').delete().eq('user_id', userId));
     }
     return { success: true };
   },

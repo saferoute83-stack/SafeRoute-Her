@@ -104,3 +104,144 @@ test('verifyGoogleIdToken accepts a valid token and normalizes the profile', asy
 test('isGoogleConfigured reflects GOOGLE_CLIENT_ID', () => {
   assert.equal(isGoogleConfigured(), true);
 });
+
+// ---------------------------------------------------------------------------
+// Phase 4: password policy, suspension, token invalidation, completion, delete.
+// ---------------------------------------------------------------------------
+const { validatePasswordStrength, passwordsMatch } = await import('../src/password.js');
+const { sanitizeUser, isProfileComplete, memoryStore } = await import('../src/supabase.js');
+const { signToken, authenticate } = await import('../src/auth-middleware.js');
+
+// Minimal res/next doubles for exercising the authenticate middleware.
+function fakeRes() {
+  return {
+    statusCode: 200, body: null,
+    status(c) { this.statusCode = c; return this; },
+    json(b) { this.body = b; return this; }
+  };
+}
+
+test('password policy: enforces length + upper/lower/number/special', () => {
+  assert.equal(validatePasswordStrength('Str0ng!Pass').ok, true);
+  assert.equal(validatePasswordStrength('short1!A').ok, true, '8 chars with all classes passes');
+  assert.equal(validatePasswordStrength('Sh0rt!').ok, false, 'too short');
+  assert.equal(validatePasswordStrength('alllower1!').ok, false, 'no uppercase');
+  assert.equal(validatePasswordStrength('ALLUPPER1!').ok, false, 'no lowercase');
+  assert.equal(validatePasswordStrength('NoNumber!!').ok, false, 'no number');
+  assert.equal(validatePasswordStrength('NoSpecial1').ok, false, 'no special');
+  assert.equal(passwordsMatch('a', 'b').ok, false);
+  assert.equal(passwordsMatch('a', 'a').ok, true);
+  assert.equal(passwordsMatch('a', undefined).ok, true, 'no confirmation supplied = skip');
+});
+
+test('sanitizeUser hides the hash and reports profile completeness', async () => {
+  const email = `san-${Date.now()}@example.com`;
+  const user = await db.registerUser({ full_name: 'San', email, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  assert.equal(user.password_hash, undefined, 'hash never leaves the server');
+  assert.equal(user.profile_complete, true, 'dob + gender present');
+  const raw = db.getAuthUser(user.id);
+  assert.ok(raw.password_hash, 'the raw record still has the hash');
+  assert.equal(isProfileComplete({ date_of_birth: null, gender: null }), false);
+});
+
+test('suspended account cannot log in and gets a SUSPENDED error', async () => {
+  const email = `susp-${Date.now()}@example.com`;
+  const user = await db.registerUser({ full_name: 'Sus', email, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  await db.updateUserStatus(user.id, 'Suspended');
+  await assert.rejects(
+    () => db.loginUser(email, 'Str0ng!Pass'),
+    (e) => e.code === 'SUSPENDED',
+    'suspended login is rejected'
+  );
+});
+
+test('authenticate middleware: valid token passes, suspension and stale version are rejected', async () => {
+  const email = `mw-${Date.now()}@example.com`;
+  const user = await db.registerUser({ full_name: 'MW', email, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  const token = signToken(db.getAuthUser(user.id));
+
+  // 1. Valid token → next() called, req.user attached.
+  let called = false;
+  const req1 = { headers: { authorization: `Bearer ${token}` } };
+  authenticate(req1, fakeRes(), () => { called = true; });
+  assert.equal(called, true, 'valid token is accepted');
+  assert.equal(req1.user.sub, user.id);
+
+  // 2. Suspend → the SAME token is now rejected with 403 (immediate effect).
+  await db.updateUserStatus(user.id, 'Suspended');
+  const res2 = fakeRes();
+  authenticate({ headers: { authorization: `Bearer ${token}` } }, res2, () => { throw new Error('should not pass'); });
+  assert.equal(res2.statusCode, 403);
+
+  // 3. Un-suspend; suspension had also bumped the version, so the old token is
+  //    now version-stale → 401.
+  await db.updateUserStatus(user.id, 'Active');
+  const res3 = fakeRes();
+  authenticate({ headers: { authorization: `Bearer ${token}` } }, res3, () => { throw new Error('should not pass'); });
+  assert.equal(res3.statusCode, 401, 'stale token version is rejected');
+});
+
+test('changePassword verifies the current password and invalidates old tokens', async () => {
+  const email = `cp-${Date.now()}@example.com`;
+  const user = await db.registerUser({ full_name: 'CP', email, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  const oldToken = signToken(db.getAuthUser(user.id));
+
+  const bad = await db.changePassword(user.id, 'WrongPass!1', 'irrelevant');
+  assert.equal(bad.ok, false);
+  assert.equal(bad.status, 'bad_current');
+
+  const bcrypt = (await import('bcryptjs')).default;
+  const good = await db.changePassword(user.id, 'Str0ng!Pass', bcrypt.hashSync('New!Str0ng2', 10));
+  assert.equal(good.ok, true);
+  assert.ok(good.token_version >= 1, 'token version bumped');
+
+  // The pre-change token is now stale.
+  const res = fakeRes();
+  authenticate({ headers: { authorization: `Bearer ${oldToken}` } }, res, () => { throw new Error('should not pass'); });
+  assert.equal(res.statusCode, 401);
+
+  // The new password works; the old one does not.
+  await assert.doesNotReject(() => db.loginUser(email, 'New!Str0ng2'));
+  await assert.rejects(() => db.loginUser(email, 'Str0ng!Pass'));
+});
+
+test('completeProfile fills Google-style accounts and validates dob/gender', async () => {
+  // Simulate a Google account (no dob/gender).
+  const { user } = await db.loginWithGoogle({ email: `g-${Date.now()}@example.com`, full_name: 'Gigi', google_sub: 'sub-1' });
+  assert.equal(user.profile_complete, false, 'google account starts incomplete');
+
+  const bad = await db.completeProfile(user.id, { date_of_birth: 'nope', gender: 'woman' });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.status, 'bad_dob');
+
+  const ok = await db.completeProfile(user.id, { phone: '+91 90000 11111', date_of_birth: '1992-03-04', gender: 'woman' });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.user.profile_complete, true);
+  assert.equal(ok.user.phone, '+91 90000 11111');
+});
+
+test('updateProfile ignores self-edited status and email (security)', async () => {
+  const email = `up-${Date.now()}@example.com`;
+  const user = await db.registerUser({ full_name: 'UP', email, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  await db.updateProfile(user.id, { full_name: 'UP Edited', status: 'Suspended', email: 'evil@elsewhere.com', phone: '+91 123' });
+  const prof = await db.getProfile(user.id);
+  assert.equal(prof.full_name, 'UP Edited', 'allowed field saved');
+  assert.notEqual(prof.status, 'Suspended', 'status is not self-editable');
+  assert.notEqual(prof.email, 'evil@elsewhere.com', 'email is not self-editable here');
+});
+
+test('deleteAccount removes the user and their own isolated data', async () => {
+  const email = `del-${Date.now()}@example.com`;
+  const user = await db.registerUser({ full_name: 'Del', email, password: 'Str0ng!Pass', ...VALID_DETAILS });
+  await db.addContact(user.id, { name: 'Mom', phone: '+91 90000 00001' });
+  memoryStore.contactsByUser[user.id] = memoryStore.contactsByUser[user.id] || [];
+
+  await db.deleteAccount(user.id);
+  assert.equal(db.getAuthUser(user.id), undefined, 'user is gone');
+  assert.equal(memoryStore.contactsByUser[user.id], undefined, 'their contacts are gone');
+  // Their token no longer authenticates (account not found).
+  const token = signToken({ id: user.id, token_version: 0 });
+  const res = fakeRes();
+  authenticate({ headers: { authorization: `Bearer ${token}` } }, res, () => { throw new Error('should not pass'); });
+  assert.equal(res.statusCode, 401);
+});

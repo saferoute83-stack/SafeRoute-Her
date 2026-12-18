@@ -234,3 +234,60 @@ message. Do **not** show "delivered" without genuine confirmation.
   round-trip (incl. ownership still enforced after restore), corrupt-row
   rejection — in `server/test/sharing.test.js` (16 share/contact cases).
 - Client: check-in timing in `src/services/checkIn.test.ts`.
+
+---
+
+# Phase 4 — Authentication & account management (core; email items pending)
+
+> Additive DB migration (not applied to live DB — awaiting approval): two new
+> `users` columns `token_version INTEGER DEFAULT 0` and
+> `email_verified BOOLEAN DEFAULT FALSE` (in `supabase_schema.sql`).
+
+## Password policy (backend-enforced)
+Min 8 chars + uppercase + lowercase + number + special. Enforced on `register`
+and `change-password`. `GET /api/auth/config` now returns `passwordPolicy`
+(text) so the UI mirrors the exact rule. `register` and `change-password`
+accept an optional `confirmPassword` which the backend also checks — **coordinate
+the confirm-password field with this** (`api.register({..., confirmPassword})`).
+
+## New / changed endpoints
+| endpoint | auth | purpose |
+|----------|------|---------|
+| `POST /api/auth/change-password` | yes | `{currentPassword,newPassword,confirmPassword}` → `{token}` (fresh token for this device; others are signed out). |
+| `POST /api/auth/logout-all` | yes | invalidate all tokens → `{token}` (keeps this device). |
+| `POST /api/auth/complete-profile` | yes | `{phone,date_of_birth,gender}` → `{user}`; for Google accounts missing details. |
+| `POST /api/auth/forgot-password` | no | uniform response; **delivery pending email decision**. |
+| `POST /api/auth/delete-account` | yes | permanent deletion of the account + all its own data. |
+
+Client helpers added: `api.changePassword`, `api.logoutAll`,
+`api.completeProfile`, `api.forgotPassword`, `api.deleteAccount`.
+
+## Behaviour the UI should rely on
+- **`user.profile_complete`** (on the user object) — `false` for Google accounts
+  until they complete DOB + gender. Gate a "complete your profile" prompt on this.
+- **Suspension is immediate**: a suspended user is rejected at login (403) and on
+  every authenticated request (403) — existing tokens stop working at once.
+- **Token invalidation**: changing the password / `logout-all` / suspension bump
+  a token version, so old tokens return 401 `"Your session has ended…"`. After
+  `change-password` / `logout-all`, **save the returned `token`** so the current
+  device stays signed in.
+- **Profile edits**: `email` and `status` are no longer accepted by
+  `PUT /api/profile` (email change will go through the verified flow; status is
+  admin-only). Don't send them.
+
+## Verified
+- Google sign-in/registration path works and now sets `email_verified` + a
+  `user` role only (no self-granted admin).
+- Full local E2E: weak-password register → 400; change-password invalidates the
+  old token (401) while the new one works (200); old password login → 401.
+
+## Pending (needs your email-delivery decision)
+Forgot/Reset password delivery, email verification, and verified email-change
+sync. The endpoints/response shapes are in place; only the delivery mechanism
+is undecided.
+
+## Phase 4 tests
+`server/test/auth.test.js` (17 cases): password policy, suspended login,
+`authenticate` middleware (valid/suspended/stale-version), change-password +
+token invalidation, Google profile completion, profile-edit hardening, and
+account deletion.

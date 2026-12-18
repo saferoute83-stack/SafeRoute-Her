@@ -360,12 +360,66 @@ export const api = {
 
   // --- Authentication ---
   // Public auth config (whether Google Sign-In is enabled + its client id).
-  async getAuthConfig(): Promise<{ googleEnabled: boolean; googleClientId: string }> {
+  async getAuthConfig(): Promise<{ googleEnabled: boolean; googleClientId: string; passwordPolicy?: string }> {
     try {
       const res = await fetch(`${API_BASE}/auth/config`);
       if (res.ok) return await res.json();
     } catch (e) {}
     return { googleEnabled: false, googleClientId: '' };
+  },
+
+  // Change password (authenticated). Returns a fresh token for THIS device;
+  // other sessions are signed out. The backend enforces the password policy.
+  async changePassword(currentPassword: string, newPassword: string, confirmPassword?: string): Promise<{ token: string }> {
+    const res = await fetch(`${API_BASE}/auth/change-password`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ currentPassword, newPassword, confirmPassword })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not update your password');
+    return data;
+  },
+
+  // Sign out of all other devices (invalidates existing tokens). Returns a fresh
+  // token so the current device stays signed in.
+  async logoutAll(): Promise<{ token: string }> {
+    const res = await fetch(`${API_BASE}/auth/logout-all`, { method: 'POST', headers: authHeaders(false) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not sign out other devices');
+    return data;
+  },
+
+  // Complete the core profile (mobile, date of birth, gender) — used by Google
+  // accounts, which arrive without them. Returns the updated user.
+  async completeProfile(payload: { phone?: string; date_of_birth: string; gender: string }) {
+    const res = await fetch(`${API_BASE}/auth/complete-profile`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not save your profile details');
+    return data;
+  },
+
+  // Request a password reset email (always a uniform response; never reveals
+  // whether an account exists).
+  async forgotPassword(email: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`${API_BASE}/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    return res.json().catch(() => ({ success: true, message: 'If an account exists, reset instructions have been sent.' }));
+  },
+
+  // Permanently delete the signed-in account and all of its data.
+  async deleteAccount(): Promise<{ success: boolean }> {
+    const res = await fetch(`${API_BASE}/auth/delete-account`, { method: 'POST', headers: authHeaders(false) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not delete your account');
+    return data;
   },
 
   // Google Sign-In: exchange the Google ID token (credential) for our JWT.
@@ -393,7 +447,7 @@ export const api = {
   },
 
   // Account creation with a password (enables password sign in)
-  async register(payload: { full_name: string; email: string; phone?: string; date_of_birth?: string; gender?: string; password: string }) {
+  async register(payload: { full_name: string; email: string; phone?: string; date_of_birth?: string; gender?: string; password: string; confirmPassword?: string }) {
     const res = await fetch(`${API_BASE}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

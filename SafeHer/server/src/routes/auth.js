@@ -1,7 +1,9 @@
 import express from 'express';
+import bcrypt from 'bcryptjs';
 import { db } from '../supabase.js';
 import { signToken, authenticate } from '../auth-middleware.js';
 import { verifyGoogleIdToken, isGoogleConfigured, googleClientId } from '../google-auth.js';
+import { validatePasswordStrength, passwordsMatch, PASSWORD_POLICY_TEXT } from '../password.js';
 
 const router = express.Router();
 
@@ -23,7 +25,8 @@ function isValidEmail(email) {
 router.get('/config', (req, res) => {
   res.json({
     googleEnabled: isGoogleConfigured(),
-    googleClientId: googleClientId()
+    googleClientId: googleClientId(),
+    passwordPolicy: PASSWORD_POLICY_TEXT   // so the UI can mirror the backend rule
   });
 });
 
@@ -49,6 +52,9 @@ router.post('/google', async (req, res) => {
     });
   } catch (err) {
     console.warn('[AUTH] Google sign-in failed:', err.message);
+    if (err && err.code === 'SUSPENDED') {
+      return res.status(403).json({ success: false, error: err.message });
+    }
     res.status(401).json({ success: false, error: err.message || 'Google sign-in failed.' });
   }
 });
@@ -64,9 +70,12 @@ router.post('/register', async (req, res) => {
     if (!isValidEmail(email)) {
       return res.status(400).json({ success: false, error: 'A valid email address is required.' });
     }
-    if (!password || String(password).length < 6) {
-      return res.status(400).json({ success: false, error: 'Password must be at least 6 characters.' });
-    }
+    // Enforce the password policy on the backend (min 8 + upper/lower/number/
+    // special). If the client sent a confirmation, verify it matches here too.
+    const strength = validatePasswordStrength(password);
+    if (!strength.ok) return res.status(400).json({ success: false, error: strength.error });
+    const match = passwordsMatch(password, req.body?.confirmPassword);
+    if (!match.ok) return res.status(400).json({ success: false, error: match.error });
 
     const user = await db.registerUser({ full_name: full_name.trim(), email, phone, password, date_of_birth, gender });
     await db.addActivityLog({
@@ -106,7 +115,11 @@ router.post('/login', async (req, res) => {
       message: 'Login successful'
     });
   } catch (err) {
-    // Uniform 401 so valid vs invalid accounts are indistinguishable.
+    // A suspended account gets a clear 403; every other failure is a uniform
+    // 401 so valid vs invalid accounts are indistinguishable.
+    if (err && err.code === 'SUSPENDED') {
+      return res.status(403).json({ success: false, error: err.message });
+    }
     res.status(401).json({ success: false, error: 'Invalid email or password.' });
   }
 });
@@ -127,6 +140,61 @@ router.post('/forgot-password', async (req, res) => {
     res.json(result);
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Change password — authenticated. Verifies the current password, enforces the
+// password policy, and signs the caller back in with a fresh token (other
+// sessions are invalidated by the bumped token version).
+router.post('/change-password', authenticate, async (req, res) => {
+  try {
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ success: false, error: 'Current and new passwords are required.' });
+    }
+    const strength = validatePasswordStrength(newPassword);
+    if (!strength.ok) return res.status(400).json({ success: false, error: strength.error });
+    const match = passwordsMatch(newPassword, confirmPassword);
+    if (!match.ok) return res.status(400).json({ success: false, error: match.error });
+
+    const result = await db.changePassword(req.user.sub, currentPassword, bcrypt.hashSync(newPassword, 10));
+    if (!result.ok) {
+      if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Account not found.' });
+      return res.status(400).json({ success: false, error: 'Your current password is incorrect.' });
+    }
+    await db.addActivityLog({ level: 'INFO', category: 'AUTH', message: `Password changed: ${req.user.sub}` });
+    // Issue a fresh token at the new version so THIS session keeps working.
+    res.json({ success: true, message: 'Password updated. Other devices have been signed out.', token: signToken(result.user) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Could not update your password.' });
+  }
+});
+
+// Sign out everywhere — invalidates all of this user's existing tokens.
+router.post('/logout-all', authenticate, async (req, res) => {
+  try {
+    const result = await db.bumpTokenVersion(req.user.sub);
+    if (!result.ok) return res.status(404).json({ success: false, error: 'Account not found.' });
+    // Return a fresh token so the current device stays signed in if it wishes.
+    res.json({ success: true, message: 'Signed out of all other devices.', token: signToken(result.user) });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Could not sign out other devices.' });
+  }
+});
+
+// Complete profile — authenticated. Used by Google accounts (and anyone missing
+// details) to supply mobile number, date of birth and gender.
+router.post('/complete-profile', authenticate, async (req, res) => {
+  try {
+    const { phone, date_of_birth, gender } = req.body || {};
+    const result = await db.completeProfile(req.user.sub, { phone, date_of_birth, gender });
+    if (!result.ok) {
+      if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Account not found.' });
+      return res.status(400).json({ success: false, error: result.error || 'Invalid profile details.' });
+    }
+    res.json({ success: true, user: result.user, message: 'Profile completed.' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Could not save your profile details.' });
   }
 });
 
