@@ -414,6 +414,64 @@ export const api = {
     return res.json().catch(() => ({ success: true, message: 'If an account exists, reset instructions have been sent.' }));
   },
 
+  // Complete a password reset using the single-use token from the emailed link.
+  // Returns a fresh JWT so the user is signed straight in.
+  async resetPassword(token: string, newPassword: string, confirmPassword?: string): Promise<{ token: string }> {
+    const res = await fetch(`${API_BASE}/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, newPassword, confirmPassword })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not reset your password');
+    return data;
+  },
+
+  // Ask the server to email a verification link to the signed-in address.
+  async sendVerificationEmail(): Promise<{ success: boolean; sent: boolean; message: string }> {
+    const res = await fetch(`${API_BASE}/auth/send-verification`, { method: 'POST', headers: authHeaders(false) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not send a verification email');
+    return data;
+  },
+
+  // Confirm email verification from the emailed link (token is the proof).
+  async verifyEmail(token: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`${API_BASE}/auth/verify-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not verify your email');
+    return data;
+  },
+
+  // Request a change of email. The confirmation link is sent to the NEW address;
+  // nothing changes until it is confirmed.
+  async requestEmailChange(newEmail: string): Promise<{ success: boolean; sent: boolean; message: string }> {
+    const res = await fetch(`${API_BASE}/auth/request-email-change`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ newEmail })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not start the email change');
+    return data;
+  },
+
+  // Confirm an email change from the link sent to the new address.
+  async confirmEmailChange(token: string): Promise<{ token: string }> {
+    const res = await fetch(`${API_BASE}/auth/confirm-email-change`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || 'Could not confirm the email change');
+    return data;
+  },
+
   // Permanently delete the signed-in account and all of its data.
   async deleteAccount(): Promise<{ success: boolean }> {
     const res = await fetch(`${API_BASE}/auth/delete-account`, { method: 'POST', headers: authHeaders(false) });

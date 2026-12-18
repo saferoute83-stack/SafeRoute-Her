@@ -237,7 +237,7 @@ message. Do **not** show "delivered" without genuine confirmation.
 
 ---
 
-# Phase 4 — Authentication & account management (core; email items pending)
+# Phase 4 — Authentication & account management (complete)
 
 > Additive DB migration (not applied to live DB — awaiting approval): two new
 > `users` columns `token_version INTEGER DEFAULT 0` and
@@ -256,11 +256,29 @@ the confirm-password field with this** (`api.register({..., confirmPassword})`).
 | `POST /api/auth/change-password` | yes | `{currentPassword,newPassword,confirmPassword}` → `{token}` (fresh token for this device; others are signed out). |
 | `POST /api/auth/logout-all` | yes | invalidate all tokens → `{token}` (keeps this device). |
 | `POST /api/auth/complete-profile` | yes | `{phone,date_of_birth,gender}` → `{user}`; for Google accounts missing details. |
-| `POST /api/auth/forgot-password` | no | uniform response; **delivery pending email decision**. |
+| `POST /api/auth/forgot-password` | no | `{email}` → uniform response (never reveals whether the account exists); emails a single-use reset link when SMTP is configured. |
+| `POST /api/auth/reset-password` | no | `{token,newPassword,confirmPassword}` → `{user,token}`. Token comes from the emailed link (`/reset-password?token=…`). Policy-enforced; signs other sessions out. |
+| `POST /api/auth/send-verification` | yes | emails a verification link to the signed-in address → `{sent}`. |
+| `POST /api/auth/verify-email` | no | `{token}` (from `/verify-email?token=…`) → `{user}` with `email_verified:true`. |
+| `POST /api/auth/request-email-change` | yes | `{newEmail}` → confirmation link sent **to the new address**; nothing changes until confirmed. 409 if the new address is already in use. |
+| `POST /api/auth/confirm-email-change` | no | `{token}` (from `/confirm-email-change?token=…`) → `{user,token}`; applies + verifies the new address, signs other sessions out. |
 | `POST /api/auth/delete-account` | yes | permanent deletion of the account + all its own data. |
 
 Client helpers added: `api.changePassword`, `api.logoutAll`,
-`api.completeProfile`, `api.forgotPassword`, `api.deleteAccount`.
+`api.completeProfile`, `api.forgotPassword`, `api.resetPassword`,
+`api.sendVerificationEmail`, `api.verifyEmail`, `api.requestEmailChange`,
+`api.confirmEmailChange`, `api.deleteAccount`.
+
+### Email links — pages Codex needs to build
+The reset / verify / email-change emails link back to the SPA. Three routes read
+a `token` query param and call the matching api helper, then show success/error:
+- `/reset-password?token=…` → form (new password + confirm) → `api.resetPassword`.
+- `/verify-email?token=…` → on mount call `api.verifyEmail(token)`, show result.
+- `/confirm-email-change?token=…` → on mount call `api.confirmEmailChange(token)`.
+
+Tokens are single-use and expire (reset/email-change ~30 min, verify ~24 h), so
+the UI must handle an "invalid or expired link" error gracefully with a way to
+request a fresh one.
 
 ## Behaviour the UI should rely on
 - **`user.profile_complete`** (on the user object) — `false` for Google accounts
@@ -281,13 +299,28 @@ Client helpers added: `api.changePassword`, `api.logoutAll`,
 - Full local E2E: weak-password register → 400; change-password invalidates the
   old token (401) while the new one works (200); old password login → 401.
 
-## Pending (needs your email-delivery decision)
-Forgot/Reset password delivery, email verification, and verified email-change
-sync. The endpoints/response shapes are in place; only the delivery mechanism
-is undecided.
+## Email delivery (SMTP / nodemailer) — ops setup
+Transactional email is sent over SMTP via `server/src/mailer.js`. It is a safe
+no-op until these env vars are set (no credentials in git), so dev + CI run
+without email and the endpoints keep their honest responses:
+
+```
+SMTP_HOST=smtp.yourprovider.com
+SMTP_PORT=587            # 587 STARTTLS, or 465 TLS
+SMTP_USER=…
+SMTP_PASS=…              # app password / SMTP secret
+SMTP_FROM=SafeHer Route <no-reply@yourdomain.com>
+APP_BASE_URL=https://safeher-route.onrender.com   # used to build email links
+```
+
+When SMTP is unset: `forgot-password` still returns its uniform message (but
+nothing is delivered), and `send-verification` / `request-email-change` return
+`{sent:false}`. Delivery is never claimed unless the send actually succeeded.
 
 ## Phase 4 tests
-`server/test/auth.test.js` (17 cases): password policy, suspended login,
+`server/test/auth.test.js` (22 cases): password policy, suspended login,
 `authenticate` middleware (valid/suspended/stale-version), change-password +
-token invalidation, Google profile completion, profile-edit hardening, and
-account deletion.
+token invalidation, Google profile completion, profile-edit hardening, account
+deletion, password-reset token (single-use + expiry + session invalidation),
+email verification token, email-change (new-address binding, duplicate block,
+token-version bump), and the mailer no-op guard.

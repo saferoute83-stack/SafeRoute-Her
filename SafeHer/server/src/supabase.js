@@ -128,7 +128,11 @@ export const memoryStore = {
   // Secure live-location sharing sessions, keyed by an unguessable token.
   // Each entry belongs to exactly one owner (userId) and holds the latest GPS
   // fix plus a short history. History and ended sessions are purged after 24h.
-  shareSessions: {}
+  shareSessions: {},
+  // Short-lived single-use auth tokens (password reset, email verification,
+  // email change), keyed by the SHA-256 hash of the raw token — the raw token
+  // only ever exists in the email link, never in storage.
+  authTokens: {}
 };
 
 // Sharing tuning constants.
@@ -936,10 +940,122 @@ export const db = {
     return { ok: true, user: sanitizeUser(user) };
   },
 
+  // --- Short-lived, single-use auth tokens (reset / verify / email-change) ---
+
+  _hashToken(raw) {
+    return crypto.createHash('sha256').update(String(raw)).digest('hex');
+  },
+
+  // Issue a token: returns the RAW token (goes only into the email link) and
+  // stores only its hash with a type, subject and expiry.
+  _issueAuthToken({ type, userId, email, ttlMs }) {
+    const raw = crypto.randomBytes(32).toString('hex');
+    const hash = this._hashToken(raw);
+    // Invalidate any earlier token of the same type for this user.
+    for (const [h, rec] of Object.entries(memoryStore.authTokens)) {
+      if (rec.type === type && rec.userId === userId) delete memoryStore.authTokens[h];
+    }
+    memoryStore.authTokens[hash] = { type, userId, email: email || null, expiresAt: Date.now() + ttlMs };
+    return raw;
+  },
+
+  // Validate and CONSUME a token (single use). Returns the record or null.
+  _consumeAuthToken(raw, type) {
+    if (!raw) return null;
+    const hash = this._hashToken(raw);
+    const rec = memoryStore.authTokens[hash];
+    if (!rec || rec.type !== type) return null;
+    delete memoryStore.authTokens[hash]; // single use — remove whether or not valid
+    if (Date.now() > rec.expiresAt) return null;
+    return rec;
+  },
+
+  // Forgot password: issue a reset token for a REAL account (returns the raw
+  // token + email so the route can send the link). Returns null when no account
+  // exists — the route still responds uniformly, never revealing which.
+  async createPasswordResetToken(email) {
+    const normEmail = (email || '').toLowerCase().trim();
+    const user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    if (!user) return null;
+    const ttlMs = Number(process.env.RESET_TOKEN_TTL_MS || 30 * 60 * 1000); // 30 min
+    const token = this._issueAuthToken({ type: 'reset', userId: user.id, email: user.email, ttlMs });
+    return { token, email: user.email };
+  },
+
+  // Reset the password given a valid token. Bumps token_version so every prior
+  // session is signed out. The route enforces the password policy.
+  async resetPassword(rawToken, newPasswordHash) {
+    const rec = this._consumeAuthToken(rawToken, 'reset');
+    if (!rec) return { ok: false, status: 'invalid' };
+    const user = memoryStore.users.find(u => u.id === rec.userId);
+    if (!user) return { ok: false, status: 'invalid' };
+    user.password_hash = newPasswordHash;
+    user.token_version = (Number.isFinite(user.token_version) ? user.token_version : 0) + 1;
+    await persistUserRow(user);
+    return { ok: true, user: sanitizeUser(user) };
+  },
+
+  // Email verification: issue a token for the user's current address.
+  async createEmailVerifyToken(userId) {
+    const user = memoryStore.users.find(u => u.id === userId);
+    if (!user) return null;
+    const ttlMs = Number(process.env.VERIFY_TOKEN_TTL_MS || 24 * 60 * 60 * 1000); // 24h
+    const token = this._issueAuthToken({ type: 'verify', userId: user.id, email: user.email, ttlMs });
+    return { token, email: user.email };
+  },
+
+  async verifyEmailToken(rawToken) {
+    const rec = this._consumeAuthToken(rawToken, 'verify');
+    if (!rec) return { ok: false, status: 'invalid' };
+    const user = memoryStore.users.find(u => u.id === rec.userId);
+    if (!user) return { ok: false, status: 'invalid' };
+    // Only verify if the address still matches the one the token was issued for.
+    if (rec.email && user.email.toLowerCase() !== rec.email.toLowerCase()) {
+      return { ok: false, status: 'stale' };
+    }
+    user.email_verified = true;
+    await persistUserRow(user);
+    return { ok: true, user: sanitizeUser(user) };
+  },
+
+  // Email change (4.5): issue a token bound to the NEW address; the link is sent
+  // there, so only someone who controls the new inbox can confirm the change.
+  async createEmailChangeToken(userId, newEmail) {
+    const user = memoryStore.users.find(u => u.id === userId);
+    if (!user) return { ok: false, status: 'not_found' };
+    const normNew = (newEmail || '').toLowerCase().trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normNew)) return { ok: false, status: 'bad_email' };
+    if (normNew === user.email.toLowerCase()) return { ok: false, status: 'same_email' };
+    if (memoryStore.users.some(u => u.id !== userId && u.email.toLowerCase() === normNew)) {
+      return { ok: false, status: 'taken' };
+    }
+    const ttlMs = Number(process.env.EMAIL_CHANGE_TTL_MS || 30 * 60 * 1000);
+    const token = this._issueAuthToken({ type: 'email_change', userId, email: normNew, ttlMs });
+    return { ok: true, token, email: normNew };
+  },
+
+  // Confirm an email change: apply the new address, mark it verified, and bump
+  // token_version (the login identity changed, so re-authenticate elsewhere).
+  async confirmEmailChange(rawToken) {
+    const rec = this._consumeAuthToken(rawToken, 'email_change');
+    if (!rec) return { ok: false, status: 'invalid' };
+    const user = memoryStore.users.find(u => u.id === rec.userId);
+    if (!user) return { ok: false, status: 'invalid' };
+    const normNew = (rec.email || '').toLowerCase();
+    // Guard again at confirm time in case the address was taken meanwhile.
+    if (memoryStore.users.some(u => u.id !== user.id && u.email.toLowerCase() === normNew)) {
+      return { ok: false, status: 'taken' };
+    }
+    user.email = normNew;
+    user.email_verified = true;
+    user.token_version = (Number.isFinite(user.token_version) ? user.token_version : 0) + 1;
+    await persistUserRow(user);
+    return { ok: true, user: sanitizeUser(user) };
+  },
+
   async forgotPassword(email) {
-    // NOTE: the actual reset-token issue + delivery is handled by the
-    // password-reset module once an email transport is configured. This keeps
-    // the uniform, non-enumerating response regardless.
+    // Retained for backward compatibility; the route now uses
+    // createPasswordResetToken + the mailer. Uniform, non-enumerating response.
     return {
       success: true,
       message: 'If an account exists for that address, password reset instructions have been sent.'
