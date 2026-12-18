@@ -363,3 +363,18 @@ DROP POLICY IF EXISTS "notifications_open_policy" ON public.notifications;
 DROP POLICY IF EXISTS "notifications_service_only" ON public.notifications;
 CREATE POLICY "notifications_service_only" ON public.notifications FOR ALL USING (false) WITH CHECK (false);
 
+
+
+-- ------------------------------------------------------------------------------
+-- 13. SERVICE-ROLE GRANTS
+-- ------------------------------------------------------------------------------
+-- RLS above denies every role by policy. The backend connects with the
+-- service_role key, which BYPASSES RLS, but it still needs table-level GRANTs
+-- to read and write. Supabase normally grants these automatically; we restate
+-- them explicitly so a fresh setup (or a project where the defaults were
+-- revoked) always lets the server read/write, hydrate and mirror, while anon
+-- and authenticated remain blocked by the policies above.
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;
