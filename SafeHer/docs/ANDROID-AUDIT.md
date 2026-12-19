@@ -277,3 +277,84 @@ Tiles actually rendering, search results plotting, GPS-driven turn-by-turn
 advancing, reroute firing on a real detour, voice being audible, and the arrival
 trigger — all require a physical device / emulator and are out of scope for this
 container. No `[device]` claim is made for any of them.
+
+---
+
+## 9. Phase 5 — SOS (audit; honest, one latent risk flagged)
+
+SOS is shared React code; on Android the one-tap path sends SMS directly from the
+SIM via `cordova-sms-plugin`. The audit found the honesty guarantees intact.
+Verification is `[code]`/`[build]`; real SMS leaving a SIM needs a device.
+
+### Delivery honesty — "never show Delivered without actual confirmation" ✅
+
+Per-contact status labels (`components/DeliveryStatus.tsx`) are honest:
+
+| State | When set | Label shown |
+|---|---|---|
+| `idle` | default | "Not sent" |
+| `invalid` | no usable number | "Check phone number" |
+| `preparing` | before send | "Preparing link…" |
+| `queued` | waiting in WhatsApp queue | "Waiting to open WhatsApp" |
+| `pending` | WhatsApp opened, not confirmed | "Awaiting your confirmation" |
+| `sms` | plugin success = handed to carrier | **"SMS submitted · Delivery unknown"** |
+| `sent` | user self-confirms after WhatsApp | **"Sent by you · Delivery unknown"** |
+
+- A native SMS success means the message was **handed to the carrier**
+  (`SmsManager`), which returns no delivery receipt to the app — so the UI says
+  "submitted · Delivery unknown", never "delivered". `[code]`
+- The toast is equally honest: "SOS text sent automatically to N contact(s)… (M
+  unsent.)" counts only carrier hand-offs. `[code]`
+
+**Latent risk (flagged, not changed):** a `delivered` → green "Delivered" state is
+*defined* in `DeliveryStatus.tsx` but is **never assigned anywhere** (grep
+confirms the only other reference, `SOSCenter.tsx:722`, merely *reads* it for
+button text). So "Delivered" can never render today. Because there is no delivery
+receipt available from SMS or WhatsApp, this dead state should be **removed** so a
+future edit cannot wire it up by accident. `DeliveryStatus.tsx` is shared web UI,
+so per the working rules this is left for coordination with Codex rather than
+changed unilaterally in the Android pass.
+
+### Practice / drill mode is fully isolated ✅
+
+- Drill sessions start with `contactIds: []` — no contact is ever attached
+  (`ensureSession(practice=true)`). `[code]`
+- `handleEmergency` and `busy` both short-circuit on `drill`, so the SMS path
+  (`alertAllBySms`) cannot run during practice. `[code]`
+- Entering practice clears any prior delivery state (`setDelivery({})`). `[code]`
+
+### Duplicate prevention ✅
+
+`busy = starting || stopping || stopFailed || drill`; every send entry point
+(`alertAllBySms`, WhatsApp single/all, `sendToNext`) returns early while busy, and
+the SMS loop sends exactly once per reachable contact. `[code]`
+
+### Automated-testing safety — "no real emergency messages in tests" ✅
+
+- No test references `sendSmsDirect`, `alertAllBySms`, or the SOS send path. `[code]`
+- `isSmsAvailable()` is false outside a Capacitor native WebView (no `window.sms`),
+  so even an accidental call is a no-op; WhatsApp uses `window.open`, a no-op under
+  the test runner. `[build]` (18/18 client tests pass without sending anything).
+
+### Permissions
+
+`SEND_SMS` is declared (patch-android.mjs) and present in the APK (Phases 1/7);
+the plugin requests it at first send and a denial surfaces as "SMS permission
+denied. Choose WhatsApp or call 112." `[build]`
+
+### Locked-screen behaviour — honest limitation
+
+- Once SOS is triggered, the SMS hand-off completes regardless of the screen
+  locking, and live-location sharing keeps running under the Phase 3 foreground
+  service. `[code]`
+- SOS must still be **triggered from the app in the foreground** (open app → tap
+  SOS). There is no lock-screen shortcut/widget to start SOS while locked; that
+  would need a separate native quick-settings tile / lock-screen action and is
+  **not** implemented. Documented as a limitation, not claimed as working.
+
+### Needs device verification (Phase 8)
+
+A real SMS leaving the SIM, the `SEND_SMS` runtime-permission prompt, the carrier
+hand-off callback, and WhatsApp deep-linking all require a physical device with a
+SIM. No `[device]` claim is made. Per the standing rule, **no real emergency SMS
+was sent** during this audit.
