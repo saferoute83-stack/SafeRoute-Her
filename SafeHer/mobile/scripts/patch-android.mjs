@@ -20,9 +20,22 @@ const here = dirname(fileURLToPath(import.meta.url));
 const manifestPath = join(here, '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
 
 const PERMISSIONS = [
+  // SOS: one-tap SMS from the SIM (cordova-sms-plugin declares only the feature).
   'android.permission.SEND_SMS',
+  // Foreground location for the WebView's navigator.geolocation (live share / SOS).
   'android.permission.ACCESS_FINE_LOCATION',
   'android.permission.ACCESS_COARSE_LOCATION',
+  // Phase 3 — keep tracking during an active journey / live share when the screen
+  // is locked, via a foreground service with a persistent notification
+  // (@capacitor-community/background-geolocation). ACCESS_BACKGROUND_LOCATION and
+  // FOREGROUND_SERVICE_LOCATION are Play-sensitive and only used while the user
+  // has an active share/navigation running; the service + notification stop the
+  // instant the user ends it.
+  'android.permission.ACCESS_BACKGROUND_LOCATION',
+  'android.permission.FOREGROUND_SERVICE',
+  'android.permission.FOREGROUND_SERVICE_LOCATION',
+  // Android 13+: show the persistent tracking notification and (Phase 6) reminders.
+  'android.permission.POST_NOTIFICATIONS',
 ];
 
 if (!existsSync(manifestPath)) {
