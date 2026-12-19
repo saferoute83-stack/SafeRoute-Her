@@ -125,12 +125,41 @@ needs a device + the Console step (not verifiable in this container).
 
 ---
 
-## 3. Phase 2 — email deep links (optional polish)
-Password-reset / verify emails link to the website. To open them in the app,
-add an `intent-filter` (App Links) + `assetlinks.json` on the backend host.
-Claude can add the manifest side in `mobile/`; the `.well-known/assetlinks.json`
-is a backend/Render item for Codex. Low priority — links currently work via the
-website.
+## 3. Phase 2 — email deep links (App Links)  ✅ APP SIDE WIRED · ⬅ needs 1 backend file
+
+Password-reset / verify / confirm-email-change emails link to the backend host
+(`/reset-password?token=…`, `/verify-email?token=…`, `/confirm-email-change?token=…`).
+The app side is now wired so those links open **in the app**:
+
+- Manifest: an App Links `intent-filter` (`autoVerify="true"`, `https`,
+  host `safeher-route.onrender.com`, the three paths) is injected by
+  `patch-android.mjs` (override the host with `DEEPLINK_HOST` at build time).
+- `mobile/native/native-deeplink-bridge.js` catches the opened URL via
+  `@capacitor/app` (`getLaunchUrl` cold start, `appUrlOpen` warm) and publishes
+  `{ path, token }`; `client/src/main.tsx` renders `EmailAction` from it. No-op /
+  unchanged on the web.
+
+**The one backend item for Codex** — serve the Digital Asset Links file so Android
+verifies the app owns the host:
+
+- Path (exactly): `https://safeher-route.onrender.com/.well-known/assetlinks.json`
+- Content: `docs/assetlinks.json` in this repo (ready to copy). It must be served
+  with `Content-Type: application/json`, over HTTPS, with **no** redirect.
+- The fingerprint already in that file is **this build pipeline's debug keystore**
+  SHA-256, so deep links work with the debug APKs Claude ships from here. Add more
+  entries to the `sha256_cert_fingerprints` array for:
+  - your own debug keystore if you rebuild elsewhere
+    (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android`),
+  - the **release** signing key (Phase 8), and
+  - if using Google Play App Signing, the SHA-256 Play Console shows for the app.
+
+Until `assetlinks.json` is deployed and verified, the links **fall back to the
+website** (unchanged behaviour) — nothing breaks. After deploying, verify with:
+`https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://safeher-route.onrender.com&relation=delegate_permission/common.handle_all_urls`.
+
+Build-verified: merged APK manifest carries the App Links filter (autoVerify, all
+3 paths); bridge injected. On-device verification needs the deployed file + a
+device (not possible in this container).
 
 ---
 

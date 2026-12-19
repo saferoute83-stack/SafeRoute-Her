@@ -34,6 +34,7 @@ const NATIVE_SCRIPTS = [
   'native-geo-bridge.js',   // window.SafeHerBgGeo (background location)
   'native-notify-bridge.js', // window.SafeHerNotify (local notifications)
   'native-google-auth-bridge.js', // window.SafeHerGoogleAuth (native Google Sign-In)
+  'native-deeplink-bridge.js', // email App Links -> in-app EmailAction routing
   'native-init.js',         // back button, status bar, keyboard, splash, safe-area
 ];
 

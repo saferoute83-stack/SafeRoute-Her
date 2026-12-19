@@ -110,6 +110,40 @@ if (!/android:usesCleartextTraffic=/.test(xml)) {
   changes.push('usesCleartextTraffic=false');
 }
 
+// Phase 2 — email deep links (Android App Links). Let reset-password /
+// verify-email / confirm-email-change links open in the app instead of the
+// browser. autoVerify requires a matching /.well-known/assetlinks.json on the
+// host (served by the backend — see docs/ANDROID-INTEGRATION-FOR-CODEX.md); until
+// that is deployed the links simply fall back to the website, so nothing breaks.
+// The host defaults to the production backend and can be overridden with
+// DEEPLINK_HOST when building for another environment.
+const DEEPLINK_MARKER = '<!-- safeher-deeplinks -->';
+if (!xml.includes(DEEPLINK_MARKER)) {
+  const host = (process.env.DEEPLINK_HOST || 'safeher-route.onrender.com').trim();
+  const paths = ['/reset-password', '/verify-email', '/confirm-email-change'];
+  const dataLines = paths
+    .map((p) => `                <data android:scheme="https" android:host="${host}" android:path="${p}" />`)
+    .join('\n');
+  const filter =
+    `            ${DEEPLINK_MARKER}\n` +
+    `            <intent-filter android:autoVerify="true">\n` +
+    `                <action android:name="android.intent.action.VIEW" />\n` +
+    `                <category android:name="android.intent.category.DEFAULT" />\n` +
+    `                <category android:name="android.intent.category.BROWSABLE" />\n` +
+    `${dataLines}\n` +
+    `            </intent-filter>`;
+  // Insert right after the LAUNCHER intent-filter (the first one), inside MainActivity.
+  const anchor = '</intent-filter>';
+  const idx = xml.indexOf(anchor);
+  if (idx !== -1) {
+    const at = idx + anchor.length;
+    xml = `${xml.slice(0, at)}\n\n${filter}${xml.slice(at)}`;
+    changes.push(`deep-link App Links (${host})`);
+  } else {
+    console.warn('[patch-android] No <intent-filter> anchor found — deep links not added.');
+  }
+}
+
 if (changes.length === 0) {
   console.log('[patch-android] Manifest already patched — nothing to do.');
   process.exit(0);
