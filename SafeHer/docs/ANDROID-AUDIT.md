@@ -357,3 +357,25 @@ A real SMS leaving the SIM, the `SEND_SMS` runtime-permission prompt, the carrie
 hand-off callback, and WhatsApp deep-linking all require a physical device with a
 SIM. No `[device]` claim is made. Per the standing rule, **no real emergency SMS
 was sent** during this audit.
+
+---
+
+## 10. Phase 8 — Release prep (tests, debug APK, signed-AAB pipeline)
+
+- **Tests (actual):** client 18/18, server 108/108 → **126/126 pass**, 0 fail.
+  All unit/simulated (Node test runner); no emulator/device tests run or claimed.
+  (A fresh worktree first showed 7 server failures — purely a missing
+  `@supabase/supabase-js`; they pass after `npm --prefix server install`.)
+- **Debug APK:** build-verified — `org.safeher.route` v1.0, minSdk22/targetSdk34,
+  ~5.8 MB, 8 Capacitor plugins, all 5 native bridges injected.
+- **Signed release AAB pipeline:** `patch-android.mjs` now injects a release
+  `signingConfig` that reads `android/keystore.properties` (git-ignored). Proven
+  end-to-end: `./gradlew bundleRelease` produced a **signed** `app-release.aab`
+  (~4.3 MB) using a throwaway keystore that was then deleted — **no keystore,
+  password or signed artifact is committed**. `mobile/.gitignore` also blocks
+  `*.jks`/`*.keystore`/`keystore.properties`.
+- **Docs:** `ANDROID-RELEASE.md` (keytool + signing + Play App Signing steps) and
+  `ANDROID-DELIVERABLES.md` (completed features, blockers, test results, Codex
+  backend items, commit list, **Google Play readiness checklist**).
+- **Not done (needs device / owner credentials):** physical-device test matrix,
+  real release signing, Google Cloud Console + `assetlinks.json` deployment, FCM.

@@ -28,6 +28,7 @@ import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const manifestPath = join(here, '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
+const gradlePath = join(here, '..', 'android', 'app', 'build.gradle');
 
 const PERMISSIONS = [
   // SOS: one-tap SMS from the SIM (cordova-sms-plugin declares only the feature).
@@ -146,8 +147,61 @@ if (!xml.includes(DEEPLINK_MARKER)) {
 
 if (changes.length === 0) {
   console.log('[patch-android] Manifest already patched — nothing to do.');
-  process.exit(0);
+} else {
+  writeFileSync(manifestPath, xml);
+  console.log(`[patch-android] Applied: ${changes.join('; ')}.`);
 }
 
-writeFileSync(manifestPath, xml);
-console.log(`[patch-android] Applied: ${changes.join('; ')}.`);
+// Phase 8 — release signing. Add a release signingConfig that reads credentials
+// from android/keystore.properties when it exists. NO keystore or password is
+// ever stored in the repo: keystore.properties and the android/ project are
+// git-ignored, and the user drops their own keystore in locally (see
+// docs/ANDROID-RELEASE.md). Without the file, `bundleRelease` still builds (an
+// UNSIGNED artifact), so this never breaks CI/debug builds.
+if (existsSync(gradlePath)) {
+  let gradle = readFileSync(gradlePath, 'utf8');
+  const gradleChanges = [];
+  const SIGNING_MARKER = '// safeher-signing';
+
+  if (!gradle.includes(SIGNING_MARKER)) {
+    // 1) Load keystore.properties (if present) at the top of the file.
+    const loader =
+      `${SIGNING_MARKER}\n` +
+      `def keystorePropertiesFile = rootProject.file("keystore.properties")\n` +
+      `def keystoreProperties = new Properties()\n` +
+      `if (keystorePropertiesFile.exists()) {\n` +
+      `    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))\n` +
+      `}\n`;
+    gradle = gradle.replace(
+      /apply plugin: 'com\.android\.application'\n/,
+      (m) => `${m}\n${loader}`,
+    );
+
+    // 2) Add a signingConfigs block just before buildTypes.
+    const signingBlock =
+      `    signingConfigs {\n` +
+      `        release {\n` +
+      `            if (keystorePropertiesFile.exists()) {\n` +
+      `                storeFile file(keystoreProperties['storeFile'])\n` +
+      `                storePassword keystoreProperties['storePassword']\n` +
+      `                keyAlias keystoreProperties['keyAlias']\n` +
+      `                keyPassword keystoreProperties['keyPassword']\n` +
+      `            }\n` +
+      `        }\n` +
+      `    }\n`;
+    gradle = gradle.replace(/\n(\s*)buildTypes \{/, `\n${signingBlock}$1buildTypes {`);
+
+    // 3) Apply the release signingConfig (only when the keystore is configured).
+    gradle = gradle.replace(
+      /(release \{\n\s*)minifyEnabled false/,
+      `$1if (keystorePropertiesFile.exists()) { signingConfig signingConfigs.release }\n            minifyEnabled false`,
+    );
+
+    gradleChanges.push('release signingConfig (reads android/keystore.properties)');
+  }
+
+  if (gradleChanges.length) {
+    writeFileSync(gradlePath, gradle);
+    console.log(`[patch-android] build.gradle: ${gradleChanges.join('; ')}.`);
+  }
+}
