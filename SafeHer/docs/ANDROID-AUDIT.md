@@ -306,14 +306,13 @@ Per-contact status labels (`components/DeliveryStatus.tsx`) are honest:
 - The toast is equally honest: "SOS text sent automatically to N contact(s)… (M
   unsent.)" counts only carrier hand-offs. `[code]`
 
-**Latent risk (flagged, not changed):** a `delivered` → green "Delivered" state is
-*defined* in `DeliveryStatus.tsx` but is **never assigned anywhere** (grep
-confirms the only other reference, `SOSCenter.tsx:722`, merely *reads* it for
-button text). So "Delivered" can never render today. Because there is no delivery
-receipt available from SMS or WhatsApp, this dead state should be **removed** so a
-future edit cannot wire it up by accident. `DeliveryStatus.tsx` is shared web UI,
-so per the working rules this is left for coordination with Codex rather than
-changed unilaterally in the Android pass.
+**Latent risk — now fixed (commit `2e60ae7`, with approval):** a `delivered` →
+green "Delivered" state was *defined* in `DeliveryStatus.tsx` but **never assigned
+anywhere** (the only other reference, `SOSCenter.tsx:722`, merely *read* it for
+button text). Because neither SMS nor WhatsApp returns a delivery receipt, the
+state was removed (and the unused `CheckCheck` icon), so no future edit can wire
+up a "Delivered" label without an actual confirmation. No behavioural change — the
+state was unreachable. Shared web + Android; done with the owner's go-ahead.
 
 ### Practice / drill mode is fully isolated ✅
 
