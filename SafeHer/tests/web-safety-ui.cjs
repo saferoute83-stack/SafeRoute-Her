@@ -49,6 +49,7 @@ async function exercise(browser, width, height, mode) {
       id: String(id), name: 'Test ' + id, phone: '+1202555010' + id, is_active: true
     }));
     if (path === '/api/share') Object.assign(json, {token: 'fixture', trackingUrl: 'https://example.invalid/t/fixture'});
+    if (path.endsWith('/stop')) json.confirmed = true;
     if (path.endsWith('/stop') && ++stopAttempts === 1) return route.fulfill({status:503, json:{success:false}});
     if (path === '/api/geo/reverse') json.place = {city:'Chennai'};
     if (path === '/api/geo/search') json.results = [{name: 'Tower Park', lat: 13.09, lng: 80.21}];

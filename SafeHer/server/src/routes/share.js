@@ -16,7 +16,7 @@ export function createShareRouter(io) {
   const router = Router();
 
   // CREATE a sharing session (authenticated owner).
-  router.post('/', authenticate, (req, res) => {
+  router.post('/', authenticate, async (req, res) => {
     try {
       const { destination, contactIds, drill, notifyOnArrival } = req.body || {};
       const session = db.createShareSession(req.user.sub, {
@@ -26,6 +26,10 @@ export function createShareRouter(io) {
         drill,                 // practice run — tracked, but the client must not message contacts
         notifyOnArrival        // user consent for a safe-arrival notification
       });
+      if (!await db.confirmShareWrite(session)) {
+        db.stopShareSession(session.token, req.user.sub);
+        return res.status(503).json({ success: false, error: 'Could not start a tracking link. Try again.' });
+      }
       // Build an absolute tracking URL from the request so it works on LAN/phones.
       const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
       const host = req.headers['x-forwarded-host'] || req.get('host');
@@ -58,12 +62,15 @@ export function createShareRouter(io) {
   });
 
   // UPDATE location (authenticated owner only).
-  router.post('/:token/location', authenticate, (req, res) => {
+  router.post('/:token/location', authenticate, async (req, res) => {
     const { lat, lng, accuracy, address, battery } = req.body || {};
     const result = db.updateShareLocation(req.params.token, req.user.sub, { lat, lng, accuracy, address, battery });
 
     if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Session not found.' });
     if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You do not own this sharing session.' });
+    if (result.session?.active === false && !await db.confirmShareWrite(result.session)) {
+      return res.status(503).json({ success: false, status: 'stop_unconfirmed', error: 'Retry stopping this link.' });
+    }
     if (result.status === 'ended') return res.status(410).json({ success: false, status: 'ended', error: 'This session has ended.' });
     if (result.status === 'bad_fix') return res.status(400).json({ success: false, error: 'Invalid GPS coordinates.' });
 
@@ -94,15 +101,18 @@ export function createShareRouter(io) {
   });
 
   // STOP sharing (authenticated owner only).
-  router.post('/:token/stop', authenticate, (req, res) => {
+  router.post('/:token/stop', authenticate, async (req, res) => {
     const result = db.stopShareSession(req.params.token, req.user.sub, 'manual');
     if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Session not found.' });
     if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You do not own this sharing session.' });
 
+    if (!await db.confirmShareWrite(result.session)) {
+      return res.status(503).json({ success: false, status: 'stop_unconfirmed', error: 'Retry stopping this link.' });
+    }
     if (io) {
       io.to(`track_${req.params.token}`).emit('track_ended', { token: req.params.token, stoppedReason: 'manual' });
     }
-    res.json({ success: true, message: 'Sharing stopped.' });
+    res.json({ success: true, confirmed: true, message: 'Sharing stopped.' });
   });
 
   return router;

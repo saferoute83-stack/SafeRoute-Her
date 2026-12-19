@@ -95,7 +95,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
         <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center">
           <div className="inline-block w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4"></div>
           <p role="status" className="text-sm font-semibold text-slate-700">Finding {travelModes[mode].title.toLowerCase()} routes…</p>
-          <p className="text-xs text-slate-400 mt-1">Finding roads and nearby safety facilities along the way.</p>
+          <p className="text-xs text-slate-600 mt-1">Finding roads and nearby safety facilities along the way.</p>
         </div>
       </div>
     );
@@ -111,7 +111,9 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
           <h2 className="text-lg font-bold text-slate-900">{travelModes[mode].title} routes are unavailable</h2>
           <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
             {routeStatus.modeUnavailable
-              ? 'We couldn’t verify directions for this travel mode. Choose another mode or edit your trip.'
+              ? mode === 'walk'
+                ? 'We couldn’t confirm a pedestrian route. Driving directions may include roads without footpaths. Choose another travel mode or change the start or destination.'
+                : 'We couldn’t verify directions for this travel mode. Choose another mode or edit your trip.'
               : routeStatus.message || 'Check your connection and try again in a moment.'}
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">

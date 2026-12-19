@@ -1,3 +1,4 @@
+import { ActionFeedback } from './ActionFeedback';
 import { useState, type ReactNode } from 'react';
 import { ArrowUp, Bookmark, Trash2, X } from 'lucide-react';
 import { FormDialog } from './FormDialog';
@@ -22,16 +23,26 @@ export default function SavedTrips({ data, trip, refresh, onClose, plan, contact
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  async function run(action: Task, message = '') {
+  const [retry, setRetry] = useState<{action: Task | null; message: string} | null>(null);
+  async function run(action: Task | null, message = '') {
     if (busy) return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await action();
-      if (!await refresh()) setError('Could not refresh your list. Reopen it to check your changes.');
-      else setNotice(message);
-    } catch { setError('Could not save this change. Please try again.'); }
+      if (action) await action();
+      // If the write succeeded, retry just the read to avoid duplicating the trip.
+      if (!await refresh()) {
+        setError('Your change was saved, but we couldn’t refresh the list.');
+        setRetry({action: null, message});
+      } else {
+        setNotice(message);
+        setRetry(null);
+      }
+    } catch {
+      setError('Couldn’t confirm this change. Check your connection and try again.');
+      setRetry({action, message});
+    }
     finally { setBusy(false); }
   }
   function row(id: string, label: string, to: SavedPlace, remove?: Task, from?: SavedPlace, mode?: string, extra?: string) {
@@ -84,16 +95,28 @@ export default function SavedTrips({ data, trip, refresh, onClose, plan, contact
           <h2 className="flex-1 text-lg font-bold text-slate-950" id="trips-title">{trip ? 'Save this trip' : 'My routes & places'}</h2>
           <button type="button" className="grid h-11 w-11 place-items-center rounded-full hover:bg-brand-50" onClick={onClose} aria-label="Close saved trips"><X size={20} /></button>
         </div>
-        {error && <p role="alert" className="text-red-700">{error}</p>}
-        <p role="status" className="font-medium text-brand-800">{busy ? 'Updating…' : notice}</p>
+        {error && retry && <ActionFeedback kind="error">
+          <p>{error}</p>
+          <button type="button" className="min-h-11 font-semibold underline" onClick={() => run(retry.action, retry.message)}>
+            {retry.action ? 'Retry save' : 'Refresh list'}
+          </button>
+        </ActionFeedback>}
+        {busy ? <ActionFeedback kind="pending">Updating…</ActionFeedback>
+          : notice && <ActionFeedback kind="success">{notice}</ActionFeedback>}
         {data && prefs ? <fieldset disabled={busy} className="min-w-0">
           {trip && <div className="my-3 space-y-2 rounded-xl bg-brand-50 p-3">
             <p className="break-words font-semibold text-slate-950">{nameOf(trip.origin)} → {nameOf(trip.destination)}</p>
             <p className="text-xs">Saved routes store both endpoints and travel mode. Directions are recalculated each time.</p>
             <div className="grid grid-cols-2 gap-2">
-              <button className="rounded-xl bg-brand-700 p-3 font-semibold text-white" type="button" onClick={() => run(() => store.addRoute({...trip,label:nameOf(trip.destination)}), 'Route saved.')}>Save route</button>
+              <button className="rounded-xl bg-brand-700 p-3 font-semibold text-white" type="button" onClick={() => {
+                const requestId = crypto.randomUUID();
+                void run(() => store.addRoute({...trip,label:nameOf(trip.destination)}, requestId), 'Route saved.');
+              }}>Save route</button>
               <button className="rounded-xl border border-slate-300 bg-white p-3 font-semibold text-brand-800" type="button"
-                onClick={() => run(() => store.addFavorite(trip.destination), 'Favourite added.')}>Add favourite</button>
+                onClick={() => {
+                  const requestId = crypto.randomUUID();
+                  void run(() => store.addFavorite(trip.destination, requestId), 'Favourite added.');
+                }}>Add favourite</button>
               {(['home','work'] as const).map(kind => <button key={kind} type="button" className="min-h-11 font-semibold text-brand-800 underline"
                 onClick={() => {
                   if (data.places[kind] && !window.confirm('Replace your saved ' + kind + ' address?')) return;

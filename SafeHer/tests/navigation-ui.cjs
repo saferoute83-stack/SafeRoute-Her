@@ -89,6 +89,7 @@ async function exercise(browser, width, height, dark) {
   await dest.fill('Tower Park');
   await dest.press('Enter');
   await page.getByText('Walking routes are unavailable').waitFor();
+  await page.getByText(/couldn’t confirm a pedestrian route/).waitFor();
   assert.equal(await cards.count(),0);
   assert.equal(await button('Start Navigation').count(),0);
   await photo('unavailable');

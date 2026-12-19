@@ -168,7 +168,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   function handleEmergency(action: EmergencyAction) {
     onCloseModal();
     onNavigate('sos');
-    if (starting || stopping || drill) return;
+    if (starting || stopping || stopFailed || drill) return;
     if (action === 'sms') {
       if (isSmsAvailable()) void alertAllBySms();
       else showToast('SMS unavailable. Choose WhatsApp or call 112.');
@@ -214,6 +214,12 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           lat: fix.coords.latitude, lng: fix.coords.longitude, accuracy: Math.ceil(fix.coords.accuracy)
         }, controller.signal);
         if (stopped || !mounted.current) return;
+        if (result.status === 'stop_unconfirmed') {
+          stopWatching();
+          setQueue(null);
+          setStopFailed(true);
+          return;
+        }
         if (result.active === false) {
           const offer = result.arrived && session.notifyOnArrival === true && result.notifyOnArrival !== false &&
             !session.drill && !result.drill;
@@ -285,6 +291,12 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       if (!mounted.current || !!session.drill !== practice) throw new Error();
       if (practice) { setDelivery({}); setQueue(null); }
       const result = await api.updateShareLocation(session.token, fix);
+      if (result.status === 'stop_unconfirmed') {
+        stopWatching();
+        setShare(session);
+        setStopFailed(true);
+        throw new Error();
+      }
       if (result.active === false || !mounted.current) {
         finishSharing();
         throw new Error();
@@ -451,6 +463,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     if (!share || stopping) return;
     // Stop transmitting locally on the first tap, even if the network is down.
     stopWatching();
+    setQueue(null);
     setStopping(true);
     try {
       await api.stopShare(share.token);
@@ -493,17 +506,19 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       onShare={handleEmergency} onClose={onCloseModal}
       onContacts={() => { onCloseModal(); onNavigate('contacts'); }} busy={busy} />}
     {share && (
-      <div className="sharing-strip sticky top-[57px] lg:top-[81px] z-40 flex items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50 px-3 py-2 sm:px-6">
-        <div role="status" className="min-w-0 text-xs text-slate-800">
-          <p className="font-bold">{stopFailed ? 'Stop unconfirmed. The link may still work.'
-            : stopping ? 'Stopping sharing…' : drill ? (paused ? 'Practice paused' : 'Practice only · No messages')
+      <div className={'sharing-strip sticky top-[57px] lg:top-[81px] z-40 flex items-center justify-between gap-2 border-b px-3 py-2 sm:px-6 ' +
+        (stopFailed && !stopping ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50')}>
+        <div role={stopFailed && !stopping ? 'alert' : 'status'} className="min-w-0 text-xs text-slate-800">
+          <p className="font-bold">{stopping ? 'Confirming stop…' : stopFailed ? 'Stop unconfirmed. The link may still work.'
+            : drill ? (paused ? 'Practice paused' : 'Practice only · No messages')
             : paused ? 'Location updates paused' : 'Live location sharing is on'}</p>
-          {updated && <p>Last update {updated.toLocaleTimeString()}</p>}
+          {(stopping || stopFailed) && <p>This device has stopped sending your location.</p>}
+          {updated && !stopping && !stopFailed && <p>Last update {updated.toLocaleTimeString()}</p>}
           {!visible && <button type="button" onClick={() => onNavigate('sos')} className="font-semibold underline">View SOS</button>}
         </div>
         <button type="button" disabled={stopping || starting} onClick={handleStopSharing}
           className="min-h-11 shrink-0 rounded-xl bg-red-600 px-3 text-xs font-bold text-white disabled:opacity-60">
-          {stopFailed ? 'Retry stop' : drill ? 'End practice' : 'Stop Sharing'}
+          {stopping ? 'Stopping…' : stopFailed ? 'Retry stop' : drill ? 'End practice' : 'Stop Sharing'}
         </button>
       </div>
     )}

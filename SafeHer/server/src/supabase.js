@@ -129,18 +129,29 @@ function mergePersonalization(stored) {
   };
 }
 
-// Serialize overlapping saves for one owner in this server process so two
-// rapid requests cannot both claim the last available contact slot.
+// Keep writes ordered per owner or tracking link in this server process.
+// A failed operation releases the queue for the next attempt.
 const contactWrites = new Map();
-async function withContactWrite(owner, operation) {
-  const previous = contactWrites.get(owner) ?? Promise.resolve();
+const shareWrites = new Map();
+const lastShareWrite = new WeakMap();
+const tripWrites = new Map();
+async function queuedWrite(queue, owner, operation) {
+  const previous = queue.get(owner) ?? Promise.resolve();
   const write = previous.then(operation, operation);
-  contactWrites.set(owner, write);
+  queue.set(owner, write);
   try {
     return await write;
   } finally {
-    if (contactWrites.get(owner) === write) contactWrites.delete(owner);
+    if (queue.get(owner) === write) queue.delete(owner);
   }
+}
+
+// An interrupted response may have followed a successful insert. Reuse the
+// same per-item ID on retry so the user never gets a duplicate.
+function tripItemId(prefix, requestId) {
+  const uuid = typeof requestId === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId);
+  return prefix + '-' + (uuid ? requestId : crypto.randomUUID());
 }
 
 export let supabase = null;
@@ -472,7 +483,7 @@ export const db = {
   },
 
   async addContact(userId, contact) {
-    return withContactWrite(userId, async () => {
+    return queuedWrite(contactWrites, userId, async () => {
       const existing = await this.getContacts(userId);
       if (existing.length >= MAX_TRUSTED_CONTACTS) {
         throw Object.assign(new Error('You can save a maximum of 5 trusted contacts.'), { code: 'CONTACT_LIMIT' });
@@ -687,7 +698,16 @@ export const db = {
       expires_at: new Date(session.expiresAt).toISOString(),
       updated_at: new Date(session.updatedAt || now).toISOString()
     };
-    void mirror('persistShareSession', (s) => s.from('share_sessions').upsert(row));
+    // Serialize fixes and stops per link. A slow earlier fix must never
+    // overwrite a confirmed stop. Keep promises out of the stored session.
+    const write = queuedWrite(shareWrites, row.token, () =>
+      mirror('persistShareSession', (s) => s.from('share_sessions').upsert(row)));
+    lastShareWrite.set(session, write);
+  },
+
+  async confirmShareWrite(session) {
+    const result = await lastShareWrite.get(session);
+    return result?.ok === true && (!result.skipped || process.env.NODE_ENV !== 'production');
   },
 
   getShareSession(token) {
@@ -814,7 +834,8 @@ export const db = {
       const reference = s.endedAt || s.updatedAt || s.createdAt;
       if (!s.active && reference < cutoff) {
         delete memoryStore.shareSessions[token];
-        void mirror('purgeShareSession', (sb) => sb.from('share_sessions').delete().eq('token', token));
+        void queuedWrite(shareWrites, token, () =>
+          mirror('purgeShareSession', (sb) => sb.from('share_sessions').delete().eq('token', token)));
         purged++;
       }
     }
@@ -1183,9 +1204,6 @@ export const db = {
     };
   },
 
-  // Permanent, irreversible account deletion. Removes the user and ALL of their
-  // own data from memory and (best-effort) from the database. Never touches
-  // anyone else's records.
   // --- Phase 5: saved routes & personalization ------------------------------
   // Every method is scoped to the caller's own userId (the route passes
   // req.user.sub), so one user can never read or change another's data.
@@ -1199,17 +1217,36 @@ export const db = {
     return memoryStore.personalizationByUser[userId];
   },
 
-  // Best-effort write-through of the whole document to the database. The
-  // in-memory store stays authoritative; a mirror failure never breaks a request.
-  _persistPersonalization(userId) {
-    const data = memoryStore.personalizationByUser[userId];
-    if (!data) return;
-    void mirror('personalization', (sb) =>
-      sb.from('user_personalization').upsert(
-        { user_id: userId, data, updated_at: new Date().toISOString() },
-        { onConflict: 'user_id' }
-      )
-    );
+  // Routes, favourites and settings share a single JSON document. Serialize
+  // each owner's updates and expose a new snapshot only after the write succeeds.
+  _editPersonalization(userId, edit) {
+    return queuedWrite(tripWrites, userId, async () => {
+      const unavailable = { ok: false, status: 'unavailable' };
+      let draft;
+      if (supabase) {
+        // Startup hydration may still be running. Never overwrite earlier trips
+        // with a new, empty document if we cannot read the current one.
+        try {
+          const { data, error } = await supabase.from('user_personalization')
+            .select('data').eq('user_id', userId).maybeSingle();
+          if (error) return unavailable;
+          draft = mergePersonalization(data?.data);
+        } catch { return unavailable; }
+      } else {
+        if (process.env.NODE_ENV === 'production') return unavailable;
+        draft = structuredClone(this._getPersonalization(userId));
+      }
+      const result = edit(draft);
+      if (!result.ok) return result;
+      if (!result.skipped && supabase) {
+        const saved = await mirror('personalization', (s) => s.from('user_personalization')
+          .upsert({ user_id: userId, data: draft, updated_at: new Date().toISOString() },
+            { onConflict: 'user_id' }));
+        if (!saved.ok) return unavailable;
+      }
+      memoryStore.personalizationByUser[userId] = draft;
+      return result;
+    });
   },
 
   // Read the full personalization document (used by the UI to hydrate once).
@@ -1221,31 +1258,34 @@ export const db = {
   getSavedRoutes(userId) {
     return this._getPersonalization(userId).savedRoutes;
   },
-  addSavedRoute(userId, { label, origin, destination, mode } = {}) {
-    const o = normalizePlace(origin, { requireCoord: true });
-    const d = normalizePlace(destination, { requireCoord: true });
-    if (!o || !d) return { ok: false, status: 'bad_endpoints' };
-    const p = this._getPersonalization(userId);
-    const row = {
-      id: 'route-' + crypto.randomUUID(),
-      label: clampStr(label, 120) || `${o.label || 'Start'} → ${d.label || 'Destination'}`,
-      origin: o,
-      destination: d,
-      mode: ['car', 'two_wheeler', 'walk'].includes(mode) ? mode : 'car',
-      created_at: new Date().toISOString()
-    };
-    p.savedRoutes.unshift(row);
-    if (p.savedRoutes.length > SAVED_ROUTES_MAX) p.savedRoutes.length = SAVED_ROUTES_MAX;
-    this._persistPersonalization(userId);
-    return { ok: true, route: row };
+  addSavedRoute(userId, { label, origin, destination, mode, requestId } = {}) {
+    return this._editPersonalization(userId, p => {
+      const o = normalizePlace(origin, { requireCoord: true });
+      const d = normalizePlace(destination, { requireCoord: true });
+      if (!o || !d) return { ok: false, status: 'bad_endpoints' };
+      const id = tripItemId('route', requestId);
+      const existing = p.savedRoutes.find(route => route.id === id);
+      if (existing) return { ok: true, skipped: true, route: existing };
+      const row = {
+        id,
+        label: clampStr(label, 120) || `${o.label || 'Start'} → ${d.label || 'Destination'}`,
+        origin: o,
+        destination: d,
+        mode: ['car', 'two_wheeler', 'walk'].includes(mode) ? mode : 'car',
+        created_at: new Date().toISOString()
+      };
+      p.savedRoutes.unshift(row);
+      if (p.savedRoutes.length > SAVED_ROUTES_MAX) p.savedRoutes.length = SAVED_ROUTES_MAX;
+      return { ok: true, route: row };
+    });
   },
   deleteSavedRoute(userId, id) {
-    const p = this._getPersonalization(userId);
-    const before = p.savedRoutes.length;
-    p.savedRoutes = p.savedRoutes.filter(r => r.id !== id);
-    if (p.savedRoutes.length === before) return { ok: false, status: 'not_found' };
-    this._persistPersonalization(userId);
-    return { ok: true };
+    return this._editPersonalization(userId, p => {
+      const before = p.savedRoutes.length;
+      p.savedRoutes = p.savedRoutes.filter(r => r.id !== id);
+      if (p.savedRoutes.length === before) return { ok: false, status: 'not_found' };
+      return { ok: true };
+    });
   },
 
   // Favourite destinations -----------------------------------------------------
@@ -1253,22 +1293,25 @@ export const db = {
     return this._getPersonalization(userId).favoritePlaces;
   },
   addFavoritePlace(userId, place = {}) {
-    const norm = normalizePlace(place, { requireCoord: true });
-    if (!norm) return { ok: false, status: 'bad_place' };
-    const p = this._getPersonalization(userId);
-    const row = { id: 'fav-' + crypto.randomUUID(), ...norm, created_at: new Date().toISOString() };
-    p.favoritePlaces.unshift(row);
-    if (p.favoritePlaces.length > FAVORITE_PLACES_MAX) p.favoritePlaces.length = FAVORITE_PLACES_MAX;
-    this._persistPersonalization(userId);
-    return { ok: true, place: row };
+    return this._editPersonalization(userId, p => {
+      const norm = normalizePlace(place, { requireCoord: true });
+      if (!norm) return { ok: false, status: 'bad_place' };
+      const id = tripItemId('fav', place.requestId);
+      const existing = p.favoritePlaces.find(item => item.id === id);
+      if (existing) return { ok: true, skipped: true, place: existing };
+      const row = { id, ...norm, created_at: new Date().toISOString() };
+      p.favoritePlaces.unshift(row);
+      if (p.favoritePlaces.length > FAVORITE_PLACES_MAX) p.favoritePlaces.length = FAVORITE_PLACES_MAX;
+      return { ok: true, place: row };
+    });
   },
   deleteFavoritePlace(userId, id) {
-    const p = this._getPersonalization(userId);
-    const before = p.favoritePlaces.length;
-    p.favoritePlaces = p.favoritePlaces.filter(f => f.id !== id);
-    if (p.favoritePlaces.length === before) return { ok: false, status: 'not_found' };
-    this._persistPersonalization(userId);
-    return { ok: true };
+    return this._editPersonalization(userId, p => {
+      const before = p.favoritePlaces.length;
+      p.favoritePlaces = p.favoritePlaces.filter(f => f.id !== id);
+      if (p.favoritePlaces.length === before) return { ok: false, status: 'not_found' };
+      return { ok: true };
+    });
   },
 
   // Recent searches ------------------------------------------------------------
@@ -1277,23 +1320,23 @@ export const db = {
   },
   // Respects the saveRecentSearches privacy toggle: when off, nothing is stored.
   addRecentSearch(userId, { query, lat, lng } = {}) {
-    const p = this._getPersonalization(userId);
-    if (!p.preferences.privacy.saveRecentSearches) return { ok: true, skipped: true };
-    const q = clampStr(query, 200);
-    if (!q) return { ok: false, status: 'empty' };
-    // De-dupe (case-insensitive) so a repeated search moves to the top.
-    p.recentSearches = p.recentSearches.filter(s => (s.query || '').toLowerCase() !== q.toLowerCase());
-    const coord = validCoord(lat, lng);
-    p.recentSearches.unshift({ query: q, ...(coord || { lat: null, lng: null }), searched_at: new Date().toISOString() });
-    if (p.recentSearches.length > RECENT_SEARCHES_MAX) p.recentSearches.length = RECENT_SEARCHES_MAX;
-    this._persistPersonalization(userId);
-    return { ok: true };
+    return this._editPersonalization(userId, p => {
+      if (!p.preferences.privacy.saveRecentSearches) return { ok: true, skipped: true };
+      const q = clampStr(query, 200);
+      if (!q) return { ok: false, status: 'empty' };
+      // De-dupe (case-insensitive) so a repeated search moves to the top.
+      p.recentSearches = p.recentSearches.filter(s => (s.query || '').toLowerCase() !== q.toLowerCase());
+      const coord = validCoord(lat, lng);
+      p.recentSearches.unshift({ query: q, ...(coord || { lat: null, lng: null }), searched_at: new Date().toISOString() });
+      if (p.recentSearches.length > RECENT_SEARCHES_MAX) p.recentSearches.length = RECENT_SEARCHES_MAX;
+      return { ok: true };
+    });
   },
   clearRecentSearches(userId) {
-    const p = this._getPersonalization(userId);
-    p.recentSearches = [];
-    this._persistPersonalization(userId);
-    return { ok: true };
+    return this._editPersonalization(userId, p => {
+      p.recentSearches = [];
+      return { ok: true };
+    });
   },
 
   // Home / Work addresses ------------------------------------------------------
@@ -1301,20 +1344,20 @@ export const db = {
     return this._getPersonalization(userId).places;
   },
   setPlace(userId, kind, place = {}) {
-    if (kind !== 'home' && kind !== 'work') return { ok: false, status: 'bad_kind' };
-    const norm = normalizePlace(place, { requireCoord: true });
-    if (!norm) return { ok: false, status: 'bad_place' };
-    const p = this._getPersonalization(userId);
-    p.places[kind] = { ...norm, updated_at: new Date().toISOString() };
-    this._persistPersonalization(userId);
-    return { ok: true, place: p.places[kind] };
+    return this._editPersonalization(userId, p => {
+      if (kind !== 'home' && kind !== 'work') return { ok: false, status: 'bad_kind' };
+      const norm = normalizePlace(place, { requireCoord: true });
+      if (!norm) return { ok: false, status: 'bad_place' };
+      p.places[kind] = { ...norm, updated_at: new Date().toISOString() };
+      return { ok: true, place: p.places[kind] };
+    });
   },
   deletePlace(userId, kind) {
-    if (kind !== 'home' && kind !== 'work') return { ok: false, status: 'bad_kind' };
-    const p = this._getPersonalization(userId);
-    p.places[kind] = null;
-    this._persistPersonalization(userId);
-    return { ok: true };
+    return this._editPersonalization(userId, p => {
+      if (kind !== 'home' && kind !== 'work') return { ok: false, status: 'bad_kind' };
+      p.places[kind] = null;
+      return { ok: true };
+    });
   },
 
   // Journey history ------------------------------------------------------------
@@ -1323,39 +1366,39 @@ export const db = {
   },
   // Respects the saveJourneyHistory privacy toggle: when off, nothing is stored.
   addJourneyHistory(userId, { origin, destination, mode, distance_km, started_at, ended_at } = {}) {
-    const p = this._getPersonalization(userId);
-    if (!p.preferences.privacy.saveJourneyHistory) return { ok: true, skipped: true };
-    const o = normalizePlace(origin, { requireCoord: false });
-    const d = normalizePlace(destination, { requireCoord: false });
-    if (!o || !d) return { ok: false, status: 'bad_endpoints' };
-    const dist = Number(distance_km);
-    const row = {
-      id: 'journey-' + crypto.randomUUID(),
-      origin: o,
-      destination: d,
-      mode: ['car', 'two_wheeler', 'walk'].includes(mode) ? mode : 'car',
-      distance_km: Number.isFinite(dist) && dist >= 0 ? dist : null,
-      started_at: clampStr(started_at, 40) || null,
-      ended_at: clampStr(ended_at, 40) || new Date().toISOString()
-    };
-    p.journeyHistory.unshift(row);
-    if (p.journeyHistory.length > JOURNEY_HISTORY_MAX) p.journeyHistory.length = JOURNEY_HISTORY_MAX;
-    this._persistPersonalization(userId);
-    return { ok: true, journey: row };
+    return this._editPersonalization(userId, p => {
+      if (!p.preferences.privacy.saveJourneyHistory) return { ok: true, skipped: true };
+      const o = normalizePlace(origin, { requireCoord: false });
+      const d = normalizePlace(destination, { requireCoord: false });
+      if (!o || !d) return { ok: false, status: 'bad_endpoints' };
+      const dist = Number(distance_km);
+      const row = {
+        id: 'journey-' + crypto.randomUUID(),
+        origin: o,
+        destination: d,
+        mode: ['car', 'two_wheeler', 'walk'].includes(mode) ? mode : 'car',
+        distance_km: Number.isFinite(dist) && dist >= 0 ? dist : null,
+        started_at: clampStr(started_at, 40) || null,
+        ended_at: clampStr(ended_at, 40) || new Date().toISOString()
+      };
+      p.journeyHistory.unshift(row);
+      if (p.journeyHistory.length > JOURNEY_HISTORY_MAX) p.journeyHistory.length = JOURNEY_HISTORY_MAX;
+      return { ok: true, journey: row };
+    });
   },
   deleteJourneyEntry(userId, id) {
-    const p = this._getPersonalization(userId);
-    const before = p.journeyHistory.length;
-    p.journeyHistory = p.journeyHistory.filter(j => j.id !== id);
-    if (p.journeyHistory.length === before) return { ok: false, status: 'not_found' };
-    this._persistPersonalization(userId);
-    return { ok: true };
+    return this._editPersonalization(userId, p => {
+      const before = p.journeyHistory.length;
+      p.journeyHistory = p.journeyHistory.filter(j => j.id !== id);
+      if (p.journeyHistory.length === before) return { ok: false, status: 'not_found' };
+      return { ok: true };
+    });
   },
   clearJourneyHistory(userId) {
-    const p = this._getPersonalization(userId);
-    p.journeyHistory = [];
-    this._persistPersonalization(userId);
-    return { ok: true };
+    return this._editPersonalization(userId, p => {
+      p.journeyHistory = [];
+      return { ok: true };
+    });
   },
 
   // Preferences ----------------------------------------------------------------
@@ -1372,37 +1415,37 @@ export const db = {
     extra(group, patch);
   },
   updateNotificationPrefs(userId, patch) {
-    const p = this._getPersonalization(userId);
-    this._patchPrefGroup(p.preferences.notifications, patch,
-      ['safeArrival', 'checkInReminders', 'announcements', 'routeDeviation']);
-    this._persistPersonalization(userId);
-    return { ok: true, preferences: p.preferences.notifications };
+    return this._editPersonalization(userId, p => {
+      this._patchPrefGroup(p.preferences.notifications, patch,
+        ['safeArrival', 'checkInReminders', 'announcements', 'routeDeviation']);
+      return { ok: true, preferences: p.preferences.notifications };
+    });
   },
   updateEmergencyContactPrefs(userId, patch) {
-    const p = this._getPersonalization(userId);
-    this._patchPrefGroup(p.preferences.emergencyContacts, patch,
-      ['autoNotifyOnSos', 'notifyOnSafeArrival'],
-      (group, pch) => {
-        if (Array.isArray(pch.priorityOrder)) {
-          group.priorityOrder = pch.priorityOrder.map(v => clampStr(v, 80)).filter(Boolean).slice(0, MAX_TRUSTED_CONTACTS);
-        }
-      });
-    this._persistPersonalization(userId);
-    return { ok: true, preferences: p.preferences.emergencyContacts };
+    return this._editPersonalization(userId, p => {
+      this._patchPrefGroup(p.preferences.emergencyContacts, patch,
+        ['autoNotifyOnSos', 'notifyOnSafeArrival'],
+        (group, pch) => {
+          if (Array.isArray(pch.priorityOrder)) {
+            group.priorityOrder = pch.priorityOrder.map(v => clampStr(v, 80)).filter(Boolean).slice(0, MAX_TRUSTED_CONTACTS);
+          }
+        });
+      return { ok: true, preferences: p.preferences.emergencyContacts };
+    });
   },
   updatePrivacyPrefs(userId, patch) {
-    const p = this._getPersonalization(userId);
-    const privacy = p.preferences.privacy;
-    const wasJourney = privacy.saveJourneyHistory;
-    const wasSearches = privacy.saveRecentSearches;
-    this._patchPrefGroup(privacy, patch,
-      ['saveJourneyHistory', 'saveRecentSearches', 'shareLocationHistory']);
-    // Turning a store OFF also clears what was already kept, so the toggle is a
-    // genuine privacy control rather than a view filter.
-    if (wasJourney && !privacy.saveJourneyHistory) p.journeyHistory = [];
-    if (wasSearches && !privacy.saveRecentSearches) p.recentSearches = [];
-    this._persistPersonalization(userId);
-    return { ok: true, preferences: privacy };
+    return this._editPersonalization(userId, p => {
+      const privacy = p.preferences.privacy;
+      const wasJourney = privacy.saveJourneyHistory;
+      const wasSearches = privacy.saveRecentSearches;
+      this._patchPrefGroup(privacy, patch,
+        ['saveJourneyHistory', 'saveRecentSearches', 'shareLocationHistory']);
+      // Turning a store OFF also clears what was already kept, so the toggle is a
+      // genuine privacy control rather than a view filter.
+      if (wasJourney && !privacy.saveJourneyHistory) p.journeyHistory = [];
+      if (wasSearches && !privacy.saveRecentSearches) p.recentSearches = [];
+      return { ok: true, preferences: privacy };
+    });
   },
 
   async deleteAccount(userId) {
@@ -1416,7 +1459,8 @@ export const db = {
       for (const [token, s] of Object.entries(memoryStore.shareSessions || {})) {
         if (s.ownerId === userId) {
           delete memoryStore.shareSessions[token];
-          void mirror('deleteAccountShare', (sb) => sb.from('share_sessions').delete().eq('token', token));
+          void queuedWrite(shareWrites, token, () =>
+            mirror('deleteAccountShare', (sb) => sb.from('share_sessions').delete().eq('token', token)));
         }
       }
       // Best-effort removal of the user's own rows in the database.
@@ -1425,7 +1469,8 @@ export const db = {
       void mirror('deleteAccountContacts', (s) => s.from('trusted_contacts').delete().eq('user_id', userId));
       void mirror('deleteAccountNotifications', (s) => s.from('notifications').delete().eq('user_id', userId));
       void mirror('deleteAccountSos', (s) => s.from('sos_events').delete().eq('user_id', userId));
-      void mirror('deleteAccountPersonalization', (s) => s.from('user_personalization').delete().eq('user_id', userId));
+      void queuedWrite(tripWrites, userId, () =>
+        mirror('deleteAccountPersonalization', (s) => s.from('user_personalization').delete().eq('user_id', userId)));
     }
     return { success: true };
   },

@@ -1,8 +1,9 @@
+import { GpsStatus } from '../components/TravelStatus';
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigation } from '../hooks/useNavigation';
 import { formatDistance } from '../services/navEngine';
 import type { Origin } from '../useDeviceLocation';
-import { VolumeX, ChevronLeft, ChevronRight, ListOrdered, Square, Volume2, X } from 'lucide-react';
+import { CircleCheck, LoaderCircle, Navigation, VolumeX, ChevronLeft, ChevronRight, ListOrdered, Square, Volume2, X } from 'lucide-react';
 import type { RouteOption, RouteResult, ScreenType, TravelMode } from '../types';
 import { routePresentation, useMobileRouteLayout } from '../routePresentation';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
@@ -104,9 +105,12 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
     <div className="navigation-view flex min-h-[420px] flex-col bg-white">
       <h1 className="sr-only">Navigation to {destName}</h1>
       <aside aria-label="Route directions" className="directions-bar bg-[#064733] text-white">
-        <div className="flex min-w-0 flex-1 items-center gap-3" aria-live="polite" aria-atomic="true">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/15 sm:h-14 sm:w-14">
-            <DirectionIcon text={step?.text || ''} size={32} />
+            {nav.arrived ? <CircleCheck className="arrival-check text-emerald-100" size={32} aria-hidden="true" />
+              : nav.recalculating ? <LoaderCircle className="routing-progress" size={30} aria-hidden="true" />
+              : nav.offRoute ? <Navigation size={26} aria-hidden="true" />
+              : <DirectionIcon text={step?.text || ''} size={32} />}
           </div>
           <div className="min-w-0">
             <p className="truncate text-xs font-semibold text-emerald-100">
@@ -115,12 +119,15 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
                 {!guiding && step.distance && step.distance !== '0 m' && ' · ' + step.distance + ' on this leg'}
               </> : 'Route overview'}
             </p>
-            <p className="mt-0.5 line-clamp-2 break-words text-base font-bold leading-tight first-letter:uppercase sm:text-xl">
+            <p role="status" className="mt-0.5 line-clamp-2 break-words text-base font-bold leading-tight first-letter:uppercase sm:text-xl">
               {instruction}
             </p>
             {nav.problem && !nav.arrived && <button type="button" className="text-left text-xs underline" onClick={onLocate}>{nav.problem} · Use GPS</button>}
-            {nav.canRetry && <button type="button" className="text-sm underline" onClick={nav.recalculate}>Retry route</button>}
+            {nav.canRetry && <button type="button" className="min-h-11 text-sm underline" onClick={nav.recalculate}>Retry route</button>}
             {voiceError && <p className="text-xs">Audio unavailable</p>}
+            {origin?.source === 'device' && !nav.arrived && (
+              <div className="mt-1 text-xs text-emerald-100" aria-live="off"><GpsStatus origin={origin} /></div>
+            )}
           </div>
         </div>
         {step && !nav.arrived && !nav.offRoute && (
@@ -147,7 +154,7 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
             </>}
           </div>
         )}
-        {steps.length > 1 && nav.live && (
+        {steps.length > 1 && (nav.live || nav.arrived) && (
           <div className="absolute inset-x-0 bottom-0 h-1 bg-white/15" aria-hidden="true">
             <div className="h-full bg-emerald-300" style={{ width: (nav.arrived ? 100 : nav.live && nav.live.totalM ? nav.live.alongM / nav.live.totalM * 100 : 0) + '%' }} />
           </div>
@@ -205,11 +212,15 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
               {activeRoute.safety_score != null && <span className="trip-support"> · Support {activeRoute.safety_score}/100</span>}</p>
           </div>
         </div>
-        <div className="trip-totals text-slate-900">
+        {nav.offRoute ? (
+          <p className="reroute-summary text-sm font-semibold text-slate-700" aria-busy={nav.recalculating}>
+            {nav.recalculating ? 'Updating distance and arrival time…' : 'Estimates paused while off route'}
+          </p>
+        ) : <div className="trip-totals text-slate-900">
           <div><strong>{!nav.arrived && eta === 0 ? '<1' : eta} min</strong><span>{nav.live ? 'Time left' : 'Est. time'}</span></div>
           <div><strong>{distance}</strong><span>{nav.live ? 'Remaining' : 'Distance'}</span></div>
           <div><strong>{nav.arrived ? 'Arrived' : arrivalLabel}</strong><span>{nav.arrived ? 'Destination' : arrivalDate || (nav.live ? 'ETA' : 'ETA at start')}</span></div>
-        </div>
+        </div>}
         <button type="button" aria-label="End Navigation"
           onClick={() => { if (window.confirm('End navigation and return home?')) onNavigate('home'); }}
           className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3 text-sm font-semibold text-white hover:bg-red-700">

@@ -1,3 +1,4 @@
+import { ActionFeedback } from '../components/ActionFeedback';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react';
 import { RegistrationForm, type RegistrationDetails } from '../components/RegistrationForm';
@@ -30,7 +31,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
   const [password, setPassword] = useState('');
 
   const [emailEnabled, setEmailEnabled] = useState(false);
-  const [resetMessage, setResetMessage] = useState('');
+  const [reset, setReset] = useState<'idle' | 'pending' | 'success' | 'error'>('idle');
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [googleClientId, setGoogleClientId] = useState('');
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
@@ -216,7 +217,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
                 <Mail aria-hidden="true" />
                 <span className="sr-only">Email address</span>
                 <input type="email" autoComplete="email" required value={email}
-                  onChange={(e) => setEmail(e.target.value)} placeholder="Email address" />
+                  disabled={reset === 'pending'}
+                  onChange={(e) => { setEmail(e.target.value); setReset('idle'); }} placeholder="Email address" />
               </label>
               <div className="auth-field">
                 <LockKeyhole aria-hidden="true" />
@@ -234,22 +236,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
               <details className="text-sm text-slate-700">
                 <summary className="cursor-pointer font-semibold text-brand-800">Forgot password?</summary>
                 {emailEnabled ? <>
-                  <p className="mt-2">Enter your sign-in email above to request a reset link.</p>
-                  <button type="button" className="min-h-11 font-semibold text-brand-800 underline" disabled={loading}
+                  <p className="mt-2">Enter your sign-in email above. Only the latest reset link will work.</p>
+                  <button type="button" className="min-h-11 font-semibold text-brand-800 underline" disabled={loading || reset === 'pending'}
                     onClick={async event => {
                       if (!event.currentTarget.form?.querySelector<HTMLInputElement>('input[type=email]')?.reportValidity()) return;
-                      setLoading(true);
-                      setResetMessage('');
+                      setReset('pending');
                       try {
                         await api.forgotPassword(email.trim());
-                        setResetMessage('If this email matches an account, check your inbox and spam folder for a reset link.');
-                      } catch { setResetMessage('Could not request a reset link. Please try again later.'); }
-                      finally { setLoading(false); }
-                    }}>Request reset link</button>
-                  <p role="status">{resetMessage}</p>
+                        setReset('success');
+                      } catch { setReset('error'); }
+                    }}>
+                    {reset === 'pending' ? 'Requesting link…' : reset === 'error' ? 'Retry reset request'
+                      : reset === 'success' ? 'Request another link' : 'Request reset link'}
+                  </button>
+                  {reset !== 'idle' && <ActionFeedback kind={reset}>
+                    {reset === 'pending' ? 'Requesting a password reset…'
+                      : reset === 'error' ? 'Couldn’t request a link. Check your connection and try again.'
+                      : 'If this email matches an account, check your inbox and spam folder for a reset link.'}
+                  </ActionFeedback>}
                 </> : <p className="mt-2">Email resets are currently unavailable. If you signed up with Google, use Google to sign in.</p>}
               </details>
-              <button type="submit" disabled={loading} className="primary-action">
+              <button type="submit" disabled={loading || reset === 'pending'} className="primary-action">
                 {loading ? 'Signing in…' : 'Sign In'}
               </button>
             </form>
@@ -291,9 +298,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
             {signingIn ? "Don't have an account?" : 'Already have an account?'}{' '}
             <button
               type="button"
+              disabled={reset === 'pending'}
               onClick={() => {
                 setPassword('');
                 setShowPassword(false);
+                setReset('idle');
                 setActiveTab(signingIn ? 'register' : 'login');
               }}
               className="py-2 font-bold text-brand-700 hover:underline"

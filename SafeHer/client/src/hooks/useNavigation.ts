@@ -46,7 +46,7 @@ export function useNavigation({route, mode, destination, origin, locationNotice,
     pending.current = null;
   }, []);
   useEffect(() => {
-    last.current = { timestamp: 0, misses: 0 };
+    last.current = { timestamp: time - 1, misses: 0 };
     setReroute('idle');
     return cancel;
   }, [route, cancel]);
@@ -72,11 +72,21 @@ export function useNavigation({route, mode, destination, origin, locationNotice,
       last.current = { timestamp: time, misses: 0 };
       cancel();
       setReroute('idle');
-    } else if (last.current.timestamp !== time) {
+    } else if (last.current.timestamp < time) {
+      // Mobile browsers can combine multiple GPS callbacks into one render.
+      // Count each distinct fix once, never a re-render or an address lookup.
+      const before = last.current.misses;
+      for (const fix of origin?.previousFixes ?? []) {
+        if (fix.timestamp <= last.current.timestamp) continue;
+        const accurate = fix.accuracy && fix.accuracy <= 45 && Date.now() - fix.timestamp <= 30000;
+        last.current.misses = accurate && computeNavState(path, fix.coords).offRoute
+          ? last.current.misses + 1 : 0;
+      }
       last.current.timestamp = time;
-      if (++last.current.misses === 3) void recalculate();
+      last.current.misses++;
+      if (before < 3 && last.current.misses >= 3) void recalculate();
     }
-  }, [time, state, route, offRoute, cancel, recalculate]);
+  }, [time, state, route, origin, path, offRoute, cancel, recalculate]);
 
   // An OSRM step describes the road entered at its START. The distance to the
   // next maneuver belongs to the following turn, never to the previous one.
@@ -91,5 +101,6 @@ export function useNavigation({route, mode, destination, origin, locationNotice,
     (reroute === 'loading' ? 'Off route. Recalculating…' : reroute === 'failed' ?
       'Couldn’t recalculate the route.' : 'Off route. Checking your position…') : '');
   return { live, arrived, offRoute, stepIndex, turnDistance, notice, problem,
+    recalculating: offRoute && reroute === 'loading',
     canRetry: offRoute && reroute === 'failed', recalculate, hasLengths };
 }

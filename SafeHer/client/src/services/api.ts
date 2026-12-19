@@ -386,14 +386,16 @@ export const api = {
     });
     // 410 (ended) is an expected, non-throwing outcome for the caller to handle.
     const data = await res.json().catch(() => ({}));
-    if (res.status === 410 || res.status === 404) return { success: false, active: false, status: 'ended' };
+    if (data.status === 'stop_unconfirmed') return { success: false, status: data.status };
+    if (res.status === 410) return { success: false, active: false, status: 'ended' };
     if (!res.ok || !data.success) throw new Error('Location update failed.');
     return data;
   },
 
   async stopShare(token: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/share/${token}/stop`, { method: 'POST', headers: authHeaders(false) });
-    if (!res.ok || !(await res.json()).success) throw new Error('Could not confirm that sharing stopped.');
+    const res = await fetch(`${API_BASE}/share/${token}/stop`, { method: 'POST', headers: authHeaders(false), signal: AbortSignal.timeout(15000) });
+    const result = await res.json().catch(() => null);
+    if (!res.ok || !result?.success || result.confirmed !== true) throw new Error('Could not confirm that sharing stopped.');
   },
 
   // SOS
@@ -609,7 +611,7 @@ export const api = {
   personalization: {
     // One-shot snapshot of everything.
     async getAll(): Promise<Personalization> {
-      const res = await fetch(`${API_BASE}/personalization`, { headers: authHeaders(false) });
+      const res = await fetch(`${API_BASE}/personalization`, { headers: authHeaders(false), signal: AbortSignal.timeout(20000) });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Could not load your data');
       return data.personalization;
@@ -622,10 +624,10 @@ export const api = {
       if (!res.ok || !data.success) throw new Error(data.error || 'Could not load saved routes');
       return data.routes;
     },
-    async addRoute(payload: { label?: string; origin: PlaceInput; destination: PlaceInput; mode?: string }): Promise<SavedRoute> {
-      const res = await fetch(`${API_BASE}/personalization/routes`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(payload) });
+    async addRoute(payload: { label?: string; origin: PlaceInput; destination: PlaceInput; mode?: string }, requestId?: string): Promise<SavedRoute> {
+      const res = await fetch(`${API_BASE}/personalization/routes`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({...payload, requestId}), signal: AbortSignal.timeout(20000) });
       const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.error || 'Could not save the route');
+      if (!res.ok || !data.success || !data.route?.id) throw new Error(data.error || 'Could not save the route');
       return data.route;
     },
     async deleteRoute(id: string): Promise<void> {
@@ -641,10 +643,10 @@ export const api = {
       if (!res.ok || !data.success) throw new Error(data.error || 'Could not load favourites');
       return data.favorites;
     },
-    async addFavorite(payload: PlaceInput): Promise<FavoritePlace> {
-      const res = await fetch(`${API_BASE}/personalization/favorites`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(payload) });
+    async addFavorite(payload: PlaceInput, requestId?: string): Promise<FavoritePlace> {
+      const res = await fetch(`${API_BASE}/personalization/favorites`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({...payload, requestId}), signal: AbortSignal.timeout(20000) });
       const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.error || 'Could not save the favourite');
+      if (!res.ok || !data.success || !data.place?.id) throw new Error(data.error || 'Could not save the favourite');
       return data.place;
     },
     async deleteFavorite(id: string): Promise<void> {

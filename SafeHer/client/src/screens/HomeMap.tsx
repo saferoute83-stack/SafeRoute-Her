@@ -1,3 +1,4 @@
+import { GpsStatus, FacilitySkeleton } from '../components/TravelStatus';
 import React, { useState } from 'react';
 import { ScreenType, Facility, TravelMode } from '../types';
 import { TravelModes } from '../components/TravelModes';
@@ -194,7 +195,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
               View all <ChevronRight size={16} aria-hidden="true" />
             </button>
           </div>
-          {origin && !facilitiesDegraded && !loadingFacilities && facilities.length > 0 ? (
+          {origin && loadingFacilities ? <FacilitySkeleton compact /> : origin && !facilitiesDegraded && facilities.length > 0 ? (
             <ul className="grid grid-cols-4 gap-1.5">
               {nearby.map(({ label, count, icon: Icon, color }) => (
                 <li key={label} className="flex flex-col items-center rounded-xl border border-slate-200 bg-white py-3 text-center">
@@ -207,7 +208,6 @@ export const HomeMap: React.FC<HomeMapProps> = ({
           ) : (
             <div role="status" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm text-slate-600">
               {!origin ? <><Info size={18} /> Choose a starting point to see nearby support.</>
-                : loadingFacilities ? <><LoaderCircle size={18} className="animate-spin" /> Finding nearby support…</>
                 : facilitiesDegraded ? <>
                   <Info className="shrink-0 text-amber-700" size={18} /> Nearby places are temporarily unavailable.
                   <button type="button" className="ml-auto font-semibold text-brand-800" onClick={retryFacilities}>Retry</button>
@@ -223,11 +223,11 @@ export const HomeMap: React.FC<HomeMapProps> = ({
           <MapPin size={20} className="shrink-0 text-brand-700" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-bold text-slate-900">{address || (locating ? 'Finding your location…' : 'Choose a starting point')}</h2>
-            <p className="text-xs text-slate-500" role="status">
+            <p className="text-xs text-slate-600">
               {!origin ? 'Allow device location or tap the map' : isDevice
-                ? `${locationNotice ? 'Last known' : 'Device location'}${origin.accuracy ? ` · ±${origin.accuracy} m` : ''}`
+                ? <>{locationNotice && 'Last known · '}<GpsStatus origin={origin} /></>
                 : 'Selected starting point'}
-              {origin?.address && ` · ${coordinates(origin.coords)}`}
+              {origin?.address && <span className="block">{coordinates(origin.coords)}</span>}
             </p>
           </div>
           <button type="button" onClick={locate} disabled={locating} className="shrink-0 rounded-lg bg-brand-50 px-3 py-2.5 text-xs font-bold text-brand-800 hover:bg-brand-100">

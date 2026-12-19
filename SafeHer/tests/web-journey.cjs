@@ -22,7 +22,11 @@ async function exercise(browser) {
   const errors = [], queries = [], shares = [], fixes = [], sessions = [];
   const saved={savedRoutes:[],favoritePlaces:[],places:{home:null,work:null},recentSearches:[],journeyHistory:[],
     preferences:{privacy:{saveJourneyHistory:false,saveRecentSearches:false},notifications:{announcements:true,checkInReminders:false},emergencyContacts:{priorityOrder:[]}}};
-  let expired=false;
+  let expired=false, failRefresh=false;
+  const saveRequests = [];
+  const mapReady = Promise.withResolvers();
+  const placesReady = Promise.withResolvers();
+  const rerouteReady = Promise.withResolvers();
   page.setDefaultTimeout(30000);
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(dark => {
@@ -43,6 +47,7 @@ async function exercise(browser) {
   },dark);
   await page.route('**/*', async route => {
     const url=new URL(route.request().url()), path=url.pathname;
+    if (url.hostname==='tile.openstreetmap.org') await mapReady.promise;
     if (url.hostname==='tile.openstreetmap.org') return route.fulfill({contentType:'image/svg+xml',
       body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'});
     if (url.origin !== app.origin || path.startsWith('/socket.io')) return route.abort();
@@ -54,12 +59,24 @@ async function exercise(browser) {
       sessions.push(route.request().headers().authorization);
       json.token='updated-'+sessions.length;
     }
+    if (path==='/api/facilities') await placesReady.promise;
+    if (path==='/api/personalization' && failRefresh) {
+      failRefresh=false;
+      return route.fulfill({status:503,json:{success:false}});
+    }
     if (path==='/api/personalization') json.personalization=saved;
     if (path==='/api/personalization/preferences/privacy') {
       Object.assign(saved.preferences.privacy,route.request().postDataJSON()); json.preferences=saved.preferences.privacy;
     }
     if (path==='/api/personalization/routes') {
+      saveRequests.push(route.request().postDataJSON().requestId);
+      if (saveRequests.length===1) return route.fulfill({status:503,json:{success:false}});
       json.route={...route.request().postDataJSON(),id:'route-id'}; saved.savedRoutes.push(json.route);
+    }
+    if (path==='/api/personalization/favorites') {
+      json.place={...route.request().postDataJSON(),id:'place-id'};
+      saved.favoritePlaces.push(json.place);
+      failRefresh=true;
     }
     if(path==='/api/personalization/journeys') {
       json.journey={...route.request().postDataJSON(),id:'trip-id'}; saved.journeyHistory.push(json.journey);
@@ -71,9 +88,11 @@ async function exercise(browser) {
     if (path==='/api/routes/calculate') {
       const q = Object.fromEntries(url.searchParams);
       queries.push(q);
+      if (queries.length===2) await rerouteReady.promise;
       const waypoints = [[+q.startLat,+q.startLng],...line.slice(1)];
       Object.assign(json,{routes:[{...base,waypoints}],mode:'car',modeExact:true,modeApplied:'driving',routingAvailable:true});
     }
+    if (path.endsWith('/stop')) json.confirmed = true;
     if (path==='/api/share') {
       const body=route.request().postDataJSON();
       shares.push(body);
@@ -86,6 +105,9 @@ async function exercise(browser) {
   const tab = async name => page.getByRole('navigation',{name:'Main'}).getByRole('button',{name,exact:true}).click();
   async function check(name) {
     if (await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth+1)) throw Error('Overflow on '+name);
+    if (process.env.SCREENSHOTS) await page.screenshot({
+      path:process.env.SCREENSHOTS + '/' + width + '-' + name + '.png',fullPage:true
+    });
     if (!audit) return;
     if (!await page.evaluate(()=>!!window.axe)) await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
     const result = await page.evaluate(async () => {
@@ -112,6 +134,25 @@ async function exercise(browser) {
   });
   await page.reload({waitUntil:'domcontentloaded'});
   await button('Find Routes').waitFor();
+  await page.getByText('Loading map…').first().waitFor();
+  await page.getByText('Finding nearby support…').waitFor({state:'attached'});
+  await page.getByText(/GPS ±6 m/).first().waitFor();
+  await page.locator('time[datetime]').first().waitFor();
+  await check('loading');
+  mapReady.resolve();
+  placesReady.resolve();
+  await page.getByText('Loading map…').first().waitFor({state:'hidden'});
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', {value:false,configurable:true});
+    dispatchEvent(new Event('offline'));
+  });
+  await page.getByText(/You’re offline/).waitFor();
+  await check('offline');
+  await page.evaluate(() => {
+    delete navigator.onLine;
+    dispatchEvent(new Event('online'));
+  });
+  await page.getByText(/You’re offline/).waitFor({state:'hidden'});
   await check('home');
   await button('Complete your profile').click();
   const dialog=page.getByRole('dialog');
@@ -198,7 +239,17 @@ async function exercise(browser) {
   await check('routes');
   await button('Save route or place').click();
   await button('Save route').click();
+  await button('Retry save').waitFor();
+  assert.equal(await page.getByText('Route saved.').count(),0);
+  await check('save-failure');
+  await button('Retry save').click();
   await page.getByText('Route saved.').waitFor();
+  assert.ok(saveRequests[0]);
+  assert.equal(saveRequests[0], saveRequests[1]);
+  await button('Add favourite').click();
+  await button('Refresh list').click();
+  await page.getByText('Favourite added.').waitFor();
+  assert.equal(saved.favoritePlaces.length,1);
   assert.equal(saved.savedRoutes[0].destination.lng,80.02);
   await check('save-trip');
   await button('Close saved trips').click();
@@ -224,6 +275,10 @@ async function exercise(browser) {
   await page.waitForTimeout(100);
   assert.equal(queries.length,1);
   await move(13.02,80.011);
+  await page.getByText(/Off route. Recalculating/).waitFor();
+  assert.equal(await page.getByText('Time left',{exact:true}).count(),0);
+  await check('rerouting');
+  rerouteReady.resolve();
   await page.getByText('Time left',{exact:true}).waitFor();
   assert.equal(queries.length,2);
   assert.equal(queries[1].startLat,'13.02');
@@ -231,6 +286,8 @@ async function exercise(browser) {
   const journeyPosted = page.waitForResponse(r=>r.url().endsWith('/api/personalization/journeys'));
   await move(13,80.02);
   await page.getByText('Arrived',{exact:true}).waitFor();
+  await page.locator('.arrival-check').waitFor();
+  await check('arrival');
   await journeyPosted;
   assert.equal(saved.journeyHistory.length,1);
   expired=true;

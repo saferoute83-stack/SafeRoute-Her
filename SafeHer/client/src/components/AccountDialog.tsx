@@ -1,3 +1,4 @@
+import { ActionFeedback } from './ActionFeedback';
 import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { api, getAuthToken, SessionExpiredError, TOKEN_KEY } from '../services/api';
@@ -22,9 +23,11 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
   onComplete: (user: Account) => void;
   onExpired: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState('');
+  const busy = Boolean(pending);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [linkSent, setLinkSent] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [emailEnabled, setEmailEnabled] = useState(false);
@@ -41,13 +44,19 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
     if (busy) return;
     const token = getAuthToken();
     if (!token) return onExpired();
-    setBusy(true);
+    setPending(action);
     setError('');
     setNotice('');
+    setLinkSent(false);
     try {
       if (action === 'email' || action === 'verify') {
         const response = action === 'verify' ? await api.sendVerificationEmail() : await api.requestEmailChange(newEmail.trim());
-        if (getAuthToken() === token) setNotice(response.sent ? 'Check your inbox for a confirmation link.' : 'Email delivery is unavailable right now.');
+        if (getAuthToken() !== token) return;
+        if (!response.sent) setError(response.message || 'Email delivery is unavailable right now.');
+        else {
+          setLinkSent(true);
+          setNotice('Check your inbox for a confirmation link.');
+        }
         return;
       }
       if (action === 'details') {
@@ -78,7 +87,7 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
       if (token !== getAuthToken()) return;
       if (err instanceof SessionExpiredError) return onExpired();
       setError(err instanceof Error && !(err instanceof TypeError) ? err.message : 'Check your connection and try again.');
-    } finally { setBusy(false); }
+    } finally { setPending(''); }
   }
 
   return (
@@ -125,7 +134,7 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
                 <h3 className="font-semibold text-slate-900">Sign-in email</h3>
                 <p className="break-all">{account.email} · {account.email_verified ? 'Verified' : 'Unverified'}</p>
                 {!account.email_verified && <button type="button" className="min-h-11 font-semibold text-brand-800 underline" disabled={busy}
-                  onClick={() => save('verify')}>Send verification link</button>}
+                  onClick={() => save('verify')}>{pending === 'verify' ? 'Requesting link…' : 'Send verification link'}</button>}
                 <details>
                   <summary className="cursor-pointer py-2 font-semibold text-brand-800">Change email address</summary>
                   <form className="registration-form" onSubmit={event => save('email', event)}>
@@ -140,8 +149,13 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
             )}
           </>
         )}
-        {error && <p role="alert" className="text-red-700">{error}</p>}
-        <p role="status" className="text-brand-800">{busy ? 'Saving…' : notice}</p>
+        {error && <ActionFeedback kind="error">{error}</ActionFeedback>}
+        {busy ? <ActionFeedback kind="pending">
+          {pending === 'verify' || pending === 'email' ? 'Requesting your email link…' : 'Saving…'}
+        </ActionFeedback> : notice && <ActionFeedback kind="success">
+          <p>{notice}</p>
+          {linkSent && <p className="mt-1 text-xs">Check your spam folder too. Use the newest link for this request.</p>}
+        </ActionFeedback>}
       </div>
     </FormDialog>
   );

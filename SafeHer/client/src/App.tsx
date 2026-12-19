@@ -1,3 +1,4 @@
+import { OfflineNotice } from './components/TravelStatus';
 import './theme.css';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
@@ -435,6 +436,8 @@ export const App: React.FC = () => {
           onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
         />
       )}
+
+      <OfflineNotice />
 
       {/* Toast Notification Banner */}
       {currentScreen !== 'auth' && !showIntro && notificationToast && (

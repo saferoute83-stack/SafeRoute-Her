@@ -542,7 +542,7 @@ html:has(dialog[open]) { overflow: hidden; }
   .directions-bar { display: grid; grid-template-columns: minmax(0, 1fr); padding: 12px 14px; gap: 8px; }
   .direction-controls button:first-child { margin-right: auto; }
   .trip-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 10px 14px; }
-  .trip-totals { grid-area: 2 / 1 / 3 / 3; }
+  .trip-totals, .reroute-summary { grid-area: 2 / 1 / 3 / 3; }
   .trip-totals > div { flex: 1; padding: 0 3px; }
   .trip-totals span { font-size: 11px; }
 }
@@ -556,4 +556,34 @@ html:has(dialog[open]) { overflow: hidden; }
 }
 html[data-route-motion="off"] :is(.leaflet-container .animate-ping, .user-pulse-ring, .navigation-view .animate-pulse, .map-selector .animate-pulse) {
   animation: none;
+}
+
+.offline-notice { color: #75350a; background: #fff2cc; }
+[data-theme="dark"] .offline-notice { color: #ffdf9f; background: #3c2d17; }
+.loading-fill {
+  background: linear-gradient(105deg, var(--subtle,#eaf2ee) 35%, var(--raised,#f7fbf9) 50%, var(--subtle,#eaf2ee) 65%);
+  background-size: 260% 100%;
+}
+.map-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.map-loading::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(32deg,transparent 0 84px,var(--surface,white) 85px 91px),
+    repeating-linear-gradient(118deg,transparent 0 62px,var(--surface,white) 63px 66px);
+  opacity: .58;
+}
+@keyframes status-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes arrive-check { from { transform: scale(.76); opacity: .4; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-route-motion="off"]) .loading-fill { animation: status-sheen 1.7s ease-in-out infinite; }
+  html:not([data-route-motion="off"]) .arrival-check { animation: arrive-check .32s ease-out; }
+  html:not([data-route-motion="off"]) .routing-progress { animation: spin 1.2s linear infinite; }
 }

@@ -73,6 +73,7 @@ export const MapView: React.FC<MapViewProps> = ({
   const routeLayerGroupRef = useRef<L.FeatureGroup | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const baseLayersRef = useRef<{ [key: string]: L.TileLayer }>({});
+  const [loadingTiles, setLoadingTiles] = useState(true);
   const [tileError, setTileError] = useState(false);
   const [mapType, setMapType] = useState<'standard' | 'satellite'>('standard');
 
@@ -135,13 +136,22 @@ export const MapView: React.FC<MapViewProps> = ({
     const map = mapInstanceRef.current;
     const layer = baseLayersRef.current[mapType];
     setTileError(false);
+    setLoadingTiles(true);
+    // Reveal the map as soon as one tile is ready. Never hide a usable
+    // map during panning or leave the loader covering the error controls.
+    const reveal = () => { setLoadingTiles(false); setTileError(false); };
     const checkTiles = () => {
+      setLoadingTiles(false);
       const tiles = layer.getContainer()?.querySelectorAll('img');
       if (tiles?.length) setTileError(!Array.from(tiles).some(tile => tile.naturalWidth > 0));
     };
+    const timeout = window.setTimeout(checkTiles, 10000);
+    layer.on('tileload', reveal);
     layer.on('load', checkTiles);
     layer.addTo(map);
     return () => {
+      clearTimeout(timeout);
+      layer.off('tileload', reveal);
       layer.off('load', checkTiles);
       if (map.hasLayer(layer)) map.removeLayer(layer);
     };
@@ -333,6 +343,11 @@ export const MapView: React.FC<MapViewProps> = ({
     <div className={`relative overflow-hidden ${className}`}>
       <div ref={mapContainerRef} data-layer={mapType} className="w-full h-full" />
 
+      {loadingTiles && !tileError && (
+        <div role="status" className="map-loading loading-fill">
+          <span className="relative rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-brand-800 shadow-sm">Loading map…</span>
+        </div>
+      )}
       {/* Base-layer switcher */}
       <div className="map-selector absolute top-4 left-4 z-20 pointer-events-auto">
         <div className="bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-slate-200 flex items-center gap-1.5 text-xs font-bold text-slate-800">

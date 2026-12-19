@@ -1,3 +1,4 @@
+import { GpsStatus, FacilitySkeleton } from '../components/TravelStatus';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Facility, ScreenType, TravelMode } from '../types';
 import { travelModes } from '../components/TravelModes';
@@ -153,9 +154,10 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
           </div>
 
           <div className="flex items-center justify-between gap-2 border-y border-emerald-100 bg-emerald-50/80 px-4 py-3 text-xs text-emerald-950">
-            <span role="status">{locationNotice || (origin
+            <div className="min-w-0"><span role="status">{locationNotice || (origin
               ? `${origin.source === 'device' ? 'Device location' : 'Starting point'} · ${origin.address || coordinates(origin.coords)}`
               : 'Choose a starting point on the map.')}</span>
+            {origin?.source === 'device' && <div className="mt-1"><GpsStatus origin={origin} /></div>}</div>
             <button type="button" onClick={onDetectGps} disabled={locating}
               className="shrink-0 rounded-lg bg-emerald-100 px-3 py-2 font-semibold text-emerald-800">
               {locating ? 'Locating…' : 'Locate me'}
@@ -179,10 +181,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
             )}
 
             {loading ? (
-              <div className="text-center py-10 text-slate-600 text-sm">
-                <div className="inline-block w-6 h-6 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mb-2"></div>
-                <div>Finding real facilities near you…</div>
-              </div>
+              <FacilitySkeleton />
             ) : facilities.length === 0 ? (
               <div className="text-center py-10 text-slate-600 text-sm">
                 {!origin ? <button type="button" className="font-semibold text-brand-800" onClick={() => onNavigate('home')}>Enter a starting address</button>

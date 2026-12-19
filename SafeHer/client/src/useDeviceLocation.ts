@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './services/api';
 
 export type Point = [number, number];
+type Fix = { coords: Point; timestamp: number; accuracy?: number };
 export type Origin = {
+  // At most two previous fixes, kept only in memory to detect batched updates.
+  previousFixes?: Fix[];
   coords: Point;
   source: 'device' | 'manual';
   address?: string;
@@ -54,16 +57,18 @@ export function useDeviceLocation(enabled: boolean) {
     };
     if (!geo) { fail(); return; }
 
+    let recent: Fix[] = [];
     const apply = ({ coords, timestamp }: GeolocationPosition) => {
       const positionTime = timestamp || Date.now();
       if (generation.current !== request) return;
       const { latitude: lat, longitude: lng, accuracy } = coords;
       setLocating(false);
       setNotice('');
-      setOrigin(() => {
-        const metres = Number.isFinite(accuracy) ? Math.ceil(accuracy) : undefined;
-        return { coords: [lat, lng], source: 'device', accuracy: metres, timestamp: positionTime };
-      });
+      const metres = Number.isFinite(accuracy) ? Math.ceil(accuracy) : undefined;
+      const fix: Fix = { coords: [lat, lng], accuracy: metres, timestamp: positionTime };
+      if (recent.length && recent[recent.length - 1].timestamp >= positionTime) return;
+      setOrigin({ ...fix, source: 'device', previousFixes: recent });
+      recent = [...recent.slice(-1), fix];
     };
 
     // Some laptops can only provide a network-based fix. Retry without high
@@ -75,7 +80,7 @@ export function useDeviceLocation(enabled: boolean) {
         watch.current = geo.watchPosition(apply, err => {
           if (generation.current !== request) return;
           if (err.code === 1) fail(1);
-          else setNotice('Location updates paused. Showing your last device location.');
+          else { recent = []; setNotice('Location updates paused. Showing your last device location.'); }
         }, { enableHighAccuracy: precise, maximumAge: 5000 });
       }, err => {
         if (generation.current !== request) return;
