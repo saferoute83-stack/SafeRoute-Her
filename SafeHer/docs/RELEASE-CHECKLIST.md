@@ -43,10 +43,21 @@ Required / recommended:
 
 Optional — turn on transactional email (Phase 4). Until set, reset/verify/
 email-change endpoints are safe no-ops and never claim a message was sent:
-- [ ] `SMTP_HOST`, `SMTP_PORT` (587 STARTTLS / 465 TLS), `SMTP_USER`, `SMTP_PASS`
-- [ ] `SMTP_FROM` (e.g. `SafeHer Route <no-reply@yourdomain>`)
+- [ ] `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`
+- [ ] `SMTP_FROM` (e.g. `SafeHer Route <no-reply@yourdomain>`) — must be a sender
+      address the SMTP provider has **verified**, or sends are rejected. (On a free
+      Brevo account the verified sender is the email you signed up with.)
 - [ ] `APP_BASE_URL` (e.g. `https://safeher-route.onrender.com`) — used to build
       the links inside emails.
+
+> **⚠️ Render's free / individual instance tiers block outbound SMTP on ports 25,
+> 465 and 587** (platform-level network block). Using one of those produces
+> `[Mailer] Send failed: Connection timeout` in the logs even though the host,
+> credentials and sender are all correct. Production works around this with Brevo's
+> alternate relay port: set `SMTP_PORT=2525` and `SMTP_SECURE=false` (STARTTLS) —
+> port 2525 is not on Render's blocked list and delivers reliably. If 2525 is ever
+> blocked too, switch the mailer to Brevo's **HTTPS API** (port 443), which no SMTP
+> port filtering can touch.
 
 Already-supported optional overrides (leave unset to use the free defaults):
 `OSRM_URL`, `OSRM_WALK_URL`, `NOMINATIM_URL`, `GOOGLE_CLIENT_ID`,
