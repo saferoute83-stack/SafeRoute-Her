@@ -87,22 +87,41 @@ navigate), stop on end, permission withdrawal, or logout. Never start it silentl
 
 ---
 
-## 2. Phase 2 — native Google Sign-In  ⬅ needs Codex + a plugin
+## 2. Phase 2 — native Google Sign-In  ✅ WIRED (no backend change)
 
-`AuthScreen.tsx` loads Google Identity Services from
-`https://accounts.google.com/gsi/client`. Google **blocks OAuth in embedded
-WebViews**, so the GSI button fails inside the packaged app. To fix:
+Google **blocks OAuth in embedded WebViews**, so the web GSI button fails inside
+the packaged app. Native Google Sign-In is now wired:
 
-- Add a native Google-Auth Capacitor plugin (e.g. the community
-  `@codetrix-studio/capacitor-google-auth`, free) in `mobile/` — Claude can wire
-  the native side.
-- In `AuthScreen.tsx`, when `isNativeAndroid()`, call the native plugin to get an
-  **ID token** and POST it to the **same** `/api/auth/google` endpoint the web
-  flow already uses (no backend change). Keep the GSI button for web.
-- Needs the Android OAuth client ID (SHA-1 of the signing key) added in Google
-  Cloud — a config step, not code.
+- Plugin: `@codetrix-studio/capacitor-google-auth` (free) in `mobile/`.
+- Bridge `mobile/native/native-google-auth-bridge.js` → `window.SafeHerGoogleAuth`
+  (packaged app only; never shipped to the website).
+- `client/src/services/nativeGoogleAuth.ts` — typed wrapper (no-op on web).
+- `AuthScreen.tsx`: when `isNativeAndroid()` it renders a native "Continue with
+  Google" button that runs the native sign-in, gets an **ID token**, and POSTs it
+  to the **same** `POST /api/auth/google` the web uses. The web keeps the GSI
+  button. `App.tsx endSession()` also calls the native sign-out on logout/expiry.
 
-Until then, email/password login is the working path in the app.
+**Why no backend change:** the native sign-in requests the ID token with the
+server's **web** client id (`GOOGLE_CLIENT_ID`, returned by `/api/auth/config`)
+as the `serverClientId`, passed at runtime. The resulting token's `aud` therefore
+equals `GOOGLE_CLIENT_ID`, which `server/src/google-auth.js` already verifies. So
+`/api/auth/google` accepts the native token unchanged.
+
+**One config step the app owner must do in Google Cloud Console** (not code, and
+not pasted in chat):
+1. In the **same** Google Cloud project as the existing web OAuth client, create
+   an **OAuth client → Android**.
+2. Package name: `org.safeher.route`.
+3. SHA-1 certificate fingerprint of the signing key:
+   - Debug APK: the debug keystore SHA-1
+     (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android`).
+   - Release AAB/APK: the SHA-1 of the upload/release keystore (Phase 8).
+4. Keep `GOOGLE_CLIENT_ID` (web client id) set on the backend — unchanged.
+
+No Android client / wrong SHA-1 ⇒ Google refuses to mint the token and the native
+button fails; email/password remains the fallback. Build-verified: APK contains
+the plugin + `com.google.android.gms.auth.api.signin.*`; the handshake itself
+needs a device + the Console step (not verifiable in this container).
 
 ---
 
@@ -125,4 +144,7 @@ send messages — a Codex-coordinated backend change. Flag if in scope.
 ### What Codex should NOT need to change
 Nothing on the website changes for any of the above. The bridges are additive and
 native-gated; the web build never includes `native-*.js`. No backend API changes
-are required for Phase 3 (it reuses the existing share/location pipeline).
+are required for Phase 3 (reuses the existing share/location pipeline) or Phase 2
+Google Sign-In (reuses `POST /api/auth/google`; the native token's audience is the
+existing web `GOOGLE_CLIENT_ID`). The only Google Sign-In action is a Console
+config step (an Android OAuth client with the signing SHA-1), done by the owner.
