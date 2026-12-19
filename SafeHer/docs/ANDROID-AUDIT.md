@@ -221,3 +221,59 @@ unless noted. No `[device]` verification was possible in this environment.
   some OEMs benefits from asking the user to exempt the app, but
   `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is Play-review-sensitive; left out until
   there's a demonstrated need on a real device.
+
+---
+
+## 8. Phase 4 — Maps & navigation (audit; no code change needed)
+
+The maps/navigation stack is the same shared React code the website uses, served
+inside the WebView. The audit found it **already complete and honest**; no Android
+code change was warranted. Verification is `[code]`/`[build]` here — map rendering
+and GPS-driven guidance need a device (Phase 8).
+
+### Present and shared (web = Android)
+
+| Requirement | Where | Status |
+|---|---|---|
+| Map loads + tiles | `LeafletMap.tsx` — `https://tile.openstreetmap.org` (+ ArcGIS World Imagery satellite layer, also HTTPS) | `[code]` present; `[device]` render pending |
+| Place search | `placeSuggestions.ts` → backend (Photon/Nominatim) | `[code]` present |
+| 3 route options | `server/src/routes/routes.js` `alternatives.slice(0, 3)` → `RouteOptions.tsx` | `[code]` present |
+| Travel modes car / two-wheeler / walk | `TravelModes.tsx`, `App.tsx` mode state, `osrm.js` `TRAVEL_MODES` | `[code]` present |
+| Turn-by-turn | `navEngine.ts` + `useNavigation.ts` + `LiveNavigation.tsx` | `[build]` unit-tested (start, midpoint, off-route, arrival, empty) |
+| Reroute | `useNavigation.ts` `onReroute` fires on off-route | `[code]` present |
+| Voice guidance | `LiveNavigation.tsx` via `SpeechSynthesis` (feature-detected, `onerror` → `voiceError`) | `[code]` present |
+| Arrival | `navEngine` arrival radius → `onArrival` (+ Phase 6 OS notification) | `[build]` unit-tested |
+
+### Honesty — "never present driving directions as verified walking directions" ✅
+
+Enforced end-to-end:
+- Backend (`osm/osrm.js`) sets `modeExact:false` when a walk request falls back to
+  the driving network (the public OSRM demo server has only the driving profile);
+  it never fabricates a pedestrian route.
+- Client (`api.ts`) treats any mode mismatch (`modeExact===false`, wrong applied
+  profile, or per-route mode mismatch) as `modeUnavailable:true` and returns **no
+  routes** for that mode rather than relabeling driving geometry.
+- UI (`RouteOptions.tsx`) shows: *"We couldn't confirm a pedestrian route. Driving
+  directions may include roads without footpaths. Choose another travel mode…"*
+  and offers to switch to car. Two-wheeler legitimately shares the driving road
+  network (`exact:true`), which is documented in `osrm.js`.
+
+### Android/WebView-specific checks
+
+- **HTTPS only:** no runtime `http://` URL anywhere in the client, so Phase 7's
+  `usesCleartextTraffic=false` does not break maps, tiles, search or routing. `[build]`
+- **Location:** the WebView's `navigator.geolocation` is backed by
+  `@capacitor/geolocation` + the fine/coarse permissions (Phases 3/7). `[code]`
+- **Voice:** `SpeechSynthesis` exists in modern Android System WebView but TTS
+  availability varies by device/engine; the code already degrades to a silent,
+  text-only mode on error. Needs `[device]` confirmation it is audible.
+- **Satellite tiles:** ArcGIS World Imagery is HTTPS and loads on-device; it is not
+  in this container's network allowlist, so it is only unverifiable *here*, not a
+  device issue.
+
+### Needs device verification (Phase 8)
+
+Tiles actually rendering, search results plotting, GPS-driven turn-by-turn
+advancing, reroute firing on a real detour, voice being audible, and the arrival
+trigger — all require a physical device / emulator and are out of scope for this
+container. No `[device]` claim is made for any of them.
