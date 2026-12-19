@@ -14,7 +14,17 @@ import { isNativeAndroid } from './services/nativeSms'; // already in the repo
 
 ---
 
-## 1. Phase 3 — background / screen-locked location  ⬅ needs a client hook
+## 1. Phase 3 — background / screen-locked location  ✅ WIRED (live share)
+
+**Status:** the live-share hook is now implemented (native-gated, no web impact):
+`client/src/services/nativeBgGeo.ts` (new typed bridge) + `SOSCenter.tsx`
+`startWatching()` now also runs the background watcher, feeding the **same**
+throttled `push()` → `api.updateShareLocation`, and stops it in `cancelPush()`
+(so every stop path — stop button, arrival, unmount, errors — removes the
+service + notification). Website build + 18/18 client tests stay green; APK
+build-verified. Navigation is intentionally **not** wired (see note at the end of
+this section). The rest of this section documents the design for reference.
+
 
 **What's already done (in `mobile/`, build-verified):** the app bundles
 `@capacitor-community/background-geolocation`, declares a **location foreground
@@ -62,10 +72,15 @@ if (isNativeAndroid() && window.SafeHerBgGeo?.isAvailable()) {
 if (isNativeAndroid()) { await window.SafeHerBgGeo?.stop(); }
 ```
 
-### Where to call it — navigation (`client/src/screens/LiveNavigation.tsx`)
-Same pattern with `reason: 'navigation'`: `start(...)` when navigation begins,
-`stop()` on arrival / cancel. Feed `onLocation` into the existing nav position
-handler so guidance keeps working with the screen off.
+### Navigation — intentionally NOT wired (by design)
+`LiveNavigation` / `useNavigation` use location purely for **local** turn-by-turn
+guidance and push nothing to the server, and a WebView's JS is paused when
+backgrounded, so a background foreground-service there would show a persistent
+notification with no real consumer and still couldn't run guidance off-screen.
+If a user wants their position tracked during a journey, **live sharing** (wired
+above) is the honest path and now works with the screen locked. If true native
+background navigation is wanted later, it needs a native nav/TTS layer — a larger,
+separate effort to scope with you.
 
 **Honesty rule preserved:** start only on an explicit user action (share /
 navigate), stop on end, permission withdrawal, or logout. Never start it silently.

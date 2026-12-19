@@ -6,7 +6,8 @@ import { TrustedContact, Facility, ScreenType } from '../types';
 import { api } from '../services/api';
 import { DeliveryStatus, type DeliveryState } from '../components/DeliveryStatus';
 import { EditContactModal } from '../components/EditContactModal';
-import { isSmsAvailable, sendSmsDirect } from '../services/nativeSms';
+import { isNativeAndroid, isSmsAvailable, sendSmsDirect } from '../services/nativeSms';
+import { bgGeoStart, bgGeoStop } from '../services/nativeBgGeo';
 
 interface SOSCenterProps {
   contacts: TrustedContact[];
@@ -246,6 +247,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       clearTimeout(timer);
       latest = null;
       controller?.abort();
+      void bgGeoStop(); // Android: stop the foreground service + its notification
     };
     watchIdRef.current = navigator.geolocation.watchPosition(
       pos => {
@@ -262,6 +264,25 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
     );
+    // Android only: also run a background foreground-service watcher so sharing
+    // keeps updating when the screen locks / app is backgrounded (the WebView's
+    // watchPosition above pauses then). Both feed the SAME throttled push(), so
+    // there is no double-posting; no-op on web. Stopped via cancelPush() above.
+    void bgGeoStart({
+      reason: 'share',
+      onLocation: (loc) => {
+        if (stopped) return;
+        latest = {
+          coords: {
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            accuracy: Math.ceil(loc.accuracy ?? 25),
+          },
+          timestamp: loc.time ?? Date.now(),
+        } as unknown as GeolocationPosition;
+        if (!sending) schedule(Math.max(0, 4000 - (Date.now() - lastPost)));
+      },
+    });
   }
 
   async function startPractice() {
