@@ -31,8 +31,9 @@ const nativeDir = path.join(projectRoot, 'native');
 // check Capacitor.isNativePlatform()), and the website never ships them — they
 // exist only in the packaged app's www/.
 const NATIVE_SCRIPTS = [
-  'native-geo-bridge.js', // exposes window.SafeHerBgGeo (background location) first
-  'native-init.js',       // back button, status bar, keyboard, splash, safe-area
+  'native-geo-bridge.js',   // window.SafeHerBgGeo (background location)
+  'native-notify-bridge.js', // window.SafeHerNotify (local notifications)
+  'native-init.js',         // back button, status bar, keyboard, splash, safe-area
 ];
 
 // Copy the native-only scripts into www/ and inject them into index.html.

@@ -8,6 +8,7 @@ import { DeliveryStatus, type DeliveryState } from '../components/DeliveryStatus
 import { EditContactModal } from '../components/EditContactModal';
 import { isNativeAndroid, isSmsAvailable, sendSmsDirect } from '../services/nativeSms';
 import { bgGeoStart, bgGeoStop } from '../services/nativeBgGeo';
+import { notifyArrival as notifyArrivalNative, scheduleCheckIns, cancelCheckIns } from '../services/nativeNotify';
 
 interface SOSCenterProps {
   contacts: TrustedContact[];
@@ -133,6 +134,20 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     if (defaultReminders !== undefined) setReminders(defaultReminders);
   }, [defaultReminders]);
   const checkIn = useCheckInReminders({ enabled: !!share && reminders, startMs: share?.startedAt });
+
+  // Android: mirror check-in reminders as OS-scheduled local notifications so they
+  // still fire when the app is backgrounded (the in-app prompt only runs in the
+  // foreground). Reschedules from "now" each time the traveller checks in, and
+  // cancels when sharing or reminders stop. No-op on web.
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    if (share && reminders) {
+      const from = checkIn.lastCheckInMs ?? share.startedAt;
+      void scheduleCheckIns(from, 10, 6);
+      return () => { void cancelCheckIns(6); };
+    }
+    void cancelCheckIns(6);
+  }, [share, reminders, checkIn.lastCheckInMs]);
   const drill = share?.drill === true;
   const cancelPush = useRef<() => void>(() => {});
   const lastDestination = String(destination?.lat) + ',' + destination?.lng;
@@ -227,6 +242,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           finishSharing();
           setArrivalPrompt(!!offer);
           showToast(session.drill ? 'Practice ended.' : result.arrived ? 'You arrived. Live sharing stopped.' : 'Live location sharing ended.');
+          // Android: also raise an OS notification on arrival, in case the app is
+          // backgrounded when the arrival fix lands (no-op on web / non-arrival).
+          if (result.arrived && !session.drill) void notifyArrivalNative(destination?.name);
           return;
         }
         setPaused(false);
