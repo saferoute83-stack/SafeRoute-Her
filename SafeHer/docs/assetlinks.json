@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "org.safeher.route",
+      "sha256_cert_fingerprints": [
+        "F5:E1:CB:0B:D6:8D:2B:CA:4E:E5:4C:4D:8C:6F:BD:A6:74:07:3C:47:CE:68:8C:96:4C:68:0F:FE:09:90:93:BA"
+      ]
+    }
+  }
+]

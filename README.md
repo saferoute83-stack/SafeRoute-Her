@@ -1,13 +1,16 @@
 # SafeHer Route
 
-**SafeHer Route** is a women's-safety web and mobile application that helps users
-navigate safely: safer-route planning, nearby support facilities (police,
-hospitals, pharmacies), live location sharing, community safety alerts, and
-one-tap SOS — backed by a real-time Node.js API.
+**SafeHer Route** is a women's-safety web and Android application that helps users
+navigate safely: safer-route planning on OpenStreetMap, nearby support facilities
+(police, hospitals, pharmacies), turn-by-turn navigation, live location sharing
+with trusted contacts, journey check-ins, and one-tap SOS — backed by a real-time
+Node.js API.
 
-This repository contains the application **and** a full quality-engineering
-layer: end-to-end UI tests (web + mobile), a backend security assessment with
-remediation, and k6 load testing — each with Excel reports and CI workflows.
+The web app and the Android app are **one React codebase**: the Android app is the
+same build wrapped in Capacitor, so features ship to both. This repository also
+contains a full quality-engineering layer: end-to-end UI tests (web + mobile), a
+backend security assessment with remediation, and k6 load testing — each with
+Excel reports and CI workflows.
 
 ---
 
@@ -16,11 +19,42 @@ remediation, and k6 load testing — each with Excel reports and CI workflows.
 | Layer | Technology |
 |---|---|
 | Backend | Node.js, Express 4, Socket.IO (real-time) |
-| Auth | JWT (`jsonwebtoken`), `bcryptjs` password hashing, `express-rate-limit` |
+| Auth | JWT (`jsonwebtoken`), `bcryptjs` hashing, `express-rate-limit`; Google Sign-In + email/password |
+| Email | SMTP via `nodemailer` (password reset / email verification) |
 | Data | Supabase, with an in-memory mock fallback (runs with **no secrets**) |
-| Frontend | Static HTML / CSS / JavaScript |
-| Testing | Selenium WebDriver, Appium, Grafana k6, Node test runners, ExcelJS |
+| Frontend | React 18 + Vite + TypeScript (`SafeHer/client`) |
+| Maps / routing | OpenStreetMap tiles, Leaflet, OSRM routing, Nominatim/Photon search (free, no paid APIs) |
+| Android | Capacitor 6 wrapper over the same React build (`SafeHer/mobile`) |
+| Testing | Node test runner (unit), Selenium WebDriver, Appium, Grafana k6, ExcelJS |
 | CI | GitHub Actions |
+
+---
+
+## Application features
+
+- **Accounts** — email/password and Google Sign-In; email verification and
+  password reset over SMTP; profile and trusted contacts (up to 5).
+- **Routing** — safer-route planning on OpenStreetMap with up to 3 route options,
+  travel modes (car / two-wheeler / walk), turn-by-turn navigation, rerouting,
+  optional voice guidance, and arrival detection. Pedestrian routing falls back
+  honestly: driving directions are never presented as verified walking directions.
+- **Nearby support facilities** — police, hospitals, pharmacies.
+- **Live location sharing** — secure, link-based sharing with trusted contacts,
+  journey check-in reminders, and a standalone tracker page for recipients.
+- **One-tap SOS** — direct-from-SIM SMS (Android) or WhatsApp, with honest
+  per-contact status (a message is never shown as "Delivered" without a receipt),
+  a separate practice mode, and emergency-support guidance. SafeHer is **not** a
+  replacement for official emergency services.
+- **Admin** — role-based dashboard (user / admin / super_admin) for user
+  management, announcements, and operational metrics; visible only to admins.
+- **Android app** — the same experience in a Capacitor wrapper, adding native
+  Google Sign-In, background/locked-screen location during an active journey,
+  OS notifications, email deep links, and a one-tap SIM SMS SOS. See
+  `SafeHer/docs/ANDROID-DELIVERABLES.md` and `SafeHer/docs/ANDROID-RELEASE.md`.
+
+> Scope note: SafeHer deliberately does **not** include community alerts, incident
+> reporting, or an AI assistant, and route safety is not derived from crime,
+> community, lighting or crowd data.
 
 ---
 
@@ -30,7 +64,9 @@ remediation, and k6 load testing — each with Excel reports and CI workflows.
 .
 ├── SafeHer/
 │   ├── server/            # Express + Socket.IO API (JWT auth, mock-DB fallback)
-│   ├── js/, index.html    # Frontend
+│   ├── client/            # React + Vite + TypeScript web app (shared with Android)
+│   ├── mobile/            # Capacitor Android wrapper (generated android/ is git-ignored)
+│   ├── docs/              # Android audit, release, Play checklist, Codex handoff
 │   ├── selenium-tests/    # Web E2E (Selenium)       → 352 test cases + Excel report
 │   ├── appium-tests/      # Mobile E2E (Appium)      → 314 test cases + Excel report
 │   ├── load-tests/        # k6 baseline load tests   → 58 scenarios + Excel + charts
@@ -97,6 +133,37 @@ Safe demo accounts:
 |---|---|---|
 | User | `priya@email.com` | `Priya@123` |
 | Admin | `admin@safeher.org` | `Admin@123` |
+
+> In production, the admin account's password comes from `DEMO_ADMIN_PASSWORD`
+> (set a strong value). New sign-ups always get the `user` role; `super_admin`
+> is seed-only, and a super_admin may promote a user to `admin`.
+
+### Frontend (web)
+```bash
+cd SafeHer/client
+npm install
+npm run dev         # Vite dev server (defaults to same-origin /api in production)
+npm run build       # type-check + production build to client/dist
+npm test            # unit tests (Node test runner)
+```
+
+### Android app
+The Android app is the same React build inside Capacitor. The generated
+`mobile/android` project and `mobile/www` are git-ignored and recreated on demand.
+
+```bash
+cd SafeHer/mobile
+# point the packaged app at the deployed backend, then build the web bundle:
+VITE_API_BASE=https://safeher-route.onrender.com/api \
+VITE_SOCKET_URL=https://safeher-route.onrender.com \
+  npm --prefix ../client run build
+npm install
+npm run add:android     # first time: create the native project
+npm run build:apk       # debug APK → android/app/build/outputs/apk/debug/
+```
+
+Signing a release AAB and the Google Play checklist are in
+`SafeHer/docs/ANDROID-RELEASE.md` (no signing credentials are committed).
 
 ### Test suites
 ```bash

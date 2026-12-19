@@ -18,6 +18,8 @@ import { api, clearStoredSession, getAuthToken, SESSION_KEY, TOKEN_KEY, SessionE
 import { coordinates, useDeviceLocation, type Point } from './useDeviceLocation';
 import type { RouteStop } from './services/placeSuggestions';
 import { primeNativeGeolocation } from './services/nativeGeo';
+import { primeNotifications } from './services/nativeNotify';
+import { nativeGoogleSignOut } from './services/nativeGoogleAuth';
 
 import { Navbar } from './components/Navbar';
 import { SettingsDialog } from './components/SettingsDialog';
@@ -239,6 +241,7 @@ export const App: React.FC = () => {
 
   const endSession = useCallback((expired: boolean) => {
     clearStoredSession();
+    void nativeGoogleSignOut(); // clear the native Google session (no-op on web)
     setAccountDialog(null);
     setSavedView(null);
     setPlanned(undefined);
@@ -275,7 +278,7 @@ export const App: React.FC = () => {
 
   // Packaged app only: ask for the native location permission once at startup so
   // the WebView's navigator.geolocation (live location, SOS) works. No-op on web.
-  useEffect(() => { void primeNativeGeolocation(); }, []);
+  useEffect(() => { void primeNativeGeolocation(); void primeNotifications(); }, []);
 
   useEffect(() => {
     if (!sessionUser) return;

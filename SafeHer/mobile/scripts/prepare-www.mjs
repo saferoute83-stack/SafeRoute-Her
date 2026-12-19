@@ -15,7 +15,7 @@
 //   VITE_SOCKET_URL=https://your-backend.example.com \
 //     npm --prefix ../client run build
 // (On the website both default to same-origin, so leave them unset for web.)
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { cp, mkdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +25,44 @@ const projectRoot = path.resolve(__dirname, '..');       // SafeHer/mobile
 const safeherRoot = path.resolve(projectRoot, '..');      // SafeHer
 const clientDist = path.join(safeherRoot, 'client', 'dist');
 const www = path.join(projectRoot, 'www');
+const nativeDir = path.join(projectRoot, 'native');
+
+// Native-only scripts, loaded in order. Each is a no-op on the website (they all
+// check Capacitor.isNativePlatform()), and the website never ships them — they
+// exist only in the packaged app's www/.
+const NATIVE_SCRIPTS = [
+  'native-geo-bridge.js',   // window.SafeHerBgGeo (background location)
+  'native-notify-bridge.js', // window.SafeHerNotify (local notifications)
+  'native-google-auth-bridge.js', // window.SafeHerGoogleAuth (native Google Sign-In)
+  'native-deeplink-bridge.js', // email App Links -> in-app EmailAction routing
+  'native-init.js',         // back button, status bar, keyboard, splash, safe-area
+];
+
+// Copy the native-only scripts into www/ and inject them into index.html.
+async function injectNativeScripts() {
+  const indexPath = path.join(www, 'index.html');
+  let html = await readFile(indexPath, 'utf8');
+  let tags = '';
+  for (const name of NATIVE_SCRIPTS) {
+    const src = path.join(nativeDir, name);
+    if (!existsSync(src)) {
+      console.warn(`[prepare-www] native/${name} not found — skipping.`);
+      continue;
+    }
+    await cp(src, path.join(www, name));
+    if (!html.includes(name)) {
+      tags += `    <script src="${name}" defer></script>\n`;
+    }
+  }
+  if (!tags) return; // nothing new to inject (idempotent)
+  if (html.includes('</body>')) {
+    html = html.replace('</body>', `${tags}  </body>`);
+  } else {
+    html += `\n${tags}`;
+  }
+  await writeFile(indexPath, html);
+  console.log('[prepare-www] Injected native scripts into the packaged index.html (app only).');
+}
 
 async function run() {
   await rm(www, { recursive: true, force: true });
@@ -39,6 +77,10 @@ async function run() {
   // Ship the same React build the website uses.
   await cp(clientDist, www, { recursive: true });
   console.log('[prepare-www] Copied the React build (client/dist) into', www);
+
+  // Add native-only behaviour (background location bridge, back button, status
+  // bar, keyboard, splash) without touching the shared web bundle.
+  await injectNativeScripts();
   console.log('[prepare-www] NOTE: a packaged app cannot use the website\'s relative /api.');
   console.log('              Rebuild the client with VITE_API_BASE + VITE_SOCKET_URL pointing');
   console.log('              at your deployed backend, then re-run prepare:www.');
