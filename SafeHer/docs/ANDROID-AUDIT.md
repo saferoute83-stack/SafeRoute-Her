@@ -168,3 +168,56 @@ keyboard, background tracking, native Google Sign-In, notifications, secure
 storage, deep links, and any build/signing are **not** yet done. A precise,
 per-item percentage will accompany each implementation commit, tagged by how it
 was verified (`[code]`/`[build]`/`[emulator]`/`[device]`).
+
+---
+
+## 7. Phase 7 — Security & performance hardening (implemented)
+
+All items below are verified by `[build]` (merged APK inspected with `aapt dump`)
+unless noted. No `[device]` verification was possible in this environment.
+
+### Applied
+
+| Hardening | Before | After | How verified |
+|---|---|---|---|
+| **Unneeded permission removed** | `RECEIVE_BOOT_COMPLETED` injected by the background-geolocation plugin (auto-restart tracking after reboot) | stripped via `tools:node="remove"`; absent from the merged manifest | `[build]` `aapt dump permissions` |
+| **Backup of auth token** | `android:allowBackup="true"` (token in WebView localStorage extractable via `adb backup`/cloud backup) | `android:allowBackup="false"` (0x0 in merged manifest) | `[build]` `aapt dump xmltree` |
+| **Cleartext HTTP** | not declared (platform default permits cleartext on some API levels) | `android:usesCleartextTraffic="false"` (0x0) — HTTPS only | `[build]` `aapt dump xmltree` |
+| **WebView debugging** | — | `webContentsDebuggingEnabled:false` (set in Phase 1) | `[code]` capacitor.config.json |
+| **WebView navigation** | — | Capacitor defaults retained: no `allowNavigation`, no mixed content, no file access; external origins open in the system browser | `[code]` grep of config + native sources |
+| **Transport** | — | backend served over HTTPS (`https://safeher-route.onrender.com`); WebView uses the `https` androidScheme | `[code]` capacitor.config.json / build env |
+
+### Permission inventory after Phase 7 (all justified)
+
+- `INTERNET` — backend + maps/tiles.
+- `SEND_SMS` — one-tap SOS text from the SIM.
+- `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` — live location / SOS.
+- `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` — locked-screen tracking during an active journey/share (Phase 3); service + notification stop the instant the user ends it.
+- `POST_NOTIFICATIONS` — tracking notification + check-in/arrival reminders (Phase 6).
+- `WAKE_LOCK` — kept CPU awake for background fixes while the foreground service runs (required by the geolocation plugin; legitimate).
+- `org.safeher.route.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` — AndroidX signature-level permission for runtime-registered receivers; system-generated.
+
+### Performance / stability posture
+
+- The app is a thin Capacitor WebView over the same React bundle, so startup and
+  memory track the web build (code-split; largest chunk ~161 KB gzip 47 KB).
+- Background location uses `distanceFilter: 10` m to limit wakeups/battery, and
+  the foreground service only runs while a share/journey is active.
+- All native bridges (`SafeHerBgGeo`, `SafeHerNotify`, geolocation, SMS) are
+  async and never block the main thread, so no ANR risk was introduced.
+- `[device]` startup time, memory ceiling, battery drain over a real journey, and
+  background/foreground transitions still need physical-device measurement (Phase 8).
+
+### Deferred (documented, not silently skipped)
+
+- **At-rest encryption of the auth token.** The JWT + session live in WebView
+  `localStorage`, which on a non-rooted device is sandboxed to the app's private
+  data dir (`/data/data/org.safeher.route/`) and is now excluded from backup.
+  Full at-rest encryption would require a secure-storage plugin and refactoring
+  `client/src/services/api.ts` token read/write to be **async**, which touches
+  shared web code; proposed as a follow-up to coordinate with Codex rather than
+  changed unilaterally in this pass.
+- **Battery-optimization exemption prompt.** Reliable long background tracking on
+  some OEMs benefits from asking the user to exempt the app, but
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is Play-review-sensitive; left out until
+  there's a demonstrated need on a real device.
