@@ -1,0 +1,170 @@
+# SafeHer Route — Android Audit Report
+
+Branch: `claude/android-apk` (based on `main` @ `f03e4a6`)
+Scope: Android APK / mobile-specific features only. Backend, Supabase, Render,
+web UI and routing services are owned by Codex and are **not** modified here.
+
+This report is **evidence-based from reading the repository source**. Where a
+claim could only be proven on a real device or a build, it is labelled as such.
+Nothing below is marked "verified" unless it was actually executed here.
+
+---
+
+## 1. What the "Android app" actually is today
+
+It is a **Capacitor 6 wrapper** that loads the **same React build** (`client/dist`)
+the website uses, inside an Android WebView. There is **no separate native UI** —
+web and Android share one codebase. This is a sound architecture and matches the
+brief ("use the latest finalized UI from main").
+
+Key facts (from `mobile/`):
+
+| Item | Value |
+|---|---|
+| App ID | `org.safeher.route` |
+| App name | `SafeHer Route` |
+| Capacitor | `@capacitor/core` / `@capacitor/android` `^6.2.0` |
+| Installed plugins | `@capacitor/geolocation`, `cordova-sms-plugin` **only** |
+| Web assets | `client/dist` copied into `mobile/www` by `scripts/prepare-www.mjs` |
+| Native project | `mobile/android/` is **git-ignored and generated on demand** (`npm run add:android`); it is **not** in the repo |
+| Manifest patch | `scripts/patch-android.mjs` injects `SEND_SMS`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` |
+| Backend URL | packaged app reads build-time `VITE_API_BASE` / `VITE_SOCKET_URL` (absolute); web defaults to same-origin |
+
+The web/native split is done cleanly via **runtime probes** (no native deps leak
+into the web bundle):
+- `client/src/services/nativeSms.ts` — direct SIM SMS via `cordova-sms-plugin` (Android only), WhatsApp fallback on web.
+- `client/src/services/nativeGeo.ts` — one-time `@capacitor/geolocation` permission primer at startup (`App.tsx`).
+
+The original stated purpose of the wrapper was **"for Appium testing"** — i.e. it
+was scaffolded to run E2E tests, not built out as a full-featured mobile app.
+
+---
+
+## 2. Environment constraints (hard limits of this build container)
+
+This matters for honesty about deliverables. This is a **headless Linux cloud
+container**:
+
+| Capability | Status | Consequence |
+|---|---|---|
+| JDK 21 | ✅ present | OK for Capacitor 6 / AGP 8 |
+| Gradle 8.14.3 | ✅ present | wrapper also downloads from `services.gradle.org` (allowed) |
+| Android SDK | ❌ absent | required to compile; no `sdkmanager`/`adb` |
+| `dl.google.com` (SDK platforms/build-tools) | ❌ blocked (HTTP 403) | **cannot download the SDK → cannot run `gradlew assembleDebug` here** unless the host is allow-listed |
+| `maven.google.com`, `repo1.maven.org` | ✅ allowed | AndroidX / AGP artifacts reachable |
+| Physical device / emulator | ❌ none | **no device/emulator testing, no real GPS/SMS/Google-Sign-In/notification verification** |
+| Release keystore | ❌ not provided | **cannot produce a signed release APK/AAB** (and must never be committed) |
+
+**Therefore, in this container I can:** fully audit; implement all mobile-scope
+code/config; and — **only if `dl.google.com` is allow-listed** — produce and
+**build-verify** a debug APK. **I cannot:** run on a device/emulator, verify
+runtime behaviour on hardware, or sign a release build without your keystore.
+
+Every "completed" claim in future reports will be tagged:
+`[code]` implemented in source · `[build]` compiles to an APK here ·
+`[emulator]` · `[device]` — and I will never tag device/emulator work that did
+not actually run.
+
+---
+
+## 3. Phase-by-phase audit (current state vs. the brief)
+
+Legend: ✅ present · ⚠️ partial · ❌ missing.
+
+### Phase 1 — App integration & UX
+- ✅ Same finalized React UI loads in the WebView (one codebase).
+- ❌ **App icon** — uses Capacitor's default launcher icon (no branded icon assets).
+- ❌ **Splash screen** — no `@capacitor/splash-screen`; default blank/again.
+- ❌ **Status bar / nav bar / display-cutout spacing** — no `@capacitor/status-bar`; no safe-area insets handled for notches.
+- ❌ **Hardware back button** — no `@capacitor/app` back-button handler (back will exit the app instead of navigating).
+- ❌ **Keyboard overlap** — no `@capacitor/keyboard`; inputs can be covered.
+- ⚠️ **Themes** — the web UI has its own theming; no native status-bar/background sync for light/dark/system.
+
+### Phase 2 — Authentication
+- ⚠️ **Email register/login/reset/verify** — work through the same backend; reset/verify emails are now live (Brevo). **Deep links** from those emails back into the app are **not** configured (no `assetlinks`/intent-filter) → links open the website, not the app.
+- ❌ **Native Google Sign-In** — currently the **web GIS library in the WebView** (`accounts.google.com/gsi/client`). Google **blocks OAuth in embedded WebViews**, so this is expected to **fail in the packaged app**. Needs a native Google-Auth Capacitor plugin + a client hook (coordinate with Codex).
+- ⚠️ **Session persistence** — token lives in WebView `localStorage`; persists across launches but is **not** in Android secure storage (see Phase 7).
+
+### Phase 3 — GPS & location
+- ⚠️ **Foreground location** — works via WebView `navigator.geolocation` after the one-time permission primer.
+- ❌ **Precise vs approximate** permission UX, **denied/disabled-GPS** handling, **accuracy + last-updated** display — not implemented natively.
+- ❌ **Background / screen-locked tracking** (active journey or live share) — **not implemented**; WebView geolocation stops when backgrounded. Needs a **foreground service** + persistent notification.
+- ❌ **Stop-on-end / battery optimization** — n/a until background tracking exists.
+
+### Phase 4 — Maps & navigation
+- ✅ Maps/routing/search/3-route-options/modes/turn-by-turn/reroute/arrival all exist in the **shared web app** and therefore render in the WebView.
+- ❌ **Native voice guidance** — relies on web `speechSynthesis` (works in WebView but not a native TTS integration; needs device check).
+- ⚠️ "Never present driving directions as walking" — honesty handled in web logic; needs a device pass to confirm in-app.
+
+### Phase 5 — SOS & emergency
+- ✅ **Native SMS** path implemented (`cordova-sms-plugin`, direct-from-SIM) with **WhatsApp fallback**, honest per-contact "sent" only after confirmation.
+- ⚠️ Not verifiable here — real SMS needs a SIM/device. `SEND_SMS` is also **Play-Store restricted** (fine for sideload/internal).
+- ❌ **Locked-screen SOS**, **duplicate-send prevention at the native layer**, **delivery confirmation** — WhatsApp/SMS cannot truly confirm delivery, so "Delivered" must never be shown (web already avoids this; confirm on device).
+
+### Phase 6 — Notifications & connectivity
+- ❌ **Notification permission (`POST_NOTIFICATIONS`, Android 13+)** — not declared.
+- ❌ **Push notifications** — no `@capacitor/push-notifications`/FCM; **no backend push support exists** (would need Codex + an FCM project).
+- ❌ **Local notifications** (arrival/check-in) — not implemented natively.
+- ⚠️ **Offline/reconnect** — Socket.IO reconnects; no native connectivity handling.
+
+### Phase 7 — Security & performance
+- ❌ **Secure token storage** — `localStorage`, not `@capacitor/preferences` + Android Keystore.
+- ⚠️ **Permissions** — currently minimal (`SEND_SMS`, fine/coarse location); will need review as features are added (principle of least privilege).
+- ❌ **WebView hardening / network security config** — not set (no cleartext block, no explicit `allowNavigation` allowlist).
+- ✅ **HTTPS** — backend is HTTPS; `androidScheme: https`.
+
+### Phase 8 — Testing & release
+- ⚠️ **Appium E2E** scaffolding exists (`appium-tests/`, `tests/appium/`) but needs a device/emulator to run — **not runnable here**.
+- ❌ **Debug APK** — none committed; cannot build here without the SDK host.
+- ❌ **Signed release APK/AAB** — needs your keystore (never committed).
+
+---
+
+## 4. Planned work (within Android scope, build-independent first)
+
+To respect the Codex boundary (no shared web/backend redesign), native behaviour
+will be added **inside `mobile/`** wherever possible — a native-only init script
+injected into the packaged `www` that drives Capacitor plugins — so the **website
+stays byte-for-byte unchanged**. Client-side changes that genuinely must live in
+`client/` (e.g. a native Google-Auth hook) will be **listed for Codex**, not made
+unilaterally.
+
+1. **Phase 1 backbone:** add `@capacitor/app`, `@capacitor/status-bar`,
+   `@capacitor/keyboard`, `@capacitor/splash-screen`; branded app icon + splash;
+   back-button, keyboard-resize, status-bar/safe-area handling via native-init;
+   extend `patch-android.mjs` (notifications permission, themes, network-security
+   config).
+2. **Phase 3:** foreground-service plugin + persistent tracking notification,
+   started only during active navigation / live share and stopped on end.
+3. **Phase 6:** `POST_NOTIFICATIONS`, local notifications for arrival/check-in;
+   document FCM/push as a Codex-dependent backend item.
+4. **Phase 7:** secure token storage, WebView hardening, permission minimization.
+5. **Phase 2 deep links** + the native Google-Auth plan (Codex hook listed).
+6. **Build:** once `dl.google.com` is allowed, produce and build-verify a debug
+   APK; document the signed-release steps for when you supply a keystore.
+
+---
+
+## 5. Decisions needed from you (do not block the rest)
+
+1. **Allow `dl.google.com`** so I can install the Android SDK and actually build
+   (and build-verify) a debug APK in this container. I'll request it via the
+   environment approval card.
+2. **Release signing:** a signed AAB/APK needs an upload keystore. Either you
+   provide one (never pasted in chat — generated/stored on your side) or I can
+   document the exact `keytool` + Gradle signing steps for you to run. Debug APK
+   needs none.
+3. **Push notifications** require an FCM project + backend changes — that's a
+   Codex-coordinated item; confirm if it's in scope for this pass.
+
+---
+
+## 6. Evidence-based completion snapshot (today, before my changes)
+
+Counting the 8 phases by concrete mobile-specific requirements implemented **and**
+verifiable, the packaged Android app is roughly **~25–30% complete**: the shared
+UI + SMS + foreground-geolocation primer are real, but icon/splash, back button,
+keyboard, background tracking, native Google Sign-In, notifications, secure
+storage, deep links, and any build/signing are **not** yet done. A precise,
+per-item percentage will accompany each implementation commit, tagged by how it
+was verified (`[code]`/`[build]`/`[emulator]`/`[device]`).
