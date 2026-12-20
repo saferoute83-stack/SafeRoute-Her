@@ -60,3 +60,7 @@ Public map infrastructure is best-effort. Keep attribution visible, avoid bulk o
 ## Public launch decisions
 
 The operator must verify administrator ownership through an independent trusted channel before enrolling access. Do not activate seeded identities. Publish the operator contact, support availability, emergency limitations, retention schedule, deletion process, provider disclosures, age requirements and applicable legal terms. Include browser storage and the handling of shared links by recipients. Obtain consent before sending real notifications. Do not represent a map recommendation or opened message draft as a safety or delivery guarantee.
+
+### Optional GitHub deployment path
+
+If Render's GitHub installation cannot reliably start deploys, a repository administrator can choose GitHub Actions as the sole trigger. First disable native automatic deployment to prevent duplicate builds. Store the service-specific deploy hook in the Actions secret `RENDER_DEPLOY_HOOK_URL` and set the repository variable `SAFEHER_DEPLOY_VIA_ACTIONS` to `true`. The main-branch job waits for both unit jobs, checks that main has not moved, requests that SHA and verifies the live revision. A missing or disabled variable leaves this job skipped. To revert, disable the variable before re-enabling the native integration. Never share the hook in chat or issue reports.

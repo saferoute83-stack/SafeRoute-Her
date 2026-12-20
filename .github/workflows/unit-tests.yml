@@ -30,6 +30,9 @@ jobs:
       - name: Run server unit tests
         working-directory: SafeHer/server
         run: npm test
+      - name: Verify isolated sessions, ownership and local API performance
+        working-directory: SafeHer
+        run: node tests/release-smoke.cjs
 
   client-unit:
     name: Client unit tests + build
@@ -65,3 +68,36 @@ jobs:
           node tests/web-safety-ui.cjs
           AXE=1 node tests/web-journey.cjs
           AXE=1 DARK=1 node tests/web-journey.cjs
+
+  deploy-web:
+    name: Deploy tested main with the optional Render hook
+    needs: [server-unit, client-unit]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SAFEHER_DEPLOY_VIA_ACTIONS == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: safeher-web-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - name: Confirm the tested revision is still main
+        run: test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+      - name: Request the tested revision from Render
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          node --input-type=module <<'JS'
+          try {
+            const url = new URL(process.env.RENDER_DEPLOY_HOOK_URL);
+            if (url.origin !== 'https://api.render.com' || url.pathname !== '/deploy/srv-dcfs9v8473hc73dn1sjg' ||
+                !url.searchParams.has('key') || url.username || url.password) throw Error();
+            url.searchParams.set('ref', process.env.GITHUB_SHA);
+            const response = await fetch(url, {method:'POST', redirect:'error', signal:AbortSignal.timeout(30000)});
+            if (!response.ok) throw Error();
+          } catch {
+            console.error('Render did not confirm the deploy request. Check the service before retrying.');
+            process.exitCode = 1;
+          }
+          JS
+      - name: Verify live revision and assets
+        run: node SafeHer/scripts/verify-release.mjs "$GITHUB_SHA" --wait
