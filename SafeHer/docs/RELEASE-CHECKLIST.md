@@ -1,75 +1,48 @@
-# SafeHer Route — Release checklist (Phases 1–7)
+# SafeHer release checks
 
-Everything below waits on your explicit approval. Nothing here has been merged,
-applied to the live database, or deployed. Order matters: **migrate → deploy**,
-so the new code never hits a database that lacks the new objects (the code also
-degrades gracefully if it does).
+Record results on the exact candidate. A green build alone cannot verify devices, OAuth audience, inbox delivery, backups or provider availability.
 
-## 0. Pre-flight (already true)
-- [x] Branch `claude/feature-development` pushed, 9 commits.
-- [x] Server tests 102/102, client tests 18/18, client build clean.
-- [x] Live Supabase security advisors: 0 findings.
-- [x] No secrets committed; `security-tools/` left untracked.
+## Local checks
 
-## 1. Merge
-- [ ] Review the branch, then merge `claude/feature-development` → `main`.
-  (I have not opened a PR — tell me if you'd like one.)
+Run in `SafeHer` from a clean isolated checkout without production secrets. Install as described in [operations](PRODUCTION.md).
 
-## 2. Apply the additive DB migration (safe / idempotent)
-- [ ] Run `SafeHer/docs/migrations/phase-3-4-5-additive.sql` against the live
-      Supabase project (SQL editor or psql). It only adds:
-  - `users.token_version`, `users.email_verified` (Phase 4)
-  - table `share_sessions` (Phase 3)
-  - table `user_personalization` (Phase 5)
-  It drops nothing and preserves all existing rows; re-runnable.
-- [ ] Confirm with the verify queries at the bottom of that file.
+```sh
+npm --prefix server test
+npm --prefix client test
+npm --prefix client run build
+npm --prefix server audit --omit=dev
+npm --prefix client audit --omit=dev
+node tests/release-smoke.cjs
+npm --prefix tests install --no-save --package-lock=false @electric-sql/pglite@0.6.3
+node tests/database-integrity.mjs
+```
 
-## 3. Deploy to Render
-- [ ] Trigger a deploy of the backend service (auto-deploy has been unreliable —
-      may need a manual deploy).
-- [ ] After boot, check the logs for `[SafeHer Config]` — it reports whether
-      `JWT_SECRET` / Supabase vars are set (it never prints values).
-- [ ] Hit `/api/health` (200) and, as an admin, `/api/admin/health` — the
-      `database` block should show `reachable: true` once the migration is in.
+The API smoke test uses a temporary local process. It covers validation, sessions, multiple users, current and legacy tracking, deletion and 250 concurrent-batch reads. The database test uses an isolated PostgreSQL engine. It checks grants, uniqueness, link finality, transaction rollback and account cleanup. It does not test a live backup.
 
-## 4. Environment variables (Render → service → Environment)
-Required / recommended:
-- [ ] `JWT_SECRET` — **critical**; a stable strong secret (not the per-boot
-      random fallback, which logs everyone out on each restart).
-- [ ] `SUPABASE_URL` — the project URL.
-- [ ] `SUPABASE_SERVICE_ROLE_KEY` — service-role key (needed to read/write
-      behind RLS; the anon key cannot). **Never expose this to the frontend.**
-- [ ] `NODE_ENV=production`.
+Serve `client/dist` locally as in the unit workflow. Point `APP` to that loopback server and `CHROMIUM_PATH` to a local Chromium executable. Run the following with compatible Playwright browsers installed.
 
-Optional — turn on transactional email (Phase 4). Until set, reset/verify/
-email-change endpoints are safe no-ops and never claim a message was sent:
-- [ ] `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`
-- [ ] `SMTP_FROM` (e.g. `SafeHer Route <no-reply@yourdomain>`) — must be a sender
-      address the SMTP provider has **verified**, or sends are rejected. (On a free
-      Brevo account the verified sender is the email you signed up with.)
-- [ ] `APP_BASE_URL` (e.g. `https://safeher-route.onrender.com`) — used to build
-      the links inside emails.
+```sh
+node tests/web-account.cjs
+node tests/navigation-ui.cjs
+node tests/place-suggestions-ui.cjs
+node tests/web-safety-ui.cjs
+AXE=1 node tests/web-journey.cjs
+AXE=1 DARK=1 node tests/web-journey.cjs
+WIDTH=1024 DARK=1 node tests/web-journey.cjs
+BROWSER=webkit WIDTH=390 node tests/web-journey.cjs
+BROWSER=firefox node tests/web-journey.cjs
+```
 
-> **⚠️ Render's free / individual instance tiers block outbound SMTP on ports 25,
-> 465 and 587** (platform-level network block). Using one of those produces
-> `[Mailer] Send failed: Connection timeout` in the logs even though the host,
-> credentials and sender are all correct. Production works around this with Brevo's
-> alternate relay port: set `SMTP_PORT=2525` and `SMTP_SECURE=false` (STARTTLS) —
-> port 2525 is not on Render's blocked list and delivers reliably. If 2525 is ever
-> blocked too, switch the mailer to Brevo's **HTTPS API** (port 443), which no SMTP
-> port filtering can touch.
+Use simulated email, SMS, speech, GPS and contact endpoints. Require explicit approval for any real delivery. Inspect keyboard focus, screen-reader announcements, reduced motion, system theme changes and touch targets on real devices separately.
 
-Already-supported optional overrides (leave unset to use the free defaults):
-`OSRM_URL`, `OSRM_WALK_URL`, `NOMINATIM_URL`, `GOOGLE_CLIENT_ID`,
-`CORS_ORIGIN`, `OSM_USER_AGENT`.
+## Release gates
 
-## 5. Post-deploy smoke test
-- [ ] Register → login → create a saved route / favourite (Phase 5 persists).
-- [ ] Start a live share, refresh the tracker link (Phase 3 survives restart).
-- [ ] Suspend a test user as admin → their session is rejected immediately.
-- [ ] If SMTP is on: trigger a password reset and confirm the email arrives.
+- [ ] Verify tested head, passing push workflows, deliberate scope and no native changes.
+- [ ] Check private table grants, RLS, migrations and owner constraints. Verify backup and recovery in a disposable environment.
+- [ ] Confirm exact Render SHA, startup hydration, availability, HTTPS, cache and security headers. Review errors and cold-start time.
+- [ ] Check sign-up, reset and change links in a simulated inbox. Track actual SMTP delivery and external Google consent separately.
+- [ ] Exercise search, reverse lookup, facilities, mode-specific routing and safe failure. Keep unsupported modes unavailable.
+- [ ] Use synthetic routes to check guidance, rerouting, voice, arrival, practice mode, per-contact status, retry and stop. Record hardware gaps separately.
+- [ ] Confirm an authorized administrator, operator escalation route, privacy and retention terms before broad public use.
 
-## Rollback
-- Code: redeploy the previous commit on `main`.
-- Database: the migration is additive, so nothing needs undoing; the new tables
-  can simply sit unused if you roll the code back.
+See the [Android handoff](ANDROID-API.md) for device responsibilities and API semantics.

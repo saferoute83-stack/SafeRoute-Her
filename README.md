@@ -1,9 +1,8 @@
 # SafeHer Route
 
-**SafeHer Route** is a women's-safety web and mobile application that helps users
-navigate safely: safer-route planning, nearby support facilities (police,
-hospitals, pharmacies), live location sharing, community safety alerts, and
-one-tap SOS — backed by a real-time Node.js API.
+SafeHer Route compares journeys using mapped facilities, distance and travel time. It also supports trusted contacts, location sharing and emergency message preparation. Map data can be incomplete. This service cannot guarantee safety or dispatch emergency responders.
+
+[Local setup and production operations](SafeHer/docs/PRODUCTION.md) · [Release checks](SafeHer/docs/RELEASE-CHECKLIST.md) · [Android API handoff](SafeHer/docs/ANDROID-API.md)
 
 This repository contains the application **and** a full quality-engineering
 layer: end-to-end UI tests (web + mobile), a backend security assessment with
@@ -17,8 +16,8 @@ remediation, and k6 load testing — each with Excel reports and CI workflows.
 |---|---|
 | Backend | Node.js, Express 4, Socket.IO (real-time) |
 | Auth | JWT (`jsonwebtoken`), `bcryptjs` password hashing, `express-rate-limit` |
-| Data | Supabase, with an in-memory mock fallback (runs with **no secrets**) |
-| Frontend | Static HTML / CSS / JavaScript |
+| Data | Supabase in production, in-memory fixtures for local development |
+| Frontend | React, TypeScript, Vite, Leaflet |
 | Testing | Selenium WebDriver, Appium, Grafana k6, Node test runners, ExcelJS |
 | CI | GitHub Actions |
 
@@ -30,7 +29,7 @@ remediation, and k6 load testing — each with Excel reports and CI workflows.
 .
 ├── SafeHer/
 │   ├── server/            # Express + Socket.IO API (JWT auth, mock-DB fallback)
-│   ├── js/, index.html    # Frontend
+│   ├── client/            # Web frontend
 │   ├── selenium-tests/    # Web E2E (Selenium)       → 352 test cases + Excel report
 │   ├── appium-tests/      # Mobile E2E (Appium)      → 314 test cases + Excel report
 │   ├── load-tests/        # k6 baseline load tests   → 58 scenarios + Excel + charts
@@ -84,19 +83,19 @@ Reports: `load-tests/results/SafeHer-LoadTest-Report.xlsx`,
 
 ## Running locally
 
-### Backend
+### Web and API
+
+Use Node.js 22.15+ in an isolated development checkout. Keep production credentials out of local tests.
+
 ```bash
-cd SafeHer/server
-npm install
-npm start           # http://localhost:5000  (in-memory mock store, no secrets needed)
+cd SafeHer
+npm --prefix server ci
+npm --prefix client ci
+npm --prefix client run build
+npm --prefix server start
 ```
 
-Safe demo accounts:
-
-| Role | Email | Password |
-|---|---|---|
-| User | `priya@email.com` | `Priya@123` |
-| Admin | `admin@safeher.org` | `Admin@123` |
+Open http://localhost:5000 and register a local test account. With no database configured, local data disappears on restart. Production requires the configured database and never seeds test credentials.
 
 ### Test suites
 ```bash
