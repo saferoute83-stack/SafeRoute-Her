@@ -9,7 +9,7 @@
 // is the human-readable label used in the report.
 //
 // Safe, non-destructive design:
-//   - Deletes target a guaranteed-nonexistent id (no seeded data is removed).
+//   - Deletes target nonexistent records or sessions created by this run.
 //   - Profile updates only touch a benign field (battery).
 //   - Runs against the in-memory mock store (no real database / user data).
 
@@ -18,19 +18,19 @@ const NX = 'lt-nonexistent-id'; // guaranteed no-match id for non-destructive de
 export const SCENARIOS = [
   // ---------------- Public reads ----------------
   { id: 'LT-001', scenario: 'Health check under load', endpoint: '/api/health', path: '/api/health', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Liveness probe' },
-  { id: 'LT-002', scenario: 'IP geolocation lookup', endpoint: '/api/location/current', path: '/api/location/current', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'External IP geo w/ fallback' },
-  { id: 'LT-003', scenario: 'List all facilities', endpoint: '/api/facilities', path: '/api/facilities', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Default facility list' },
-  { id: 'LT-004', scenario: 'Filter facilities by category', endpoint: '/api/facilities?category=Hospital', path: '/api/facilities?category=Hospital', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Category filter' },
-  { id: 'LT-005', scenario: 'Search facilities by text', endpoint: '/api/facilities?search=police', path: '/api/facilities?search=police', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Text search' },
+  { id: 'LT-002', scenario: 'IP geolocation lookup', endpoint: '/api/location/current', path: '/api/location/current', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Mocked geolocation for a documentation address' },
+  { id: 'LT-003', scenario: 'List facilities at a test point', endpoint: '/api/facilities', path: '/api/facilities?lat=13.08&lng=80.27', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Coordinate lookup' },
+  { id: 'LT-004', scenario: 'Filter facilities by category', endpoint: '/api/facilities?category=Hospital', path: '/api/facilities?lat=13.08&lng=80.27&category=Hospital', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Category filter' },
+  { id: 'LT-005', scenario: 'Search facilities by text', endpoint: '/api/facilities?search=police', path: '/api/facilities?lat=13.08&lng=80.27&search=police', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Text search' },
   { id: 'LT-006', scenario: 'Facilities near GPS coordinates', endpoint: '/api/facilities?lat&lng', path: '/api/facilities?lat=13.0878&lng=80.2785', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Dynamic GPS generation' },
-  { id: 'LT-007', scenario: 'Nearby facilities endpoint', endpoint: '/api/facilities/nearby', path: '/api/facilities/nearby', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Dedicated nearby route' },
+  { id: 'LT-007', scenario: 'Nearby facilities endpoint', endpoint: '/api/facilities/nearby', path: '/api/facilities/nearby?lat=13.08&lng=80.27&radius=500', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Dedicated nearby route' },
   { id: 'LT-008', scenario: 'Nearby facilities with GPS', endpoint: '/api/facilities/nearby?lat&lng', path: '/api/facilities/nearby?lat=13.0878&lng=80.2785', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'GPS nearby' },
   { id: 'LT-009', scenario: 'List route options', endpoint: '/api/routes', path: '/api/routes', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Static route options' },
   { id: 'LT-010', scenario: 'Route options with origin/destination', endpoint: '/api/routes?origin&destination', path: '/api/routes?origin=Anna%20Nagar&destination=Tidel%20Park', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Query params echoed' },
   { id: 'LT-011', scenario: 'Route calculation (OSRM)', endpoint: '/api/routes/calculate', path: '/api/routes/calculate?startLat=13.0848&startLng=80.2140&endLat=13.0850&endLng=80.2240&destName=Office', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'CI uses a local map fixture' },
   { id: 'LT-012', scenario: 'Saved route list', endpoint: '/api/personalization/routes', path: '/api/personalization/routes', method: 'GET', auth: 'user', body: null, expect: [200], remark: 'Current web API' },
   { id: 'LT-013', scenario: 'Get route by invalid id', endpoint: '/api/routes/:bad', path: '/api/routes/does-not-exist', method: 'GET', auth: 'none', body: null, expect: [404], remark: 'Negative: unknown id' },
-  { id: 'LT-016', scenario: 'Read live session (share link)', endpoint: '/api/live/:id', path: '/api/live/7f3a9d24', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Seeded share session' },
+  { id: 'LT-016', scenario: 'Read live session (share link)', endpoint: '/api/live/:id', path: '/api/live/:fixture', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Session created in setup' },
   { id: 'LT-017', scenario: 'Read nonexistent live session', endpoint: '/api/live/:bad', path: '/api/live/does-not-exist', method: 'GET', auth: 'none', body: null, expect: [404], remark: 'Negative: expired/unknown' },
   { id: 'LT-018', scenario: 'Sign-in and email configuration', endpoint: '/api/auth/config', path: '/api/auth/config', method: 'GET', auth: 'none', body: null, expect: [200], remark: 'Current web API' },
   { id: 'LT-019', scenario: 'Owner preferences', endpoint: '/api/personalization/preferences', path: '/api/personalization/preferences', method: 'GET', auth: 'user', body: null, expect: [200], remark: 'Current web API' },
@@ -55,8 +55,8 @@ export const SCENARIOS = [
   { id: 'LT-034', scenario: 'Add a trusted contact', endpoint: '/api/contacts', path: '/api/contacts', method: 'POST', auth: 'newUser', body: { name: 'LT Contact', phone: '+12025550122', relationship: 'Friend' }, expect: [201], remark: 'Creates test contact' },
   { id: 'LT-035', scenario: 'Delete nonexistent contact', endpoint: '/api/contacts/:id', path: `/api/contacts/${NX}`, method: 'DELETE', auth: 'user', body: null, expect: [404], remark: 'Non-destructive (no match)' },
   { id: 'LT-037', scenario: 'Start a live sharing session', endpoint: '/api/live', path: '/api/live', method: 'POST', auth: 'user', body: { user_name: 'LT', current_lat: 13.08, current_lng: 80.27 }, expect: [201], remark: 'Creates test session' },
-  { id: 'LT-038', scenario: 'Update live session location', endpoint: '/api/live/:id', path: '/api/live/7f3a9d24', method: 'PUT', auth: 'user', body: { current_lat: 13.09, current_lng: 80.28, battery_percent: 70 }, expect: [200], remark: 'Updates seeded session' },
-  { id: 'LT-039', scenario: 'Stop nonexistent live session', endpoint: '/api/live/:id', path: `/api/live/${NX}`, method: 'DELETE', auth: 'user', body: null, expect: [200], remark: 'Non-destructive (no match)' },
+  { id: 'LT-038', scenario: 'Update live session location', endpoint: '/api/live/:id', path: '/api/live/:created', method: 'PUT', auth: 'user', body: { current_lat: 13.09, current_lng: 80.28, battery_percent: 70 }, expect: [200], remark: 'Updates own test session' },
+  { id: 'LT-039', scenario: 'Stop own live session', endpoint: '/api/live/:id', path: '/api/live/:created', method: 'DELETE', auth: 'user', body: null, expect: [200], remark: 'Closes own test session' },
   { id: 'LT-040', scenario: 'Trigger emergency SOS', endpoint: '/api/sos', path: '/api/sos', method: 'POST', auth: 'user', body: { lat: 13.08, lng: 80.21, note: 'LOAD TEST — not a real emergency' }, expect: [201], remark: 'Test SOS event' },
   { id: 'LT-041', scenario: 'Cancel SOS', endpoint: '/api/sos/cancel', path: '/api/sos/cancel', method: 'POST', auth: 'user', body: {}, expect: [200], remark: 'Cancel broadcast' },
 

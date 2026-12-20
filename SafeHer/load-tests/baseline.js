@@ -16,7 +16,7 @@
 //     per-scenario avg/min/med/max/p90/p95/p99 and request counts.
 //
 // Safety: runs against an authorized test environment (default localhost:5000,
-// in-memory mock store => no real user data). Deletes target a nonexistent id;
+// in-memory mock store => no real user data). Deletes target test data only.
 // profile writes touch only a benign field. Nothing here modifies app code.
 //
 // Run:  k6 run baseline.js
@@ -57,6 +57,8 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 // the tokens are empty strings -> protected calls will get 401 and those
 // scenarios will be reported as FAIL (never fabricated as PASS).
 export function setup() {
+  if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE))
+    throw Error('Run this fixture against a local test server only.');
   const login = (email, password) => {
     const res = http.post(`${BASE}/api/auth/login`, JSON.stringify({ email, password }), {
       headers: JSON_HEADERS,
@@ -73,12 +75,24 @@ export function setup() {
   const userToken = login('priya@email.com', 'Priya@123');
   const adminToken = login('admin@safeher.org', 'Admin@123');
 
+  const link = http.post(BASE + '/api/live', JSON.stringify({current_lat:13.08, current_lng:80.27}), {
+    headers: { ...JSON_HEADERS, Authorization: 'Bearer ' + userToken }
+  });
+  if (link.status !== 201 || !link.json().session.id) throw Error('Failed to create test share');
   return {
+    fixtureId: link.json().session.id,
     userToken,
     adminToken,
     userTokenOk: !!userToken,
     adminTokenOk: !!adminToken,
   };
+}
+
+export function teardown(data) {
+  const stopped = http.del(BASE + '/api/live/' + data.fixtureId, null, {
+    headers: { Authorization: 'Bearer ' + data.userToken }, tags: {name:'stop fixture'}
+  });
+  if (stopped.status !== 200 || !stopped.json().confirmed) throw Error('Test link did not close');
 }
 
 function tokenFor(auth, data) {
@@ -90,11 +104,13 @@ function tokenFor(auth, data) {
 export default function (data) {
   // Use this iteration's new account for contact creation so parallel users
   // cannot fill the shared demo account's five slots.
-  let newUserToken = '';
+  let newUserToken = '', createdId = '';
   for (const s of SCENARIOS) {
-    const url = `${BASE}${s.path}`;
+    const url = BASE + s.path.replace(':fixture',data.fixtureId).replace(':created',createdId || 'missing');
     const headers = Object.assign({}, JSON_HEADERS);
 
+    // The offline preloader returns the test city's location for this TEST-NET address.
+    if (s.id === 'LT-002') headers['X-Forwarded-For'] = '192.0.2.1';
     const token = s.auth === 'newUser' ? newUserToken : tokenFor(s.auth, data);
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -123,11 +139,12 @@ export default function (data) {
     else if (m === 'PUT') res = http.put(url, payload, params);
     else res = http.post(url, payload, params);
 
+    if (s.id === 'LT-037' && res.status === 201) createdId = res.json().session.id;
     if (s.id === 'LT-024' && res.status === 200) newUserToken = res.json().token;
 
     check(
       res,
-      { [`${s.id} status in [${s.expect.join(',')}]`]: (r) => s.expect.includes(r.status) },
+      { [`${s.id} status in [${s.expect.join(',')}]`]: (r) => s.expect.includes(r.status) && (s.id !== 'LT-039' || r.json().confirmed === true) },
       { scenario: s.id }
     );
   }
