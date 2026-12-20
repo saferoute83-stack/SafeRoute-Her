@@ -74,6 +74,7 @@ export const MapView: React.FC<MapViewProps> = ({
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const baseLayersRef = useRef<{ [key: string]: L.TileLayer }>({});
   const [loadingTiles, setLoadingTiles] = useState(true);
+  const didFallback = useRef(false);
   const [tileError, setTileError] = useState(false);
   const [mapType, setMapType] = useState<'standard' | 'satellite'>('standard');
 
@@ -143,7 +144,11 @@ export const MapView: React.FC<MapViewProps> = ({
     const checkTiles = () => {
       setLoadingTiles(false);
       const tiles = layer.getContainer()?.querySelectorAll('img');
-      if (tiles?.length) setTileError(!Array.from(tiles).some(tile => tile.naturalWidth > 0));
+      const failed = !tiles?.length || !Array.from(tiles).some(tile => tile.naturalWidth > 0);
+      if (failed && !didFallback.current) {
+        didFallback.current = true;
+        setMapType(mapType === 'standard' ? 'satellite' : 'standard');
+      } else setTileError(failed);
     };
     const timeout = window.setTimeout(checkTiles, 10000);
     layer.on('tileload', reveal);
@@ -355,7 +360,7 @@ export const MapView: React.FC<MapViewProps> = ({
           <select
             aria-label="Map layer"
             value={mapType}
-            onChange={(e) => setMapType(e.target.value as 'standard' | 'satellite')}
+            onChange={(e) => { didFallback.current = true; setMapType(e.target.value as 'standard' | 'satellite'); }}
             className="bg-transparent border-0 text-xs font-bold text-slate-800 py-0 pl-1 pr-6 focus:ring-0 cursor-pointer"
           >
             <option value="standard">🗺️ Standard (OSM)</option>

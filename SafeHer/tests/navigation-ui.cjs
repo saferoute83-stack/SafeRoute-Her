@@ -60,7 +60,7 @@ async function exercise(browser, width, height, dark) {
       Object.assign(json, {routingAvailable:true, safetyAvailable:true, routes});
       if (mode === 'two_wheeler') {
         await slow;
-        json.mode = mode;
+        Object.assign(json, { mode, modeExact: true, modeApplied: 'motorcycle' });
         json.routes = [routes[0]];
       }
       // A legacy server silently returns driving geometry for a walking request.

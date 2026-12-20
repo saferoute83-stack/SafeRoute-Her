@@ -43,7 +43,18 @@ export async function suggestPlaces(query: string, near: Point | undefined, sign
     if (seen.has(key)) continue;
     seen.add(key);
     matches.push({ name, detail, coords: [lat, lng] });
-    if (matches.length === 5) break;
+
   }
-  return matches;
+  // Keep Photon relevance for unrelated names. Prefer close matches within the same prefix.
+  const normalize = (s: string) => s.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ');
+  const q = normalize(query);
+  const score = (place: PlaceSuggestion, rank: number) => {
+    const name = normalize(place.name);
+    const prefix = name === q ? 4 : name.startsWith(q) ? 2 : 0;
+    const km = near ? 111 * Math.hypot(place.coords[0] - near[0],
+      (place.coords[1] - near[1]) * Math.cos(near[0] * Math.PI / 180)) : 0;
+    return prefix - rank * 0.25 - Math.min(4, Math.log1p(km) / 1.6);
+  };
+  return matches.map((place, index) => ({place, value:score(place, index)}))
+    .sort((a, b) => b.value - a.value).slice(0,5).map(item => item.place);
 }

@@ -175,7 +175,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
     <div className="mx-auto w-full max-w-[1440px] p-4 sm:px-6">
       {Header}
       {mode === 'two_wheeler' && <p className="mb-4 text-sm text-slate-600">
-        Routes and times use the car road network. Check local two-wheeler restrictions.
+        Motorcycle directions use mapped access rules. Follow local restrictions and road signs.
       </p>}
       {routes.some(r => r.data_complete === false && r.facilities_available) && (
         <p className="mb-4 text-sm text-amber-800">Nearby counts are estimates based on samples along the route.</p>

@@ -24,7 +24,6 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
 import { BottomNav } from './components/BottomNav';
 import { AddContactModal } from './components/AddContactModal';
-import { AccountDialog } from './components/AccountDialog';
 import { EditProfileModal } from './components/EditProfileModal';
 
 import { IntroScreen } from './screens/IntroScreen';
@@ -35,6 +34,7 @@ import { ContactsScreen } from './screens/ContactsScreen';
 import { AuthScreen } from './screens/AuthScreen';
 
 import type { Trip } from './components/SavedTrips';
+const AccountDialog = React.lazy(() => import('./components/AccountDialog').then(m => ({ default: m.AccountDialog })));
 const SavedTrips = React.lazy(() => import('./components/SavedTrips'));
 const HomeMap = React.lazy(() => import('./screens/HomeMap').then(m => ({ default: m.HomeMap })));
 const RouteOptions = React.lazy(() => import('./screens/RouteOptions').then(m => ({ default: m.RouteOptions })));
@@ -673,15 +673,17 @@ export const App: React.FC = () => {
         </React.Suspense>
       )}
       {sessionUser && accountDialog && (
-        <AccountDialog mode={accountDialog} account={{...sessionUser, phone: profile?.phone || sessionUser.phone}}
-          onClose={() => setAccountDialog(null)} onExpired={() => endSession(true)}
-          onComplete={user => {
-            try { localStorage.setItem(SESSION_KEY, JSON.stringify(user)); }
-            catch { return endSession(true); }
-            setSessionUser(user);
-            setAccountDialog(null);
-            showToast('Profile completed.');
-          }} />
+        <React.Suspense fallback={<p role="status">Loading account settings…</p>}>
+          <AccountDialog mode={accountDialog} account={{...sessionUser, phone: profile?.phone || sessionUser.phone}}
+            onClose={() => setAccountDialog(null)} onExpired={() => endSession(true)} onDeleted={() => endSession(false)}
+            onComplete={user => {
+              try { localStorage.setItem(SESSION_KEY, JSON.stringify(user)); }
+              catch { return endSession(true); }
+              setSessionUser(user);
+              setAccountDialog(null);
+              showToast('Profile completed.');
+            }} />
+        </React.Suspense>
       )}
       <AddContactModal
         isOpen={isAddContactModalOpen}
