@@ -29,6 +29,8 @@ if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS) {
   try {
     transporter = nodemailer.createTransport({
       host: SMTP_HOST,
+      requireTLS: process.env.NODE_ENV === 'production' && port !== 465,
+      connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000,
       port,
       secure: SMTP_SECURE ? SMTP_SECURE === 'true' : port === 465,
       auth: { user: SMTP_USER, pass: SMTP_PASS }
@@ -65,8 +67,8 @@ export async function sendMail({ to, subject, text, html }) {
     await transporter.sendMail({ from: FROM, to, subject, text, html });
     return { sent: true };
   } catch (err) {
-    console.warn('[Mailer] Send failed:', err.message);
-    return { sent: false, error: err.message };
+    console.warn('[Mailer] Send failed:', err.code || 'transport');
+    return { sent: false, error: 'Delivery unavailable.' };
   }
 }
 

@@ -1,3 +1,4 @@
+import { fetchValhalla } from '../osm/valhalla.js';
 import { Router } from 'express';
 import { fetchRouteAlternatives, resolveMode, TRAVEL_MODES } from '../osm/osrm.js';
 import { facilitiesAlongRouteResilient } from '../osm/overpass.js';
@@ -23,22 +24,26 @@ function fmtMin(min) { return `${min} min${min === 1 ? '' : 's'}`; }
 // GET /api/routes/calculate — real road-network routing + real corridor safety.
 router.get('/calculate', async (req, res) => {
   const { startLat, startLng, endLat, endLng, destName, mode } = req.query;
-  const start = [parseFloat(startLat), parseFloat(startLng)];
-  const end = [parseFloat(endLat), parseFloat(endLng)];
-  if (start.some(Number.isNaN) || end.some(Number.isNaN)) {
+  const number = v => typeof v === 'string' && v.trim() ? Number(v) : NaN;
+  const start = [number(startLat), number(startLng)];
+  const end = [number(endLat), number(endLng)];
+  if (mode != null && !TRAVEL_MODES.includes(mode))
+    return res.status(400).json({ success: false, error: 'Unsupported travel mode.' });
+  if ([start, end].some(([lat, lng]) => !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180))) {
     return res.status(400).json({ success: false, error: 'Valid start and end coordinates are required.' });
   }
   const targetName = (destName || 'your destination').toString().slice(0, 120);
-  // Travel mode: 'car' | 'two_wheeler' | 'walk' (defaults to car). resolveMode
-  // maps it to the OSRM profile actually used; modeApplied may differ from the
-  // request when the configured router only offers driving — we never fake a
-  // walking/two-wheeler route, we report which profile really served it.
   const travel = resolveMode(mode);
+  if (!travel.exact) return res.status(503).json({
+    success: false, routingAvailable: false, mode: travel.mode, modeExact: false,
+    modeApplied: null, routes: [], error: 'No dedicated router configured for this travel mode.'
+  });
 
   // 1. Real routing (no fabrication). If this fails there is nothing to show.
   let alternatives;
   try {
-    alternatives = await fetchRouteAlternatives(start, end, { alternatives: true, profile: travel.profile, url: travel.url });
+    alternatives = travel.valhalla ? await fetchValhalla(start, end, travel)
+      : await fetchRouteAlternatives(start, end, { alternatives: true, profile: travel.profile, url: travel.url });
   } catch (err) {
     return res.status(503).json({
       success: false,
@@ -46,7 +51,13 @@ router.get('/calculate', async (req, res) => {
       error: 'Live routing is temporarily unavailable. Please try again shortly.'
     });
   }
-  const candidates = alternatives.slice(0, 3);
+  const unique = new Set();
+  const candidates = alternatives.filter(r => {
+    const key = JSON.stringify(r.coordinates);
+    if (unique.has(key)) return false;
+    unique.add(key);
+    return true;
+  }).slice(0, 3);
 
   // 2. Real facilities along each route's corridor (best-effort; may degrade to
   //    sampled point queries). null = unknown source failure, NOT zero.
@@ -66,19 +77,22 @@ router.get('/calculate', async (req, res) => {
 
   // Only claim a safety comparison when EVERY route was scored — otherwise the
   // ranking would be unfair. Individual real scores are still returned.
-  const safetyAvailable = scored.length > 0 && scored.every((r) => r.score !== null);
+  const safetyAvailable = scored.length > 1 && scored.every(r => r.dataComplete && r.score !== null);
 
-  // 4. Label routes. Recommended = safest (when all scored), else shortest.
+  // Compare support only with complete corridor data across distinct choices.
   const byDistance = [...scored].sort((a, b) => a.distanceKm - b.distanceKm);
-  const byDuration = [...scored].sort((a, b) => a.durationMin - b.durationMin);
+  const byDuration = [...scored].sort((a, b) => a.durationSec - b.durationSec);
   const shortestId = byDistance[0];
   const fastestId = byDuration[0];
-  const recommended = safetyAvailable ? rankBySafety(scored)[0] : shortestId;
+  const recommended = safetyAvailable ? rankBySafety(scored)[0] : null;
 
   const routes = scored.map((r, idx) => {
     const isRecommended = r === recommended;
     let name, tagline;
-    if (isRecommended && safetyAvailable) {
+    if (scored.length === 1) {
+      name = 'Route overview';
+      tagline = 'One route found for this trip';
+    } else if (isRecommended && safetyAvailable) {
       name = 'Support-Facility-Based Route';
       tagline = `Best access to nearby support facilities on the way to ${targetName}`;
     } else if (r === fastestId) {
@@ -97,7 +111,7 @@ router.get('/calculate', async (req, res) => {
       id: `route-${idx}`,
       name,
       isRecommended,
-      tag: isRecommended ? 'Recommended' : (r === fastestId ? 'Lowest Time' : (r === shortestId ? 'Shortest' : 'Alternative')),
+      tag: scored.length === 1 ? 'Only route' : isRecommended ? 'Recommended' : (r === fastestId ? 'Lowest Time' : (r === shortestId ? 'Shortest' : 'Alternative')),
       tagline,
       distance: fmtKm(r.distanceKm),
       distanceKm: r.distanceKm,
@@ -134,9 +148,9 @@ router.get('/calculate', async (req, res) => {
     disclaimer: SAFETY_DISCLAIMER,
     targetName,
     mode: travel.mode,               // the travel mode interpreted from the request
-    modeApplied: travel.profile,     // the OSRM profile that actually served it
-    modeExact: travel.exact,         // false when the router fell back to driving
-    availableModes: TRAVEL_MODES,
+    modeApplied: travel.profile,     // routing profile used
+    modeExact: travel.exact,         // never substitute another mode
+    availableModes: TRAVEL_MODES.filter(m => resolveMode(m).exact),
     routes
   });
 });

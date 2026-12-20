@@ -56,12 +56,17 @@ test('loginWithGoogle provisions a new user as role=user', async () => {
   assert.equal(user.password_hash, undefined);
 });
 
-test('loginWithGoogle links Google to an existing password account', async () => {
-  const email = `link-${Date.now()}@example.com`;
-  await db.registerUser({ full_name: 'Link Test', email, password: 'secret123', ...VALID_DETAILS });
-  const { user } = await db.loginWithGoogle({ email, full_name: 'Link Test', google_sub: 'sub-456' });
-  assert.equal(user.email, email);
-  assert.equal(user.google_sub, 'sub-456');
+test('Google never links by email alone and a bound subject can return', async () => {
+  const email = 'link@example.invalid';
+  const u = await db.registerUser({ full_name: 'Link Test', email, password: 'secret123', ...VALID_DETAILS });
+  await assert.rejects(db.loginWithGoogle({email,google_sub:'foreign'}), /original method/);
+  assert.equal(db.getAuthUser(u.id).google_sub, undefined);
+  const identity = {email:'google-test@example.invalid', google_sub:'bound'};
+  const first = await db.loginWithGoogle(identity);
+  assert.equal((await db.loginWithGoogle(identity)).user.id,first.user.id);
+  await assert.rejects(db.loginWithGoogle({...identity,google_sub:'other'}));
+  await assert.rejects(db.loginWithGoogle({...identity,email:'other@example.invalid'}));
+  await assert.rejects(db.loginWithGoogle({email}));
 });
 
 test('verifyGoogleIdToken rejects a token minted for another app (aud mismatch)', async () => {

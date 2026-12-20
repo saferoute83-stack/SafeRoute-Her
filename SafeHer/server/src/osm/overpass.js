@@ -114,7 +114,7 @@ export function parseElements(elements) {
     if (!category) continue;
     const lat = el.lat ?? el.center?.lat;
     const lng = el.lon ?? el.center?.lon;
-    if (lat == null || lng == null) continue;
+    if (lat == null || lng == null || !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) continue;
 
     const key = `${el.type}/${el.id}`;
     if (seen.has(key)) continue;
@@ -243,14 +243,16 @@ export async function facilitiesNearPoint(lat, lng, radiusM = 2500) {
 export async function facilitiesAlongPolyline(polyline, radiusM = 500) {
   const thinned = downsamplePolyline(polyline, 80);
   if (!thinned.length) return [];
-  // Cache key: rounded endpoints + length + radius (geometry is deterministic).
-  const a = thinned[0], b = thinned[thinned.length - 1];
-  const key = `ln:${a[0].toFixed(3)},${a[1].toFixed(3)}:${b[0].toFixed(3)},${b[1].toFixed(3)}:${thinned.length}:${radiusM}`;
+  // Distinct alternatives can have the same endpoints and point count.
+  const key = 'ln:' + radiusM + ':' + JSON.stringify(thinned);
   return cache.wrap(key, async () => {
     const flat = thinned.map((p) => `${p[0]},${p[1]}`).join(',');
     const around = `around:${radiusM},${flat}`;
-    const elements = await runOverpass(buildQuery(around));
-    return parseElements(elements);
+    const elements = await runOverpass(buildQuery(around), 4500);
+    const facilities = parseElements(elements);
+    // The Overpass result limit can truncate a busy urban corridor.
+    Object.defineProperty(facilities, 'truncated', {value: elements.length >= MAX_RESULTS});
+    return facilities;
   });
 }
 
@@ -295,7 +297,7 @@ function samplePoints(polyline, max = 5) {
 export async function facilitiesAlongRouteResilient(polyline, radiusM = 500) {
   try {
     const facilities = await facilitiesAlongPolyline(polyline, radiusM);
-    return { facilities, complete: true };
+    return { facilities, complete: !facilities.truncated };
   } catch (corridorErr) {
     console.warn('[route] corridor Overpass:', failureCode(corridorErr), '— falling back to point samples');
     const points = samplePoints(polyline, 5);

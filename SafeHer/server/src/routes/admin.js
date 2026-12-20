@@ -32,7 +32,7 @@ export function createAdminRouter(io) {
     try {
       const users = await db.getUsers();
       const facilities = await db.getFacilities();
-      const activeSessions = Object.values(memoryStore.liveSessions).filter(s => s.is_active).length;
+      const activeSessions = Object.values(memoryStore.shareSessions).filter(s => s.active && !s.drill && s.expiresAt > Date.now()).length;
       const dayAgo = Date.now() - 24 * 3600 * 1000;
       const sos24h = memoryStore.sosEvents.filter(e => {
         const t = Date.parse(e.timestamp || '');

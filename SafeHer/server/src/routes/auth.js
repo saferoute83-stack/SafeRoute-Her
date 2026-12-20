@@ -24,7 +24,7 @@ function maskEmail(email) {
 }
 
 function isValidEmail(email) {
-  return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  return typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
 // Public auth configuration for the browser. The Google client id is NOT a
@@ -60,7 +60,7 @@ router.post('/google', async (req, res) => {
       message: `Welcome to SafeHer Route, ${user.full_name || 'User'}!`
     });
   } catch (err) {
-    console.warn('[AUTH] Google sign-in failed:', err.message);
+    console.warn('[AUTH] Google sign-in failed', err.code || 'rejected');
     if (err && err.code === 'SUSPENDED') {
       return res.status(403).json({ success: false, error: err.message });
     }
@@ -73,7 +73,7 @@ router.post('/google', async (req, res) => {
 router.post('/register', async (req, res) => {
   try {
     const { full_name, email, phone, password, date_of_birth, gender } = req.body || {};
-    if (!full_name || !full_name.trim()) {
+    if (typeof full_name !== 'string' || !full_name.trim() || full_name.length > 120) {
       return res.status(400).json({ success: false, error: 'Full name is required.' });
     }
     if (!isValidEmail(email)) {
@@ -86,6 +86,8 @@ router.post('/register', async (req, res) => {
     const match = passwordsMatch(password, req.body?.confirmPassword);
     if (!match.ok) return res.status(400).json({ success: false, error: match.error });
 
+    if (typeof phone !== 'string' || !/^\+?\d{8,15}$/.test(phone.replace(/[\s().-]/g, '')))
+      return res.status(400).json({success:false, error:'Enter a mobile number with 8 to 15 digits.'});
     const user = await db.registerUser({ full_name: full_name.trim(), email, phone, password, date_of_birth, gender });
     await db.addActivityLog({
       level: 'INFO',
@@ -99,7 +101,7 @@ router.post('/register', async (req, res) => {
       message: 'Registration successful! Welcome to SafeHer Route.'
     });
   } catch (err) {
-    console.warn('[AUTH] Registration failed:', err.message);
+    console.warn('[AUTH] Registration failed', err.code || 'rejected');
     res.status(400).json({ success: false, error: err.message });
   }
 });
@@ -108,7 +110,7 @@ router.post('/register', async (req, res) => {
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body || {};
-    if (!email || !password) {
+    if (!isValidEmail(email) || typeof password !== 'string' || !password) {
       return res.status(400).json({ success: false, error: 'Email and password are required.' });
     }
     const authResult = await db.loginUser(email, password);
@@ -140,14 +142,14 @@ router.post('/login', async (req, res) => {
 router.post('/forgot-password', async (req, res) => {
   const uniform = {
     success: true,
-    message: 'If an account exists for that address, password reset instructions have been sent.'
+    message: 'If this address is registered, check your inbox for a password reset link.'
   };
   try {
     const { email } = req.body || {};
     if (!isValidEmail(email)) {
       return res.status(400).json({ success: false, error: 'A valid email address is required.' });
     }
-    const issued = await db.createPasswordResetToken(email);
+    const issued = isMailerConfigured() ? await db.createPasswordResetToken(email) : null;
     if (issued && isMailerConfigured()) {
       const resetUrl = `${appBaseUrl()}/reset-password?token=${encodeURIComponent(issued.token)}`;
       // sendMail never throws; it reports delivery via `sent`. Log honestly.
@@ -169,7 +171,8 @@ router.post('/forgot-password', async (req, res) => {
     }
     res.json(uniform);
   } catch (err) {
-    res.status(500).json({ success: false, error: 'Could not process your request.' });
+    console.warn('[AUTH] Reset request unavailable');
+    res.json(uniform);
   }
 });
 
@@ -240,6 +243,8 @@ router.post('/logout-all', authenticate, async (req, res) => {
 router.post('/complete-profile', authenticate, async (req, res) => {
   try {
     const { phone, date_of_birth, gender } = req.body || {};
+    if (typeof phone !== 'string' || !/^\+?\d{8,15}$/.test(phone.replace(/[\s().-]/g, '')))
+      return res.status(400).json({success:false, error:'Enter a mobile number with 8 to 15 digits.'});
     const result = await db.completeProfile(req.user.sub, { phone, date_of_birth, gender });
     if (!result.ok) {
       if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Account not found.' });
@@ -346,6 +351,10 @@ router.post('/confirm-email-change', async (req, res) => {
 router.post('/delete-account', authenticate, async (req, res) => {
   try {
     const userId = req.user.sub; // derived from the token, never from the body
+    if (req.body?.confirmation !== 'DELETE') {
+      return res.status(400).json({success:false,error:'Confirm account deletion first.'});
+    }
+    if (req.user.role !== 'user') return res.status(403).json({success:false,error:'Transfer administrator access before deleting this account.'});
     await db.deleteAccount(userId);
     await db.addActivityLog({
       level: 'WARN',
@@ -354,7 +363,7 @@ router.post('/delete-account', authenticate, async (req, res) => {
     });
     res.json({ success: true, message: 'Your account and personal data have been completely deleted.' });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(503).json({ success: false, error: 'Could not confirm account deletion.' });
   }
 });
 

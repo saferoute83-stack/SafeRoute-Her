@@ -9,30 +9,18 @@ const OSRM_URL = (process.env.OSRM_URL || 'https://router.project-osrm.org').rep
 const OSRM_PROFILE = process.env.OSRM_PROFILE || 'driving';
 const TIMEOUT_MS = Number(process.env.OSRM_TIMEOUT_MS || 8000);
 
-// Optional walking-capable OSRM server. The public demo server only offers the
-// driving profile, so real pedestrian routing needs a separately configured
-// deployment. When it is absent we DO NOT fabricate a walking route — we serve
-// the real driving route and flag modeExact=false so the UI can say so.
-const OSRM_WALK_URL = (process.env.OSRM_WALK_URL || '').replace(/\/$/, '');
-const OSRM_WALK_PROFILE = process.env.OSRM_WALK_PROFILE || 'foot';
-
-// Travel modes the API advertises. Motorised two-wheelers follow the driving
-// road network, so they share the driving profile (real roads, real distance);
-// walking uses a pedestrian profile when one is configured.
 export const TRAVEL_MODES = ['car', 'two_wheeler', 'walk'];
 
-// Resolve a requested travel mode to the OSRM server + profile that will serve
-// it. `exact` is false only when we had to fall back to the driving network for
-// a mode we cannot route natively (so the response can be honest about it).
 export function resolveMode(raw) {
-  const mode = TRAVEL_MODES.includes(String(raw)) ? String(raw) : 'car';
-  if (mode === 'walk') {
-    if (OSRM_WALK_URL) return { mode, url: OSRM_WALK_URL, profile: OSRM_WALK_PROFILE, exact: true };
-    // No pedestrian router configured: degrade to the real driving route.
-    return { mode, url: OSRM_URL, profile: OSRM_PROFILE, exact: false };
-  }
-  // car and two_wheeler both travel the driving road network.
-  return { mode, url: OSRM_URL, profile: OSRM_PROFILE, exact: true };
+  const mode = TRAVEL_MODES.includes(raw) ? raw : 'car';
+  if (mode === 'car') return { mode, url: OSRM_URL, profile: OSRM_PROFILE, exact: true };
+  const walking = mode === 'walk';
+  const dedicated = process.env[walking ? 'OSRM_WALK_URL' : 'OSRM_MOTORCYCLE_URL']?.replace(/\/$/, '');
+  const profile = walking ? (process.env.OSRM_WALK_PROFILE || 'foot') : 'motorcycle';
+  if (dedicated && dedicated !== OSRM_URL && (!walking || /^(foot|walk|pedestrian|walking)$/.test(profile)))
+    return { mode, url: dedicated, profile, exact: true };
+  const url = process.env.VALHALLA_URL?.replace(/\/$/, '') || '';
+  return { mode, url, profile: walking ? 'pedestrian' : 'motorcycle', valhalla: true, exact: !!url };
 }
 
 // Routes between the same two points barely change; cache briefly.
@@ -68,10 +56,11 @@ function normalizeRoute(r) {
   }
   return {
     distanceKm: Number(((r.distance || 0) / 1000).toFixed(2)),
+    durationSec: r.duration,
     durationMin: Math.max(1, Math.round((r.duration || 0) / 60)),
     coordinates,
     steps,
-    firstManeuver: steps[0] || { text: 'Head toward your destination', distance: '150 m' }
+    firstManeuver: steps[0] || null
   };
 }
 
@@ -90,6 +79,11 @@ export async function fetchRouteAlternatives(start, end, { alternatives = true, 
     if (data.code !== 'Ok' || !Array.isArray(data.routes) || data.routes.length === 0) {
       throw new Error(`OSRM: ${data.code || 'no route'}`);
     }
-    return data.routes.map(normalizeRoute);
+    const routes = data.routes.filter(r => Number.isFinite(r.distance) && r.distance > 0 &&
+      Number.isFinite(r.duration) && r.duration > 0 && r.geometry?.coordinates?.length >= 2 &&
+      r.geometry.coordinates.every(([x, y]) => Number.isFinite(x) && Math.abs(x) <= 180 &&
+        Number.isFinite(y) && Math.abs(y) <= 90)).map(normalizeRoute);
+    if (!routes.length) throw Error('No valid route geometry');
+    return routes;
   });
 }
