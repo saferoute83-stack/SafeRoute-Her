@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -326,8 +326,25 @@ export function normalizeDob(value) {
   return s;
 }
 
+// Native bcrypt runs in the worker pool. Only accept a result if the same
+// identity and credentials are still current after the asynchronous check.
+async function matchesCurrentPassword(user, password) {
+  const hash = user.password_hash;
+  const version = user.token_version;
+  const email = user.email;
+  return !!hash && typeof password === 'string' && await bcrypt.compare(password, hash) &&
+    user.password_hash === hash && user.token_version === version && user.email === email &&
+    memoryStore.users.includes(user);
+}
+
 // Insert only. A duplicate must never overwrite another account.
 async function persistUserRow(user) {
+  // Repeat the identity check after asynchronous password work. Supabase
+  // enforces these constraints again across processes at insert time.
+  if (memoryStore.users.some(u => u.email.toLowerCase() === user.email ||
+        (user.google_sub && u.google_sub === user.google_sub))) {
+    throw Error('An account with this email already exists.');
+  }
   if (!supabase) {
     if (process.env.NODE_ENV === 'production') throw Error('Account storage unavailable.');
     return;
@@ -933,7 +950,7 @@ export const db = {
       token_version: 0,
       email_verified: false,
       // Hash the supplied password.
-      password_hash: bcrypt.hashSync(password || crypto.randomBytes(24).toString('hex'), 10),
+      password_hash: await bcrypt.hash(password || crypto.randomBytes(24).toString('hex'), 10),
       created_at: new Date().toISOString(),
       last_active: new Date().toISOString()
     };
@@ -966,14 +983,14 @@ export const db = {
         status: 'Active',
         token_version: 0,
         email_verified: true, // provisioned only after an email token was verified
-        password_hash: bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10),
+        password_hash: await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10),
         created_at: new Date().toISOString(),
         last_active: new Date().toISOString()
       };
       await persistUserRow(user);
       memoryStore.users.unshift(user);
     } else if (!trusted) {
-      const ok = user.password_hash && bcrypt.compareSync(password || '', user.password_hash);
+      const ok = await matchesCurrentPassword(user, password);
       if (!ok) throw new Error('Invalid email or password.');
     }
 
@@ -1015,7 +1032,7 @@ export const db = {
         email_verified: true, // Google has already verified the address
         // Google accounts have no local password; store a random hash so the
         // password-login path can never match.
-        password_hash: bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10),
+        password_hash: await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10),
         created_at: new Date().toISOString(),
         last_active: new Date().toISOString()
       };
@@ -1053,10 +1070,8 @@ export const db = {
   async changePassword(userId, currentPassword, newPasswordHash) {
     const user = memoryStore.users.find(u => u.id === userId);
     if (!user) return { ok: false, status: 'not_found' };
-    // Only accounts that actually have a local password can "change" one.
-    const hasPassword = user.auth_provider !== 'google' || (user.password_hash && true);
-    const ok = user.password_hash && bcrypt.compareSync(currentPassword || '', user.password_hash);
-    if (!hasPassword || !ok) return { ok: false, status: 'bad_current' };
+    const ok = await matchesCurrentPassword(user, currentPassword);
+    if (!ok) return { ok: false, status: 'bad_current' };
     await saveAccountChanges(user, {
       password_hash: newPasswordHash, token_version: (user.token_version ?? 0) + 1
     });

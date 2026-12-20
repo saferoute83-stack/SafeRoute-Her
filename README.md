@@ -15,7 +15,7 @@ remediation, and k6 load testing — each with Excel reports and CI workflows.
 | Layer | Technology |
 |---|---|
 | Backend | Node.js, Express 4, Socket.IO (real-time) |
-| Auth | JWT (`jsonwebtoken`), `bcryptjs` password hashing, `express-rate-limit` |
+| Auth | JWT (`jsonwebtoken`), asynchronous `bcrypt` password hashing, `express-rate-limit` |
 | Data | Supabase in production, in-memory fixtures for local development |
 | Frontend | React, TypeScript, Vite, Leaflet |
 | Testing | Selenium WebDriver, Appium, Grafana k6, Node test runners, ExcelJS |

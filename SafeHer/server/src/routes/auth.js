@@ -1,5 +1,5 @@
 import express from 'express';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import { db } from '../supabase.js';
 import { signToken, authenticate } from '../auth-middleware.js';
 import { verifyGoogleIdToken, isGoogleConfigured, googleClientId } from '../google-auth.js';
@@ -187,7 +187,7 @@ router.post('/reset-password', async (req, res) => {
     const match = passwordsMatch(newPassword, confirmPassword);
     if (!match.ok) return res.status(400).json({ success: false, error: match.error });
 
-    const result = await db.resetPassword(token, bcrypt.hashSync(newPassword, 10));
+    const result = await db.resetPassword(token, await bcrypt.hash(newPassword, 10));
     if (!result.ok) {
       return res.status(400).json({ success: false, error: 'This reset link is invalid or has expired. Please request a new one.' });
     }
@@ -213,7 +213,7 @@ router.post('/change-password', authenticate, async (req, res) => {
     const match = passwordsMatch(newPassword, confirmPassword);
     if (!match.ok) return res.status(400).json({ success: false, error: match.error });
 
-    const result = await db.changePassword(req.user.sub, currentPassword, bcrypt.hashSync(newPassword, 10));
+    const result = await db.changePassword(req.user.sub, currentPassword, await bcrypt.hash(newPassword, 10));
     if (!result.ok) {
       if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Account not found.' });
       return res.status(400).json({ success: false, error: 'Your current password is incorrect.' });

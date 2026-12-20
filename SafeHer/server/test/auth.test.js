@@ -350,3 +350,15 @@ test('mailer is a safe no-op when SMTP is not configured', async () => {
   assert.equal(result.sent, false);
   assert.equal(result.skipped, true);
 });
+
+test('concurrent registration preserves one identity and asynchronous login respects revocation', async () => {
+  const details = { ...VALID_DETAILS, full_name:'Local fixture', email:'async@example.invalid', password:'Fixture1!' };
+  const attempts = await Promise.allSettled([db.registerUser(details), db.registerUser({...details, email:details.email.toUpperCase()})]);
+  assert.equal(attempts.filter(a => a.status === 'fulfilled').length, 1);
+  assert.match(attempts.find(a => a.status === 'rejected').reason.message, /already exists/);
+  const person = attempts.find(a => a.status === 'fulfilled').value;
+  const login = db.loginUser(person.email, details.password);
+  await db.bumpTokenVersion(person.id);
+  await assert.rejects(login, /Invalid email or password/);
+  assert.equal((await db.loginUser(person.email,details.password)).user.id, person.id);
+});
