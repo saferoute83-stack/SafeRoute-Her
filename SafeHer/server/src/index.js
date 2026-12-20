@@ -165,7 +165,7 @@ app.use(cors({ origin: corsOrigin }));
 app.use(express.json({ limit: '1mb' }));
 
 // Rate limiting: a general API limiter plus a stricter limiter for auth routes
-// (brute-force / OTP-guessing / email-bombing protection). Limits are enforced
+// (brute-force and email-bombing protection). Limits are enforced
 // in production; in dev/CI they default to effectively off so load tests and
 // local development are not throttled. Override with the env vars below.
 const isProd = process.env.NODE_ENV === 'production';

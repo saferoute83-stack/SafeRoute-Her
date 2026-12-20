@@ -64,7 +64,9 @@ export async function sendMail({ to, subject, text, html }) {
     return { sent: false, skipped: true };
   }
   try {
-    await transporter.sendMail({ from: FROM, to, subject, text, html });
+    const info = await transporter.sendMail({ from: FROM, to, subject, text, html });
+    // Each transactional message has one recipient. SMTP acceptance is not proof of inbox delivery.
+    if (!info?.accepted?.length) return { sent: false, error: 'Delivery unavailable.' };
     return { sent: true };
   } catch (err) {
     console.warn('[Mailer] Send failed:', err.code || 'transport');

@@ -426,7 +426,8 @@ function userContactsStore(userId) {
 async function saveAccountChanges(user, changes) {
   if (supabase) {
     let query = supabase.from('users').update(changes).eq('id', user.id);
-    if (changes.token_version != null) query = query.eq('token_version', user.token_version ?? 0);
+    if (changes.email_verified && !changes.email) query = query.eq('email', user.email);
+    if (changes.token_version != null || changes.email_verified) query = query.eq('token_version', user.token_version ?? 0);
     const { data, error } = await query.select('id').single();
     if (error || data?.id !== user.id) throw new Error('Account change was not saved.');
   } else if (process.env.NODE_ENV === 'production') {
@@ -959,39 +960,12 @@ export const db = {
     return sanitizeUser(newUser);
   },
 
-  // password-based login. opts.trusted=true is used ONLY by the server after a
-  // one-time email token has already been verified (passwordless flow); it skips
-  // the password check and may auto-provision a first-time email-token user.
-  async loginUser(email, password, opts = {}) {
-    const trusted = opts.trusted === true;
+  // Password sign-in never provisions accounts or accepts a trusted flag.
+  async loginUser(email, password) {
     const normEmail = (email || '').toLowerCase().trim();
-    let user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
-
-    if (!user) {
-      if (!trusted) {
-        throw new Error('Invalid email or password.');
-      }
-      // OTP-verified first login: provision the account.
-      const rawName = normEmail.split('@')[0] || 'User';
-      const displayName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
-      user = {
-        id: `user-${crypto.randomUUID()}`,
-        full_name: displayName,
-        email: normEmail,
-        phone: '',
-        role: 'user',
-        status: 'Active',
-        token_version: 0,
-        email_verified: true, // provisioned only after an email token was verified
-        password_hash: await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10),
-        created_at: new Date().toISOString(),
-        last_active: new Date().toISOString()
-      };
-      await persistUserRow(user);
-      memoryStore.users.unshift(user);
-    } else if (!trusted) {
-      const ok = await matchesCurrentPassword(user, password);
-      if (!ok) throw new Error('Invalid email or password.');
+    const user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    if (!user || !await matchesCurrentPassword(user, password)) {
+      throw new Error('Invalid email or password.');
     }
 
     // A suspended account cannot sign in (checked after the password so the
@@ -1044,6 +1018,9 @@ export const db = {
       throw Object.assign(new Error('This account has been suspended. Please contact support.'), { code: 'SUSPENDED' });
     }
 
+    // Google's verified address and subject already matched this exact account.
+    // Older Google accounts may predate the email_verified column.
+    if (user.email_verified !== true) await saveAccountChanges(user, { email_verified: true });
     user.last_active = new Date().toISOString();
     return { user: sanitizeUser(user) };
   },
@@ -1178,8 +1155,9 @@ export const db = {
     if (process.env.NODE_ENV === 'production' && user.role !== 'user' &&
         !user.password_hash && !user.google_sub) return { ok:false, status:'invalid' };
     if (rec.email !== user.email || user.status === 'Suspended') return {ok:false, status:'invalid'};
+    // A single-use reset link proves access to this same mailbox.
     await saveAccountChanges(user, {
-      password_hash: newPasswordHash, token_version: (user.token_version ?? 0) + 1
+      email_verified: true, password_hash: newPasswordHash, token_version: (user.token_version ?? 0) + 1
     });
     return { ok: true, user: sanitizeUser(user) };
   },

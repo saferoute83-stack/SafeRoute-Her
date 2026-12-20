@@ -9,11 +9,24 @@ import {
   isMailerConfigured,
   appBaseUrl,
   passwordResetEmail,
-  verifyEmailEmail,
   emailChangeEmail
 } from '../mailer.js';
 
+import { needsVerification, verificationRequired, sendVerification } from '../verification.js';
+
 const router = express.Router();
+
+async function pendingVerification(user, send, res) {
+  const result = send ? await sendVerification(user.id)
+    : { sent: false, message: 'Verify your email before signing in. Check your inbox or request another link.' };
+  const status = !send ? 403 : result.sent ? 202 : result.retry ? 429 : 503;
+  if (result.retry) res.set('Retry-After', '60');
+  // No token or profile is returned before the inbox owner confirms the link.
+  return res.status(status).json({
+    success: false, verificationRequired: true, sent: result.sent,
+    message: result.message, error: result.message
+  });
+}
 
 // Mask an email for logs: p***@domain.com (avoid logging raw PII).
 function maskEmail(email) {
@@ -33,6 +46,7 @@ function isValidEmail(email) {
 router.get('/config', (req, res) => {
   res.json({
     googleEnabled: isGoogleConfigured(),
+    verificationRequired: verificationRequired(),
     emailEnabled: isMailerConfigured(),
     googleClientId: googleClientId(),
     passwordPolicy: PASSWORD_POLICY_TEXT   // so the UI can mirror the backend rule
@@ -88,12 +102,16 @@ router.post('/register', async (req, res) => {
 
     if (typeof phone !== 'string' || !/^\+?\d{8,15}$/.test(phone.replace(/[\s().-]/g, '')))
       return res.status(400).json({success:false, error:'Enter a mobile number with 8 to 15 digits.'});
+    if (verificationRequired() && !isMailerConfigured()) {
+      return res.status(503).json({ success: false, error: 'Email registration is temporarily unavailable. Please try again later.' });
+    }
     const user = await db.registerUser({ full_name: full_name.trim(), email, phone, password, date_of_birth, gender });
     await db.addActivityLog({
       level: 'INFO',
       category: 'AUTH',
       message: `New user registration: ${maskEmail(email)}`
     });
+    if (needsVerification(user)) return pendingVerification(user, true, res);
     res.json({
       success: true,
       user,
@@ -114,6 +132,9 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Email and password are required.' });
     }
     const authResult = await db.loginUser(email, password);
+    const resend = req.body.resendVerification === true;
+    if (needsVerification(authResult.user)) return pendingVerification(authResult.user, resend, res);
+    if (resend) return res.json({ success: true, message: 'You can sign in now.' });
     await db.addActivityLog({
       level: 'INFO',
       category: 'AUTH',
@@ -260,21 +281,13 @@ router.post('/complete-profile', authenticate, async (req, res) => {
 // address. Safe no-op response when email isn't configured.
 router.post('/send-verification', authenticate, async (req, res) => {
   try {
-    const issued = await db.createEmailVerifyToken(req.user.sub);
-    if (!issued) return res.status(404).json({ success: false, error: 'Account not found.' });
-    if (!isMailerConfigured()) {
-      return res.json({ success: true, sent: false, message: 'Email verification is not available right now.' });
+    const result = await sendVerification(req.user.sub);
+    if (result.retry) res.set('Retry-After', '60');
+    if (!result.sent && isMailerConfigured()) {
+      return res.status(result.retry ? 429 : 502).json({ success: false, sent: false, error: result.message });
     }
-    const verifyUrl = `${appBaseUrl()}/verify-email?token=${encodeURIComponent(issued.token)}`;
-    const delivery = await sendMail({ to: issued.email, ...verifyEmailEmail(verifyUrl) });
-    if (!delivery.sent) {
-      await db.addActivityLog({ level: 'WARN', category: 'AUTH', message: `Verification email FAILED to send: ${maskEmail(issued.email)}` });
-      return res.status(502).json({ success: false, error: 'We could not send the verification email. Please try again later.' });
-    }
-    await db.addActivityLog({ level: 'INFO', category: 'AUTH', message: `Verification email sent: ${maskEmail(issued.email)}` });
-    res.json({ success: true, sent: true, message: 'Verification email sent. Please check your inbox.' });
-  } catch (err) {
-    console.warn('[AUTH] Verification email failed:', err.message);
+    res.json({ success: true, ...result });
+  } catch {
     res.status(500).json({ success: false, error: 'Could not send a verification email.' });
   }
 });

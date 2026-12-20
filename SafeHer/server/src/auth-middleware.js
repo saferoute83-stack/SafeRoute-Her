@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { db } from './supabase.js';
+import { needsVerification } from './verification.js';
 
 // Signing secret: from env in production; a per-boot random secret in dev so
 // tokens are never signed with a weak, committed default.
@@ -63,6 +64,9 @@ export function authenticate(req, res, next) {
   if (account) {
     if ((account.status || 'Active') === 'Suspended') {
       return res.status(403).json({ success: false, error: 'This account has been suspended.' });
+    }
+    if (needsVerification(account)) {
+      return res.status(401).json({ success: false, verificationRequired: true, error: 'Sign in to verify your email.' });
     }
     const currentVersion = Number.isFinite(account.token_version) ? account.token_version : 0;
     const tokenVersion = Number.isFinite(claims.tv) ? claims.tv : 0;
