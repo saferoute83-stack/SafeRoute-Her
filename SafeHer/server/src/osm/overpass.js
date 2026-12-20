@@ -192,15 +192,17 @@ function failureCode(error) {
   return typeof code === 'string' && /^[A-Z_]{2,40}$/.test(code) ? code : 'invalid response';
 }
 
-async function nearbyElements(lat, lng, radiusM) {
-  const query = buildQuery(`around:${radiusM},${lat},${lng}`);
+function inSouthAsia([lat,lng]) {
+  return lat >= 5 && lat <= 37 && lng >= 60 && lng <= 98;
+}
+
+async function queryElements(query, regional, timeoutMs) {
   // The regional mirror serves the Asia extract and permits four concurrent
   // requests. Use it only for South Asian searches, never for a custom setup.
-  const inSouthAsia = lat >= 5 && lat <= 37 && lng >= 60 && lng <= 98;
-  if (!customMirrors && inSouthAsia && regionalRequests < 4) {
+  if (!customMirrors && regional && regionalRequests < 4) {
     regionalRequests++;
     try {
-      const elements = await tryMirror(ASIA_URL, query, AbortSignal.timeout(7500));
+      const elements = await tryMirror(ASIA_URL, query, AbortSignal.timeout(timeoutMs));
       if (elements.length) return elements;
     } catch (error) {
       console.warn('[nearby] Regional Overpass:', failureCode(error));
@@ -220,7 +222,7 @@ export async function facilitiesNearPoint(lat, lng, radiusM = 2500) {
     const pending = cache.wrap(key, async () => {
       const padded = radiusM + 80;
       try {
-        const elements = await nearbyElements(y, x, padded);
+        const elements = await queryElements(buildQuery(`around:${padded},${y},${x}`),inSouthAsia([y,x]),7500);
         return parseElements(elements);
       } catch (error) {
         console.warn('[nearby] Overpass:', failureCode(error));
@@ -248,7 +250,7 @@ export async function facilitiesAlongPolyline(polyline, radiusM = 500) {
   return cache.wrap(key, async () => {
     const flat = thinned.map((p) => `${p[0]},${p[1]}`).join(',');
     const around = `around:${radiusM},${flat}`;
-    const elements = await runOverpass(buildQuery(around), 4500);
+    const elements = await queryElements(buildQuery(around),polyline.every(inSouthAsia),4000);
     const facilities = parseElements(elements);
     // The Overpass result limit can truncate a busy urban corridor.
     Object.defineProperty(facilities, 'truncated', {value: elements.length >= MAX_RESULTS});

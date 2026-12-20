@@ -114,3 +114,20 @@ test('a fifth simultaneous request skips the busy regional mirror', async t => {
   assert.equal(hosts.filter(host => host === 'ovp.dresel.systems').length, 4);
   assert.equal(hosts.at(-1), 'overpass.private.coffee');
 });
+
+test('a South Asian route can use the same regional mirror as Nearby and recover through the global mirror', async t => {
+  delete process.env.OVERPASS_URLS;
+  const {facilitiesAlongRouteResilient} = await import('../src/osm/overpass.js?regional');
+  const hosts = [];
+  t.mock.method(globalThis,'fetch',async url => {
+    hosts.push(new URL(url).hostname);
+    if (hosts.length===2) return new Response(null,{status:503});
+    return Response.json({elements:[{type:'node',id:21,lat:13.08,lon:80.27,tags:{amenity:'pharmacy'}}]});
+  });
+  for (const end of [13.09,13.10]) {
+    const result = await facilitiesAlongRouteResilient([[13.08,80.27],[end,80.28]],500);
+    assert.ok(result.complete);
+    assert.equal(result.facilities.length,1);
+  }
+  assert.deepEqual(hosts,['ovp.dresel.systems','ovp.dresel.systems','overpass.private.coffee']);
+});

@@ -187,11 +187,12 @@ app.use(['/api', '/t', '/verify-email', '/confirm-email-change', '/reset-passwor
 let ready = !isProd;
 app.use('/api', (req,res,next) => {
   const start = performance.now();
+  // Capture the group before Express strips the mounted route prefix.
+  const area = req.path.split('/')[1];
   res.on('finish', () => {
     const ms = Math.round(performance.now() - start);
     if (res.statusCode >= 500 || ms > 8000) {
       // No URLs, tokens, user IDs, addresses or query strings in metrics.
-      const area = req.path.split('/')[1];
       const group = ['auth','share','contacts','sos','routes','facilities','geo','personalization'].includes(area) ? area : 'other';
       console.warn('[API]',group,res.statusCode,ms,'ms');
     }
