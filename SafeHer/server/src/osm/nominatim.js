@@ -5,20 +5,30 @@
 
 import { TtlCache } from './cache.js';
 import { fetchJson } from './http.js';
+import { photonPlaces } from './photonPlaces.js';
 
 const NOMINATIM_URL = (process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org').replace(/\/$/, '');
-const TIMEOUT_MS = Number(process.env.NOMINATIM_TIMEOUT_MS || 8000);
+const TIMEOUT_MS = Number(process.env.NOMINATIM_TIMEOUT_MS || 4000);
 
 // Nominatim is used only for submitted queries and reverse lookups.
 // Reserve at most one public request per second across both methods.
 let nextSlot = 0;
+let retryPublicAfter = 0;
 async function lookup(url) {
   if (new URL(url).hostname === 'nominatim.openstreetmap.org') {
     const now = Date.now();
+    if (now < retryPublicAfter) throw Error('Geocoder cooling down');
     const slot = Math.max(nextSlot, now);
     if (slot - now > 3200) throw Error('Geocoder busy');
     nextSlot = slot + 1100;
     if (slot > now) await new Promise(resolve => setTimeout(resolve, slot - now));
+    if (Date.now() < retryPublicAfter) throw Error('Geocoder cooling down');
+    try {
+      return await fetchJson(url, {timeoutMs: TIMEOUT_MS});
+    } catch (error) {
+      retryPublicAfter = Date.now() + (/HTTP (403|429)/.test(error.message) ? 300000 : 30000);
+      throw error;
+    }
   }
   return fetchJson(url, {timeoutMs: TIMEOUT_MS});
 }
@@ -41,8 +51,15 @@ export async function geocode(query, { limit = 5, near = null, countryCodes = ''
       params.set('viewbox', `${lng - d},${lat + d},${lng + d},${lat - d}`);
       params.set('bounded', '0');
     }
-    const data = await lookup(`${NOMINATIM_URL}/search?${params}`);
-    return (Array.isArray(data) ? data : []).map((p) => ({
+    let data;
+    try {
+      data = await lookup(`${NOMINATIM_URL}/search?${params}`);
+      if (!Array.isArray(data)) throw Error('Invalid address response');
+    } catch (err) {
+      if (countryCodes) throw err;
+      return photonPlaces(q,near,limit);
+    }
+    return data.map((p) => ({
       name: p.display_name,
       shortName: p.name || (p.display_name || '').split(',')[0],
       lat: Number(p.lat),
@@ -59,8 +76,14 @@ export async function reverseGeocode(lat, lng) {
   const key = `r:${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}`;
   return cache.wrap(key, async () => {
     const params = new URLSearchParams({ lat: String(lat), lon: String(lng), format: 'jsonv2', zoom: '18', addressdetails: '1' });
-    const p = await lookup(`${NOMINATIM_URL}/reverse?${params}`);
-    if (!p || p.error) return null;
+    let p;
+    try {
+      p = await lookup(`${NOMINATIM_URL}/reverse?${params}`);
+      if (!p?.display_name || !(Math.abs(Number(p.lat)) <= 90 && Math.abs(Number(p.lon)) <= 180))
+        throw Error('Invalid reverse response');
+    } catch {
+      return photonPlaces(null,[Number(lat),Number(lng)],1);
+    }
     const a = p.address || {};
     const area = a.neighbourhood || a.quarter || a.suburb || a.city_district || a.town || a.village || a.city || a.county || '';
     return {
