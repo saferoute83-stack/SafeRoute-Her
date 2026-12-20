@@ -30,6 +30,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
+  const [verifyFirst, setVerifyFirst] = useState(false);
+  const [verification, setVerification] = useState<{message: string; sent: boolean} | null>(null);
+  const [resending, setResending] = useState(false);
   const [emailEnabled, setEmailEnabled] = useState(false);
   const [reset, setReset] = useState<'idle' | 'pending' | 'success' | 'error'>('idle');
   const [googleEnabled, setGoogleEnabled] = useState(false);
@@ -73,6 +76,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
     api.getAuthConfig().then((cfg) => {
       if (cancelled) return;
       setEmailEnabled(cfg.emailEnabled === true);
+      setVerifyFirst(cfg.verificationRequired === true);
       if (cfg.googleEnabled && cfg.googleClientId) {
         setGoogleClientId(cfg.googleClientId);
         setGoogleEnabled(true);
@@ -153,18 +157,32 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
   // --- Email + password sign in ---
   const handlePasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    const resend = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'resend';
     if (!email || !email.includes('@') || !password) {
       alert('Please enter your email and password');
       return;
     }
     setLoading(true);
     try {
-      const res = await api.login(email.trim().toLowerCase(), password);
+      setResending(resend);
+      const res = await api.login(email.trim().toLowerCase(), password, resend);
+      if (res.verificationRequired) {
+        setVerification({ message: res.message, sent: res.sent });
+        return;
+      }
+      if (resend) {
+        setVerification(null);
+        showToast('You can sign in now.');
+        return;
+      }
       finishAuth(res);
       showToast(`🔓 Welcome back, ${res.user.full_name || res.user.name || 'User'}!`);
     } catch (err: any) {
-      alert('Login failed: ' + err.message);
+      if (resend) setVerification({message: err.message, sent: false});
+      else alert('Login failed: ' + err.message);
     } finally {
+      setResending(false);
       setLoading(false);
     }
   };
@@ -174,6 +192,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
     setLoading(true);
     try {
       const res = await api.register(details);
+      if (res.verificationRequired) {
+        setEmail(details.email);
+        setPassword('');
+        setVerification({message: res.message, sent: res.sent});
+        setActiveTab('login');
+        return;
+      }
       finishAuth(res);
       showToast(`🎉 Account created. Welcome, ${res.user.full_name || res.user.name || 'User'}!`);
     } catch (err: any) {
@@ -205,10 +230,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
             {signingIn ? 'Sign in' : 'Create account'}
           </h2>
           {!signingIn ? (
-            <RegistrationForm loading={loading} onRegister={handleRegister} />
+            <>
+              {verifyFirst && <p className="mb-3 text-sm text-slate-700">Check your inbox after registration to verify your email before signing in.</p>}
+              <RegistrationForm loading={loading} onRegister={handleRegister} />
+            </>
           ) : (
             <form onSubmit={handlePasswordLogin} className="space-y-4">
-              {sessionExpired && (
+              {verification && (
+                <ActionFeedback kind={verification.sent ? 'success' : 'error'}>
+                  {verification.message}
+                </ActionFeedback>
+              )}
+              {sessionExpired && !verification && (
                 <p role="status" className="rounded-xl bg-brand-50 px-4 py-3 text-sm font-medium text-brand-800">
                   Your session expired. Please sign in again.
                 </p>
@@ -217,15 +250,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
                 <Mail aria-hidden="true" />
                 <span className="sr-only">Email address</span>
                 <input type="email" autoComplete="email" required value={email}
-                  disabled={reset === 'pending'}
-                  onChange={(e) => { setEmail(e.target.value); setReset('idle'); }} placeholder="Email address" />
+                  disabled={loading || reset === 'pending'}
+                  onChange={(e) => { setEmail(e.target.value); setReset('idle'); setVerification(null); }} placeholder="Email address" />
               </label>
               <div className="auth-field">
                 <LockKeyhole aria-hidden="true" />
                 <label className="sr-only" htmlFor="password">Password</label>
                 <input id="password" type={showPassword ? 'text' : 'password'} required
                   autoComplete="current-password"
-                  value={password} onChange={(e) => setPassword(e.target.value)}
+                  disabled={loading} value={password} onChange={(e) => setPassword(e.target.value)}
                   placeholder="Password" />
                 <button type="button" onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
@@ -257,8 +290,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
                 </> : <p className="mt-2">Email resets are currently unavailable. If you signed up with Google, use Google to sign in.</p>}
               </details>
               <button type="submit" disabled={loading || reset === 'pending'} className="primary-action">
-                {loading ? 'Signing in…' : 'Sign In'}
+                {loading && !resending ? 'Signing in…' : 'Sign In'}
               </button>
+              {verification && (
+                <div className="text-center text-sm text-slate-700">
+                  <p>Need another link? Enter your password above.</p>
+                  <button type="submit" value="resend" className="min-h-11 font-semibold text-brand-800 underline"
+                    disabled={loading || reset === 'pending'}>
+                    {resending ? 'Requesting a link…' : 'Resend verification link'}
+                  </button>
+                </div>
+              )}
             </form>
           )}
 
@@ -298,9 +340,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
             {signingIn ? "Don't have an account?" : 'Already have an account?'}{' '}
             <button
               type="button"
-              disabled={reset === 'pending'}
+              disabled={loading || reset === 'pending'}
               onClick={() => {
                 setPassword('');
+                setVerification(null);
                 setShowPassword(false);
                 setReset('idle');
                 setActiveTab(signingIn ? 'register' : 'login');

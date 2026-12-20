@@ -54,6 +54,7 @@ export default function EmailAction({ path, token }: { path: string; token: stri
             {!reset && !unusable && <p>Continue only if you requested this {verify ? 'verification' : 'change'}.</p>}
             {error && <ActionFeedback kind="error">{error} {unusable && (reset
               ? 'Request a new link from Forgot password on the sign-in page.'
+              : verify ? 'Sign in to request a new link. If you are already signed in, use Account security.'
               : 'Request a new link from Account security in your profile.')}</ActionFeedback>}
             {!unusable && <button className="primary-action" disabled={!valid || busy}>
               {busy ? (reset ? 'Changing password…' : verify ? 'Verifying email…' : 'Confirming address…') : title}

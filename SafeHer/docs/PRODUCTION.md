@@ -32,6 +32,7 @@ Set these on the server through Render's environment controls. Use isolated cred
 | `APP_BASE_URL`, `RENDER_EXTERNAL_URL`, `CORS_ORIGINS` | Canonical HTTPS origin for email and tracking links. The Render origin is the fallback. Allow only required origins. |
 | `GOOGLE_CLIENT_ID` | Google Web client. Register the exact HTTPS origin in Google Cloud. Check External audience and production publication before an unrelated-account test. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` | Use a verified sender and an allowed encrypted port. On free Render, avoid 25, 465 and 587. A provider supporting 2525 with STARTTLS uses secure=false and production requires TLS negotiation. Keep tests on a simulated inbox. |
+| `REQUIRE_EMAIL_VERIFICATION` | Defaults to `false`. Only the exact value `true` requires mailbox verification before password sign-in. See the rollout steps below. |
 | `RESET_TOKEN_TTL_MS`, `VERIFY_TOKEN_TTL_MS`, `EMAIL_CHANGE_TTL_MS` | Defaults are 30 minutes, 24 hours and 30 minutes. Links are single-use. |
 | `OSM_USER_AGENT`, `NOMINATIM_URL`, `OVERPASS_URLS` | Provide operator contact and approved endpoints for submitted geocoding and mapped facilities. Multiple Overpass endpoints are comma-separated. |
 | `OSRM_URL`, `OSRM_PROFILE`, `VALHALLA_URL` | Driving OSRM and an optional HTTPS Valhalla base for pedestrian and motorcycle costing. Confirm access rules and provider usage terms first. |
@@ -39,6 +40,23 @@ Set these on the server through Render's environment controls. Use isolated cred
 | `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX` | Override defaults only after validating proxy and abuse controls. |
 
 Public map infrastructure is best-effort. Keep attribution visible, avoid bulk or offline tile downloads and check the [OSM tile policy](https://operations.osmfoundation.org/policies/tiles/) and [geocoder policy](https://operations.osmfoundation.org/policies/nominatim/). Suggestions use Photon. When public geocoding fails, the server also uses Photon for submitted searches and nearby address lookup. Set `PHOTON_URL` to an approved base URL or an empty string to disable server fallback. A custom Nominatim origin disables this fallback by default. Public Nominatim is reserved for submitted queries and reverse lookups, throttled per process. FOSSGIS needs operator contact, noncommercial eligibility and an aggregate request budget of one per second. Leave unapproved routes disabled. Confirm compliance before increasing volume or instance count.
+
+## Email verification rollout
+
+Keep the setting off while testing with a simulated inbox. Password registration and sign-in then continue as before. Users can request a verification link in **Account security**. No SMS or WhatsApp code is involved.
+
+1. Run `npm --prefix server test` and, after building the client and installing Chromium for Playwright, `node tests/web-account.cjs`. These use local fixtures. SMTP configuration or acceptance alone cannot prove inbox delivery.
+2. With explicit approval for a controlled inbox, confirm receipt of verification and reset messages from the production sender, the correct HTTPS link origin, completion while signed out, and rejection on reuse. Never copy the links into support logs.
+3. Confirm Google Auth Platform shows **External** and **In production**. Check new sign-up with a consenting account outside the project and its tester list. An existing successful sign-in alone does not verify public access. A verified Google response must match both the stored subject and address to resume an existing account.
+4. Coordinate with the Android maintainer before activation. Confirm both clients can handle pending verification and open email links. Notify existing users first. Activation also blocks authenticated requests from unverified accounts, so avoid interrupting active trips or sharing.
+5. After those checks, set `REQUIRE_EMAIL_VERIFICATION=true`, redeploy and confirm `GET /api/auth/config` reports `verificationRequired: true`. Monitor submission failures and completed verifications separately. If delivery fails, set it back to `false` and redeploy to restore the previous sign-in policy. No migration is needed.
+
+### Sign-in contract for web and Android
+
+- With verification enabled, `POST /api/auth/register` creates the password account and requests a link. Without SMTP configuration it returns 503 before creating the account.
+- A correct password for an unverified account returns 403 from `POST /api/auth/login`. To request another link, submit the same credentials with `resendVerification: true`. Ordinary sign-in attempts never send mail.
+- Pending registration and resend return 202 on SMTP acceptance, 429 during the one-minute per-account cooldown on each server process, or 503 on submission failure. For pending accounts, check `verificationRequired: true` before generic error handling. Show `message`, keep the user signed out and do not repeat registration. No session or profile accompanies this response. A resend for an already verified user returns a sign-in prompt without a session.
+- Confirm the latest link through `POST /api/auth/verify-email` and then sign in. A password reset using the current address also proves mailbox access. Both links are single-use and bound to the account version. Protected endpoints reject older unverified sessions with 401 when enforcement is enabled.
 
 ## Database and continuity
 

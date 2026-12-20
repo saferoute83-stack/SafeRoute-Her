@@ -417,7 +417,7 @@ export const api = {
 
   // --- Authentication ---
   // Public auth config (whether Google Sign-In is enabled + its client id).
-  async getAuthConfig(): Promise<{ googleEnabled: boolean; googleClientId: string; emailEnabled?: boolean; passwordPolicy?: string }> {
+  async getAuthConfig(): Promise<{ googleEnabled: boolean; googleClientId: string; emailEnabled?: boolean; verificationRequired?: boolean; passwordPolicy?: string }> {
     try {
       const res = await fetch(`${API_BASE}/auth/config`);
       if (res.ok) return await res.json();
@@ -555,13 +555,14 @@ export const api = {
   },
 
   // Password-based sign in
-  async login(email: string, password: string) {
+  async login(email: string, password: string, resendVerification = false) {
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ email, password, ...(resendVerification && { resendVerification: true }) })
     });
     const data = await res.json();
+    if (data.verificationRequired === true) return data;
     if (!res.ok || !data.success) throw new Error(data.error || 'Invalid email or password');
     return data;
   },
@@ -574,6 +575,7 @@ export const api = {
       body: JSON.stringify(payload)
     });
     const data = await res.json();
+    if (data.verificationRequired === true) return data;
     if (!res.ok || !data.success) throw new Error(data.error || 'Registration failed');
     return data;
   },

@@ -17,10 +17,10 @@ async function run() {
   Object.assign(process.env, {
     NODE_ENV:'test', APP_BASE_URL:base, SUPABASE_URL:'', SUPABASE_ANON_KEY:'', SUPABASE_SERVICE_ROLE_KEY:'',
     SMTP_HOST:'localhost', SMTP_PORT:'1', SMTP_USER:'test', SMTP_PASS:'fixture',
-    GOOGLE_CLIENT_ID:'', JWT_SECRET:require('node:crypto').randomBytes(32).toString('hex')
+    REQUIRE_EMAIL_VERIFICATION:'false', GOOGLE_CLIENT_ID:'', JWT_SECRET:require('node:crypto').randomBytes(32).toString('hex')
   });
   globalThis.testInbox = mail;
-  const stub = 'export default {createTransport: () => ({sendMail: async message => globalThis.testInbox.push(message)})}';
+  const stub = 'export default {createTransport: () => ({sendMail: async message => { globalThis.testInbox.push(message); return {accepted:[message.to]}; }})}';
   registerHooks({resolve(specifier, context, next) {
     if (specifier === 'nodemailer') return { shortCircuit:true, url:'data:text/javascript,' + encodeURIComponent(stub) };
     return next(specifier,context);
@@ -65,17 +65,20 @@ async function run() {
       await button('Account security').click();
     };
     const session = () => page.evaluate(()=>JSON.parse(localStorage.getItem('safeher_user_session')));
-    await page.goto(base);
-    await button(/Get Started/i).click();
-    await button('Create Account').click();
-    await page.locator('[name=full_name]').fill('Browser Test');
-    await page.locator('[name=email]').fill(name);
-    await page.locator('[name=phone]').fill('+12025550121');
-    await page.locator('[name=date_of_birth]').fill('1996-06-04');
-    await page.locator('[name=gender]').selectOption('prefer_not_to_say');
-    await page.locator('#password').fill('Initial7!');
-    await page.locator('#confirm-password').fill('Initial7!');
-    await button('Create Account').click();
+    const register = async address => {
+      await page.goto(base);
+      await button(/Get Started/i).click();
+      await button('Create Account').click();
+      await page.locator('[name=full_name]').fill('Browser Test');
+      await page.locator('[name=email]').fill(address);
+      await page.locator('[name=phone]').fill('+12025550121');
+      await page.locator('[name=date_of_birth]').fill('1996-06-04');
+      await page.locator('[name=gender]').selectOption('prefer_not_to_say');
+      await page.locator('#password').fill('Initial7!');
+      await page.locator('#confirm-password').fill('Initial7!');
+      await button('Create Account').click();
+    };
+    await register(name);
     await openSecurity();
     await button('Send verification link').click();
     await page.getByText('Check your inbox for a confirmation link.').waitFor();
@@ -131,6 +134,39 @@ async function run() {
     await button('Sign In').waitFor();
     assert.equal(await session(),null);
     assert.deepEqual(mail,[]);
+
+    // Repeat with verification required. No Google, SMTP or external network calls.
+    process.env.REQUIRE_EMAIL_VERIFICATION = 'true';
+    const pending = 'pending@example.invalid';
+    const signedOut = async () => {
+      assert.equal(await session(),null);
+      assert.equal(await page.evaluate(() => localStorage.getItem('safeher_token')),null);
+    };
+    await page.evaluate(() => localStorage.clear());
+    await register(pending);
+    await page.getByText(/Check your inbox for a verification link/).waitFor();
+    await signedOut();
+    assert.equal(await page.locator('input[type=email]').inputValue(),pending);
+    assert.equal(await page.locator('#password').inputValue(),'');
+    await page.locator('#password').fill('Initial7!');
+    await button('Sign In').click();
+    await page.getByText(/Verify your email before signing in/).waitFor();
+    await button('Resend verification link').click();
+    await page.getByText(/Wait a minute before requesting/).waitFor();
+    await signedOut();
+    await follow(link(pending),'Verify email');
+    await button('Verify email').click();
+    await page.getByText('Your email is verified.').waitFor();
+    await signedOut();
+    await page.getByRole('link',{name:'Return to SafeHer Route'}).click();
+    await button(/Get Started/i).click();
+    await page.locator('input[type=email]').fill(pending);
+    await page.locator('#password').fill('Initial7!');
+    await button('Sign In').click();
+    await button('Find Routes').waitFor();
+    assert.equal((await session()).email_verified,true);
+    assert.deepEqual(mail,[]);
+    console.log('Required verification, protected resend, and sign-in after verification passed');
     assert.deepEqual(errors,[]);
     console.log('Local registration, verification, single-use links, email change, password recovery, login and confirmed deletion passed');
   } finally { await browser.close(); }
