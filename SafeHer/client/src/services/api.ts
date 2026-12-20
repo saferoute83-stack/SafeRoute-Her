@@ -153,6 +153,7 @@ export const api = {
         if (!data.routes.length) return { ...base, message: 'No routes found. Try another starting point or travel mode.' };
         const modeMismatch = (data.mode ?? 'car') !== mode || data.modeExact === false ||
           (mode === 'walk' && (data.modeExact !== true || !/^(foot|walk|walking|pedestrian)$/.test(data.modeApplied))) ||
+          (mode === 'two_wheeler' && (data.modeExact !== true || data.modeApplied !== 'motorcycle')) ||
           data.routes.some(r => r.mode != null && r.mode !== mode);
         if (modeMismatch) return { ...base, modeUnavailable: true };
         const routes: RouteOption[] = data.routes.map(mapRoute);
@@ -179,6 +180,7 @@ export const api = {
           mode, modeExact: data.modeExact !== false, routes
         };
       }
+      if (mode !== 'car' && data.modeExact === false) return { ...base, modeUnavailable: true };
       return { ...base, message: data.error || 'Live routing is temporarily unavailable.' };
     } catch (e) {
       if (signal?.aborted) return base;
@@ -534,7 +536,7 @@ export const api = {
 
   // Permanently delete the signed-in account and all of its data.
   async deleteAccount(): Promise<{ success: boolean }> {
-    const res = await fetch(`${API_BASE}/auth/delete-account`, { method: 'POST', headers: authHeaders(false) });
+    const res = await fetch(`${API_BASE}/auth/delete-account`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({confirmation:'DELETE'}) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) throw new Error(data.error || 'Could not delete your account');
     return data;

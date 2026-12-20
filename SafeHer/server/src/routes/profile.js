@@ -7,6 +7,10 @@ async function handleProfile(req, res) {
   res.set('Cache-Control', 'private, no-store');
   const saving = req.method === 'PUT';
   try {
+    if (saving && req.body?.phone !== undefined && (typeof req.body.phone !== 'string' ||
+        !/^\+?\d{8,15}$/.test(req.body.phone.replace(/[\s().-]/g,'')))) {
+      return res.status(400).json({success:false,error:'Enter a mobile number with 8 to 15 digits.'});
+    }
     const profile = saving
       ? await db.updateProfile(req.user.sub, req.body)
       : await db.getProfile(req.user.sub);

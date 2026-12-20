@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { db } from '../supabase.js';
 import { facilitiesNearPoint } from '../osm/overpass.js';
 import { haversineMeters } from '../osm/geo.js';
 
@@ -22,13 +21,9 @@ function matchesSearch(fac, search) {
 // Real nearby facilities from OpenStreetMap when coordinates are supplied.
 async function handleNearby(req, res) {
   const { category, search, lat, lng, radius } = req.query;
-  const hasCoords = lat != null && lng != null && !Number.isNaN(Number(lat)) && !Number.isNaN(Number(lng));
-
-  // Without a location we cannot query live POIs; return the seed list (used by
-  // admin / back-compat), never fabricated per-location data.
-  if (!hasCoords) {
-    const facilities = await db.getFacilities(category, search);
-    return res.json({ success: true, source: 'seed', count: facilities.length, facilities });
+  if (!lat?.trim?.() || !lng?.trim?.() || !(Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180)
+      || (category != null && typeof category !== 'string') || (search != null && typeof search !== 'string')) {
+    return res.status(400).json({success:false, facilities:[], error:'A valid location is required.'});
   }
 
   const uLat = Number(lat), uLng = Number(lng);

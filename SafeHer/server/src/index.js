@@ -8,6 +8,7 @@ import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { resolveMode, TRAVEL_MODES } from './osm/osrm.js';
 import { authenticate, requireAdmin } from './auth-middleware.js';
 import { verifyProductionConfig, logConfigReport } from './config-check.js';
 
@@ -31,7 +32,7 @@ import authRouter from './routes/auth.js';
 import { createAdminRouter } from './routes/admin.js';
 import { announcementsRouter, notificationsRouter } from './routes/feed.js';
 import { setupSocketIO } from './socket.js';
-import { db, hydrateFromSupabase } from './supabase.js';
+import { db, hydrateFromSupabase, supabase } from './supabase.js';
 
 dotenv.config();
 
@@ -110,9 +111,7 @@ app.use(helmet({
       objectSrc: ["'none'"],
       frameAncestors: ["'self'"],
       scriptSrc: [
-        "'self'", "'unsafe-inline'", "'unsafe-eval'",
-        'https://cdn.tailwindcss.com',
-        'https://cdn.jsdelivr.net',
+        "'self'",
         'https://unpkg.com',
         'https://maps.googleapis.com',
         // Google Identity Services (Sign in with Google button + client library).
@@ -185,6 +184,29 @@ app.use(['/api', '/t', '/verify-email', '/confirm-email-change', '/reset-passwor
   res.set('Cache-Control', 'private, no-store');
   next();
 });
+let ready = !isProd;
+app.use('/api', (req,res,next) => {
+  const start = performance.now();
+  // Capture the group before Express strips the mounted route prefix.
+  const area = req.path.split('/')[1];
+  res.on('finish', () => {
+    const ms = Math.round(performance.now() - start);
+    if (res.statusCode >= 500 || ms > 8000) {
+      // No URLs, tokens, user IDs, addresses or query strings in metrics.
+      const group = ['auth','share','contacts','sos','routes','facilities','geo','personalization'].includes(area) ? area : 'other';
+      console.warn('[API]',group,res.statusCode,ms,'ms');
+    }
+  });
+  if (!ready && !['/health','/auth/config','/ready'].includes(req.path)) {
+    return res.status(503).set('Retry-After','5').json({success:false,error:'Restoring saved data. Try again shortly.'});
+  }
+  next();
+});
+app.get('/api/ready', (_req,res) => res.status(ready ? 200 : 503).json({
+  status: ready ? 'ready' : 'starting',
+  revision: process.env.RENDER_GIT_COMMIT?.slice(0,12) || null,
+  modes: TRAVEL_MODES.filter(m => resolveMode(m).exact)
+}));
 app.use('/api/auth', authLimiter, authRouter);
 app.use('/api/admin', requireAdmin, createAdminRouter(io));        // admin only
 app.use('/api/announcements', announcementsRouter);      // published feed (authenticated)
@@ -202,6 +224,9 @@ app.use('/api/share', createShareRouter(io));            // GET public (token), 
 // Standalone live-tracker page for recipients of a share link. Served from its
 // own route (NOT the SafeHer dashboard / main site) so a trusted contact who
 // opens /t/<token> sees only the minimal live map.
+app.get('/tracker.js', (_req,res) => {
+  res.set('Cache-Control','no-cache').sendFile(path.resolve(__dirname, '../public/tracker.js'));
+});
 app.get('/t/:token', (req, res) => {
   res.sendFile(path.resolve(__dirname, '../public/tracker.html'));
 });
@@ -227,6 +252,7 @@ app.use(express.static(clientDist, {
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
+  if (!ready) return res.status(503).json({status:'starting'});
   res.json({
     status: 'ok',
     app: 'SafeHer Route Backend',
@@ -256,16 +282,13 @@ function isPublicIpv4(ip) {
 // Live Real-World IP Geolocation endpoint
 app.get('/api/location/current', async (req, res) => {
   try {
-    const rawIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '';
-    const clientIp = rawIp.split(',')[0].trim();
+    const clientIp = req.ip || '';
     // SAF-022: the client IP comes from an attacker-controllable header and is
     // interpolated into an outbound URL, so it must be a strictly well-formed
     // *public* IPv4 address or nothing at all (prevents SSRF / path injection
-    // against the geolocation provider). An empty value lets the provider
-    // detect by source IP, then we fall back to a safe default below.
-    const queryIp = isPublicIpv4(clientIp) ? clientIp : '';
-
-    const ipRes = await fetch(`https://ipwho.is/${encodeURIComponent(queryIp)}`);
+    // against the geolocation provider). Never resolve the server's IP.
+    if (!isPublicIpv4(clientIp)) throw Error('No client IP');
+    const ipRes = await fetch(`https://ipwho.is/${clientIp}`, {signal:AbortSignal.timeout(3500)});
     if (ipRes.ok) {
       const data = await ipRes.json();
       if (data && data.success && data.latitude && data.longitude) {
@@ -274,7 +297,7 @@ app.get('/api/location/current', async (req, res) => {
           success: true,
           lat: data.latitude,
           lng: data.longitude,
-          accuracy: 30,
+          accuracy: null, source:'ip', approximate:true,
           city: data.city,
           region: data.region,
           country: data.country,
@@ -283,20 +306,9 @@ app.get('/api/location/current', async (req, res) => {
       }
     }
   } catch (err) {
-    console.warn('[Location Detect Warning]', err.message);
+    // Device GPS or a manual pin is required if the IP provider is unavailable.
   }
-
-  // High-accuracy fallback for local development
-  res.json({
-    success: true,
-    lat: 13.0878,
-    lng: 80.2785,
-    accuracy: 30,
-    city: 'Chennai',
-    region: 'Tamil Nadu',
-    country: 'India',
-    address: 'Sowcarpet, Central Chennai'
-  });
+  res.status(503).json({success:false,error:'Choose a location on the map or use device GPS.'});
 });
 
 // SPA fallback: any non-API, non-tracker GET returns the React app shell so the
@@ -317,7 +329,7 @@ app.use((err, req, res, next) => {
   if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
     return res.status(400).json({ success: false, error: 'Invalid JSON body' });
   }
-  console.error('[SafeHer Error]', err && err.message);
+  console.error('[SafeHer Error]', err?.name || 'error');
   res.status(500).json({ success: false, error: 'Internal server error' });
 });
 
@@ -335,31 +347,33 @@ if (purgeTimer.unref) purgeTimer.unref();
 
 const PORT = process.env.PORT || 5000;
 
-// Start listening immediately so the service is ALWAYS reachable — even if
-// Supabase is slow or unreachable (a hanging hydration must never stop the
-// server from booting). Persisted data (accounts,
-// announcements, notifications) is then hydrated in the background and merged
-// into the in-memory store as soon as it loads; demo/seed data is available
-// in the meantime. Hydration errors are logged and never crash startup.
-function start() {
-  // Verify production configuration up front and report it honestly (never
-  // logs secret values; never aborts — the app still boots on its seed data).
-  logConfigReport(verifyProductionConfig());
+// Expose liveness while warming up, but do not authenticate against partial data.
+async function restore() {
+  try {
+    const summary = await hydrateFromSupabase();
+    if (summary.hydrated && ['users','shareSessions','personalization'].every(k => Number.isInteger(summary[k]))) {
+      if (isProd) {
+        const probe = await supabase.from('account_links').select('user_id',{head:true}).limit(1);
+        if (probe.error || !process.env.JWT_SECRET?.trim()) throw Error('Configuration incomplete');
+      }
+      ready = true;
+      console.log('[SafeHer DB] Hydrated from Supabase');
+    }
+  } catch { console.warn('[SafeHer DB] Restore unavailable'); }
+  if (!ready) {
+    console.warn('[SafeHer DB] Waiting for required data');
+    setTimeout(restore, 10000).unref();
+  }
+}
 
+function start() {
+  logConfigReport(verifyProductionConfig());
   server.listen(PORT, () => {
     console.log(`[SafeHer Backend] Server running on http://localhost:${PORT}`);
     console.log(`[SafeHer Backend] Real-time WebSockets initialized.`);
   });
 
-  hydrateFromSupabase()
-    .then((summary) => {
-      if (summary && summary.hydrated) {
-        console.log('[SafeHer DB] Hydrated from Supabase:', JSON.stringify(summary));
-      }
-    })
-    .catch((e) => {
-      console.warn('[SafeHer DB] Startup hydration failed (continuing on in-memory seed):', e.message);
-    });
+  void restore();
 }
 
 start();

@@ -242,7 +242,7 @@ test('share: a session survives a restart via serialize + deserialize round-trip
   assert.equal(restored.token, s.token);
   assert.equal(restored.ownerId, 'owner-p5');
   assert.equal(restored.drill, true);
-  assert.equal(restored.notifyOnArrival, true);
+  assert.equal(restored.notifyOnArrival, false, 'practice never grants permission to notify');
   assert.equal(restored.active, true);
   assert.equal(restored.destination.name, 'Work');
   assert.equal(restored.current.lat, 13.0, 'latest fix preserved across restart');

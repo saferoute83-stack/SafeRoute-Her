@@ -117,9 +117,22 @@ async function run() {
     await button('Sign In').click();
     await button('Find Routes').waitFor();
     assert.equal((await session()).email,updated);
+    await openSecurity();
+    await page.getByText('Delete account',{exact:true}).click();
+    const remove = button('Permanently delete account');
+    assert.ok(await remove.isDisabled());
+    await page.getByLabel('Type DELETE to confirm').fill('DELETE');
+    page.removeAllListeners('dialog');
+    page.once('dialog',dialog=>dialog.dismiss());
+    await remove.click();
+    assert.equal((await session()).email,updated);
+    page.once('dialog',dialog=>dialog.accept());
+    await remove.click();
+    await button('Sign In').waitFor();
+    assert.equal(await session(),null);
     assert.deepEqual(mail,[]);
     assert.deepEqual(errors,[]);
-    console.log('Local registration, verification, single-use links, email change, password recovery and login passed');
+    console.log('Local registration, verification, single-use links, email change, password recovery, login and confirmed deletion passed');
   } finally { await browser.close(); }
 }
 run().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>server.close());

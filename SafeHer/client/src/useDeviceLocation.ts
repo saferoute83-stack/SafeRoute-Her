@@ -62,6 +62,11 @@ export function useDeviceLocation(enabled: boolean) {
       const positionTime = timestamp || Date.now();
       if (generation.current !== request) return;
       const { latitude: lat, longitude: lng, accuracy } = coords;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+        setLocating(false);
+        setNotice('GPS returned an invalid position. Try again or choose a point on the map.');
+        return;
+      }
       setLocating(false);
       setNotice('');
       const metres = Number.isFinite(accuracy) ? Math.ceil(accuracy) : undefined;

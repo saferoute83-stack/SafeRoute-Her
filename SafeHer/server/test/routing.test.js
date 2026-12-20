@@ -72,8 +72,8 @@ test('route calc: works for other Indian cities (Bengaluru, Mumbai) with correct
   assert.equal(routes[0].distanceKm, 9);
 });
 
-test('route calc: two_wheeler and car both use the driving network (free OSRM has no bike profile)', () => {
-  assert.equal(resolveMode('car').profile, resolveMode('two_wheeler').profile);
+test('route calc: two-wheelers must use a dedicated profile', () => {
+  assert.equal(resolveMode('two_wheeler').profile, 'motorcycle');
   assert.equal(resolveMode('car').exact, true);
 });
 

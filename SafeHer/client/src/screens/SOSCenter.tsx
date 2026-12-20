@@ -425,14 +425,20 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   // directly from the SIM, no tap. A successful plugin callback means the
   // message was actually handed to the carrier, so we mark it 'sent' honestly.
   // If SMS fails, the user can choose a different channel explicitly.
+  const sendingSms = useRef(false);
   async function alertAllBySms() {
-    if (busy) return;
-    const reachable = eligible;
+    if (busy || sendingSms.current) return;
+    const reachable = eligible.filter(c => !['sms','sent','delivered','pending'].includes(statusFor(c)));
+    if (!reachable.length && eligible.length) {
+      showToast('All contacts already have a message or a pending confirmation.');
+      return;
+    }
     if (reachable.length === 0) {
       showToast('None of your contacts have a valid mobile number yet. Edit a contact to add one.');
       return;
     }
     setQueue(null);
+    sendingSms.current = true;
     setStarting(true);
     try {
       const s = await ensureSession();
@@ -452,7 +458,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         }
       }
       if (sent > 0) {
-        const skipped = contacts.length - sent;
+        const skipped = reachable.length - sent;
         showToast(
           `🚨 SOS text sent automatically to ${sent} contact${sent > 1 ? 's' : ''}. Your live location is now sharing.` +
           (skipped > 0 ? ` (${skipped} unsent.)` : '')
@@ -464,6 +470,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     } catch (e: any) {
       showToast(e.message || 'Could not start the SOS alert.');
     } finally {
+      sendingSms.current = false;
       setStarting(false);
     }
   }
@@ -539,7 +546,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
 
   const busy = starting || stopping || stopFailed || drill;
   const ready = contactStatus === 'ready';
-  const eligible = contacts.filter(c => c.is_active !== false && hasValidWaPhone(c.phone));
+  // Multiple contact records may point at one phone. Keep the user's priority order.
+  const eligible = contacts.filter(c => c.is_active !== false && hasValidWaPhone(c.phone))
+    .filter((c, index, list) => list.findIndex(item => waPhone(item.phone) === waPhone(c.phone)) === index);
   return <>
     {modalOpen && <SOSDistressModal contacts={eligible} contactsReady={ready}
       onShare={handleEmergency} onClose={onCloseModal}

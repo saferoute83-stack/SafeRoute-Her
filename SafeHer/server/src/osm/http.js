@@ -4,7 +4,7 @@
 // polite (cache, low rate). Set OSM_USER_AGENT to a real contact in production.
 
 export const USER_AGENT = (process.env.OSM_USER_AGENT || '').trim() ||
-  'SafeHerRoute/1.0 (women-safety navigation app)';
+  'SafeHerRoute/1.0 (https://safeher-route.onrender.com)';
 
 // fetch JSON with a timeout and our User-Agent. Throws on non-2xx or timeout.
 export async function fetchJson(url, { timeoutMs = 8000, headers = {}, ...opts } = {}) {

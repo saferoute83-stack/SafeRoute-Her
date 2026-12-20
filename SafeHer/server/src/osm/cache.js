@@ -6,6 +6,7 @@ export class TtlCache {
   constructor({ ttlMs = 60 * 60 * 1000, max = 500 } = {}) {
     this.ttlMs = ttlMs;
     this.max = max;
+    this.pending = new Map();
     this.map = new Map(); // key -> { value, expires }
   }
 
@@ -36,8 +37,12 @@ export class TtlCache {
   async wrap(key, loader, ttlMs = this.ttlMs) {
     const cached = this.get(key);
     if (cached !== undefined) return cached;
-    const value = await loader();
-    if (value !== undefined && value !== null) this.set(key, value, ttlMs);
-    return value;
+    if (this.pending.has(key)) return this.pending.get(key);
+    const request = Promise.resolve().then(loader).then(value => {
+      if (value !== undefined && value !== null) this.set(key, value, ttlMs);
+      return value;
+    }).finally(() => this.pending.delete(key));
+    this.pending.set(key, request);
+    return request;
   }
 }

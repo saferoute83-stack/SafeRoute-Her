@@ -21,6 +21,7 @@ export const PASSWORD_POLICY_TEXT =
 // Validate a password against the policy. Returns { ok, error }.
 export function validatePasswordStrength(password) {
   const pw = typeof password === 'string' ? password : '';
+  if (Buffer.byteLength(pw, 'utf8') > 72) return { ok:false, error: 'Password must fit within 72 UTF-8 bytes.' };
   if (pw.length < PASSWORD_RULES.minLength) {
     return { ok: false, error: `Password must be at least ${PASSWORD_RULES.minLength} characters.` };
   }

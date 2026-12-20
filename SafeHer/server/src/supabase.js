@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -52,6 +52,7 @@ function clampStr(v, max = 200) {
 
 // A finite latitude/longitude pair within valid earth ranges, or null.
 function validCoord(lat, lng) {
+  if (lat == null || lng == null || String(lat).trim() === '' || String(lng).trim() === '') return null;
   const a = Number(lat), b = Number(lng);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
   if (a < -90 || a > 90 || b < -180 || b > 180) return null;
@@ -165,7 +166,7 @@ if (supabaseUrl && supabaseKey && !supabaseUrl.includes('placeholder')) {
     supabase = createClient(supabaseUrl, supabaseKey, {
       auth: { persistSession: false, autoRefreshToken: false }
     });
-    console.log('[SafeHer DB] Successfully connected to Supabase at:', supabaseUrl);
+    console.log('[SafeHer DB] Supabase client initialized');
     // A quick note on the key type so misconfiguration is obvious in the logs.
     // Writes need a service-role key: the new `sb_secret_...` secret key, or the
     // legacy `service_role` JWT (starts with `eyJ`). A publishable/anon key
@@ -196,12 +197,12 @@ async function mirror(label, build) {
   try {
     const { error } = await build(supabase);
     if (error) {
-      console.warn(`[DB] ${label} mirror failed:`, error.message || JSON.stringify(error));
+      console.warn(`[DB] ${label} mirror failed:`, error.code || 'unavailable');
       return { ok: false, error };
     }
     return { ok: true };
   } catch (e) {
-    console.warn(`[DB] ${label} mirror threw:`, e.message);
+    console.warn(`[DB] ${label} mirror threw:`, e.name);
     return { ok: false, error: e };
   }
 }
@@ -219,12 +220,12 @@ export const memoryStore = {
   contactsByUser: {},
   facilities: [...initialFacilities],
   supportZones: [...initialSupportZones],
-  users: [...initialUsers],
+  users: process.env.NODE_ENV === 'production' ? [] : [...initialUsers],
   activityLogs: [...initialActivityLogs],
   auditLogs: [...initialAuditLogs],
   routes: [...initialRoutes],
   liveSessions: {
-    '7f3a9d24': { ...initialLiveSession }
+    ...(process.env.NODE_ENV === 'production' ? {} : { '7f3a9d24': { ...initialLiveSession } })
   },
   sosEvents: [],
   // Admin announcements (drafts + published). Publishing one — and ONLY that —
@@ -279,7 +280,7 @@ export const DEMO_CREDENTIALS = {
 };
 
 for (const user of memoryStore.users) {
-  const pw = DEMO_CREDENTIALS[(user.email || '').toLowerCase()];
+  const pw = process.env.NODE_ENV !== 'production' && DEMO_CREDENTIALS[(user.email || '').toLowerCase()];
   if (pw) user.password_hash = bcrypt.hashSync(pw, 10);
 }
 
@@ -325,13 +326,30 @@ export function normalizeDob(value) {
   return s;
 }
 
-// Persist a FULL user row to Supabase (including the bcrypt password_hash so
-// password login survives restarts). Best-effort: a failure never breaks the
-// in-memory path. The users table is service-role only (see schema), so the
-// hash is never exposed to the public anon key. Never log the hash.
+// Native bcrypt runs in the worker pool. Only accept a result if the same
+// identity and credentials are still current after the asynchronous check.
+async function matchesCurrentPassword(user, password) {
+  const hash = user.password_hash;
+  const version = user.token_version;
+  const email = user.email;
+  return !!hash && typeof password === 'string' && await bcrypt.compare(password, hash) &&
+    user.password_hash === hash && user.token_version === version && user.email === email &&
+    memoryStore.users.includes(user);
+}
+
+// Insert only. A duplicate must never overwrite another account.
 async function persistUserRow(user) {
-  if (!supabase || !user) return;
-  const r = await mirror('persistUser', (s) => s.from('users').upsert({
+  // Repeat the identity check after asynchronous password work. Supabase
+  // enforces these constraints again across processes at insert time.
+  if (memoryStore.users.some(u => u.email.toLowerCase() === user.email ||
+        (user.google_sub && u.google_sub === user.google_sub))) {
+    throw Error('An account with this email already exists.');
+  }
+  if (!supabase) {
+    if (process.env.NODE_ENV === 'production') throw Error('Account storage unavailable.');
+    return;
+  }
+  const r = await mirror('persistUser', (s) => s.from('users').insert({
     id: user.id,
     full_name: user.full_name,
     email: (user.email || '').toLowerCase(),
@@ -348,7 +366,9 @@ async function persistUserRow(user) {
     created_at: user.created_at || new Date().toISOString(),
     last_active: user.last_active || new Date().toISOString()
   }));
-  if (r && r.ok && !r.skipped) console.log('[DB] persistUser OK');
+  if (!r.ok) throw Error(r.error?.code === '23505'
+    ? 'An account with this email already exists.' : 'Account storage unavailable. Please retry.');
+
 }
 
 // SAF-018: per-user data accessors. A falsy userId falls back to the shared
@@ -623,9 +643,9 @@ export const db = {
       destination: destination && typeof destination.lat === 'number' && typeof destination.lng === 'number'
         ? { name: destination.name || 'Destination', lat: destination.lat, lng: destination.lng }
         : null,
-      contactIds: Array.isArray(contactIds) ? contactIds : [],
+      contactIds: !drill && Array.isArray(contactIds) ? contactIds.slice(0,5) : [],
       drill: drill === true,                 // practice run: tracked, but no real contact messaging
-      notifyOnArrival: notifyOnArrival === true, // user consented to a safe-arrival notification
+      notifyOnArrival: !drill && notifyOnArrival === true, // user consented to a safe-arrival notification
       current: null,                 // latest { lat, lng, accuracy, address, battery, at }
       history: [],                   // [{ lat, lng, at }]
       active: true,
@@ -656,7 +676,8 @@ export const db = {
   // Rebuild an in-memory session from a persisted share_sessions row.
   _deserializeShareRow(row) {
     const data = row && row.data ? row.data : null;
-    if (!data || !data.token) return null;
+    if (!data || !data.token || data.token !== row.token ||
+        (row.owner_id && row.owner_id !== data.ownerId)) return null;
     return {
       token: data.token,
       ownerId: data.ownerId ?? row.owner_id ?? null,
@@ -667,7 +688,7 @@ export const db = {
       notifyOnArrival: data.notifyOnArrival === true,
       current: data.current || null,
       history: Array.isArray(data.history) ? data.history : [],
-      active: data.active !== false,
+      active: row.active !== false && data.active !== false,
       arrived: data.arrived === true,
       arrivalStreak: Number(data.arrivalStreak) || 0,
       stoppedReason: data.stoppedReason || null,
@@ -700,8 +721,11 @@ export const db = {
     };
     // Serialize fixes and stops per link. A slow earlier fix must never
     // overwrite a confirmed stop. Keep promises out of the stored session.
-    const write = queuedWrite(shareWrites, row.token, () =>
-      mirror('persistShareSession', (s) => s.from('share_sessions').upsert(row)));
+    const write = queuedWrite(shareWrites, row.token, async () => {
+      const result = await mirror('persistShareSession', (s) => s.from('share_sessions').upsert(row));
+      if (!result.ok) session._lastPersistedAt = 0;
+      return result;
+    });
     lastShareWrite.set(session, write);
   },
 
@@ -711,7 +735,7 @@ export const db = {
   },
 
   getShareSession(token) {
-    return memoryStore.shareSessions[token] || null;
+    return Object.hasOwn(memoryStore.shareSessions, token) ? memoryStore.shareSessions[token] : null;
   },
 
   // Expire a session in-place if its time window has passed. Returns the
@@ -730,16 +754,21 @@ export const db = {
   // Owner-only location update. Returns { ok, status, session, arrived }.
   // status: 'ok' | 'not_found' | 'forbidden' | 'ended'
   updateShareLocation(token, ownerId, { lat, lng, accuracy, address, battery } = {}) {
-    let session = this._expireIfDue(memoryStore.shareSessions[token]);
+    let session = this._expireIfDue(this.getShareSession(token));
     if (!session) return { ok: false, status: 'not_found' };
     if (session.ownerId && session.ownerId !== ownerId) return { ok: false, status: 'forbidden' };
     if (!session.active) return { ok: false, status: 'ended', session };
 
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !validCoord(lat,lng) ||
+        (accuracy != null && (!Number.isFinite(accuracy) || accuracy < 0))) {
+      return {ok:false,status:'bad_fix',session};
+    }
+    const firstFix = !session.current;
     const fix = {
       lat: Number(lat),
       lng: Number(lng),
       accuracy: accuracy != null ? Number(accuracy) : null,
-      address: address || '',
+      address: clampStr(address, 300),
       battery: battery != null ? Number(battery) : null,
       at: Date.now()
     };
@@ -779,7 +808,7 @@ export const db = {
     }
     // Persist: immediately when the session just ended (arrival), otherwise
     // throttled so a steady GPS stream does not write on every fix.
-    this._persistShareSession(session, !session.active);
+    this._persistShareSession(session, firstFix || !session.active);
     return {
       ok: true,
       status: 'ok',
@@ -795,7 +824,7 @@ export const db = {
 
   // Owner-only stop. Returns { ok, status, session }.
   stopShareSession(token, ownerId, reason = 'manual') {
-    const session = memoryStore.shareSessions[token];
+    const session = this.getShareSession(token);
     if (!session) return { ok: false, status: 'not_found' };
     if (session.ownerId && session.ownerId !== ownerId) return { ok: false, status: 'forbidden' };
     session.active = false;
@@ -810,7 +839,7 @@ export const db = {
   // exposes ownerId, contact ids or full history. Returns a status so the
   // tracker page can show "live" vs "sharing ended".
   getPublicShareView(token) {
-    const session = this._expireIfDue(memoryStore.shareSessions[token]);
+    const session = this._expireIfDue(this.getShareSession(token));
     if (!session) return { status: 'not_found' };
     return {
       status: session.active ? 'active' : 'ended',
@@ -847,8 +876,8 @@ export const db = {
     const prof = userProfileStore(userId);
     const conts = await this.getContacts(userId);
     const event = {
-      id: 'sos-' + crypto.randomUUID(),
-      user_name: prof.full_name,
+      id: 'sos-' + crypto.randomUUID(), user_id: userId,
+      user_name: prof.full_name || 'SafeHer user',
       timestamp: new Date().toISOString(),
       status: 'ACTIVE',
       // Number of active trusted contacts the user HAS available to share with —
@@ -878,16 +907,14 @@ export const db = {
   async updateUserStatus(userId, status) {
     const user = memoryStore.users.find(u => u.id === userId);
     if (user) {
-      user.status = status;
       const patch = { status };
       // Suspending also invalidates the user's active tokens immediately, so a
       // suspended user is signed out of every current session, not just blocked
       // at the next status check.
       if (status === 'Suspended') {
-        user.token_version = (Number.isFinite(user.token_version) ? user.token_version : 0) + 1;
-        patch.token_version = user.token_version;
+        patch.token_version = (user.token_version ?? 0) + 1;
       }
-      await mirror('updateUserStatus', (s) => s.from('users').update(patch).eq('id', userId));
+      await saveAccountChanges(user, patch);
       // Return a sanitized copy — admins must never receive the password hash.
       return sanitizeUser(user);
     }
@@ -895,9 +922,7 @@ export const db = {
   },
 
   async deleteUser(userId) {
-    memoryStore.users = memoryStore.users.filter(u => u.id !== userId);
-    await mirror('deleteUser', (s) => s.from('users').delete().eq('id', userId));
-    return { success: true };
+    return this.deleteAccount(userId);
   },
 
   async registerUser({ full_name, email, phone, password, date_of_birth, gender }) {
@@ -913,7 +938,7 @@ export const db = {
     if (!dob) throw new Error('A valid date of birth is required.');
     if (!gen) throw new Error('Please select your gender.');
     const newUser = {
-      id: `user-${Date.now()}`,
+      id: `user-${crypto.randomUUID()}`,
       full_name,
       email: normEmail,
       phone: phone || '',
@@ -925,13 +950,12 @@ export const db = {
       token_version: 0,
       email_verified: false,
       // Hash the supplied password.
-      password_hash: bcrypt.hashSync(password || crypto.randomBytes(24).toString('hex'), 10),
+      password_hash: await bcrypt.hash(password || crypto.randomBytes(24).toString('hex'), 10),
       created_at: new Date().toISOString(),
       last_active: new Date().toISOString()
     };
-    memoryStore.users.unshift(newUser);
-    // Persist so the account survives restarts/redeploys (incl. password hash).
     await persistUserRow(newUser);
+    memoryStore.users.unshift(newUser);
     return sanitizeUser(newUser);
   },
 
@@ -951,7 +975,7 @@ export const db = {
       const rawName = normEmail.split('@')[0] || 'User';
       const displayName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
       user = {
-        id: `user-${Date.now()}`,
+        id: `user-${crypto.randomUUID()}`,
         full_name: displayName,
         email: normEmail,
         phone: '',
@@ -959,14 +983,14 @@ export const db = {
         status: 'Active',
         token_version: 0,
         email_verified: true, // provisioned only after an email token was verified
-        password_hash: bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10),
+        password_hash: await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10),
         created_at: new Date().toISOString(),
         last_active: new Date().toISOString()
       };
-      memoryStore.users.unshift(user);
       await persistUserRow(user);
+      memoryStore.users.unshift(user);
     } else if (!trusted) {
-      const ok = user.password_hash && bcrypt.compareSync(password || '', user.password_hash);
+      const ok = await matchesCurrentPassword(user, password);
       if (!ok) throw new Error('Invalid email or password.');
     }
 
@@ -980,17 +1004,23 @@ export const db = {
     return { user: sanitizeUser(user) };
   },
 
-  // Google Sign-In: find an existing account by email or provision a new one.
+  // Only a previously bound Google subject can resume an account.
   // New accounts always get the plain 'user' role (admin is never self-granted).
   async loginWithGoogle({ email, full_name, google_sub }) {
     const normEmail = (email || '').toLowerCase().trim();
-    if (!normEmail) throw new Error('Google account email is missing.');
-
-    let user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    if (!normEmail || typeof google_sub !== 'string' || !google_sub.trim()) throw Error('Incomplete Google identity.');
+    let user = memoryStore.users.find(u => u.google_sub === google_sub);
+    const byEmail = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    if (byEmail && byEmail !== user) {
+      throw Error('This address already has a SafeHer account. Sign in with the original method or reset your password.');
+    }
+    if (user && user.email.toLowerCase() !== normEmail) {
+      throw Error('The Google address has changed. Sign in with your SafeHer email or reset your password.');
+    }
     if (!user) {
       const rawName = (full_name && full_name.trim()) || normEmail.split('@')[0] || 'User';
       user = {
-        id: `user-${Date.now()}`,
+        id: `user-${crypto.randomUUID()}`,
         full_name: rawName,
         email: normEmail,
         phone: '',
@@ -1002,18 +1032,12 @@ export const db = {
         email_verified: true, // Google has already verified the address
         // Google accounts have no local password; store a random hash so the
         // password-login path can never match.
-        password_hash: bcrypt.hashSync(crypto.randomBytes(24).toString('hex'), 10),
+        password_hash: await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10),
         created_at: new Date().toISOString(),
         last_active: new Date().toISOString()
       };
+      await persistUserRow(user);
       memoryStore.users.unshift(user);
-      await persistUserRow(user);
-    } else {
-      // Link Google to an existing (e.g. email+password) account on first use.
-      if (!user.auth_provider) user.auth_provider = 'google';
-      if (!user.google_sub && google_sub) user.google_sub = google_sub;
-      if (!user.full_name && full_name) user.full_name = full_name;
-      await persistUserRow(user);
     }
 
     if ((user.status || 'Active') === 'Suspended') {
@@ -1046,10 +1070,8 @@ export const db = {
   async changePassword(userId, currentPassword, newPasswordHash) {
     const user = memoryStore.users.find(u => u.id === userId);
     if (!user) return { ok: false, status: 'not_found' };
-    // Only accounts that actually have a local password can "change" one.
-    const hasPassword = user.auth_provider !== 'google' || (user.password_hash && true);
-    const ok = user.password_hash && bcrypt.compareSync(currentPassword || '', user.password_hash);
-    if (!hasPassword || !ok) return { ok: false, status: 'bad_current' };
+    const ok = await matchesCurrentPassword(user, currentPassword);
+    if (!ok) return { ok: false, status: 'bad_current' };
     await saveAccountChanges(user, {
       password_hash: newPasswordHash, token_version: (user.token_version ?? 0) + 1
     });
@@ -1091,25 +1113,43 @@ export const db = {
 
   // Issue a token: returns the RAW token (goes only into the email link) and
   // stores only its hash with a type, subject and expiry.
-  _issueAuthToken({ type, userId, email, ttlMs }) {
+  async _issueAuthToken({ type, userId, email, ttlMs }) {
     const raw = crypto.randomBytes(32).toString('hex');
     const hash = this._hashToken(raw);
+    const version = this.getAuthUser(userId)?.token_version ?? 0;
+    if (supabase) {
+      const { error } = await supabase.from('account_links').upsert({
+        user_id: userId, purpose: type, email, digest: hash, version,
+        expires_at: new Date(Date.now() + ttlMs).toISOString()
+      }, { onConflict: 'user_id,purpose' });
+      if (error) throw Error('Account link unavailable.');
+      return raw;
+    }
     // Invalidate any earlier token of the same type for this user.
     for (const [h, rec] of Object.entries(memoryStore.authTokens)) {
       if (rec.type === type && rec.userId === userId) delete memoryStore.authTokens[h];
     }
-    memoryStore.authTokens[hash] = { type, userId, email: email || null, expiresAt: Date.now() + ttlMs };
+    memoryStore.authTokens[hash] = { type, userId, version, email: email || null, expiresAt: Date.now() + ttlMs };
     return raw;
   },
 
   // Validate and CONSUME a token (single use). Returns the record or null.
-  _consumeAuthToken(raw, type) {
+  async _consumeAuthToken(raw, type) {
     if (!raw) return null;
     const hash = this._hashToken(raw);
+    if (supabase) {
+      // DELETE ... RETURNING is atomic even across overlapping server instances.
+      const {data, error} = await supabase.from('account_links').delete()
+        .eq('digest', hash).eq('purpose', type).select('user_id,email,version,expires_at').maybeSingle();
+      if (error) throw Error('Account link unavailable.');
+      if (!data || Date.parse(data.expires_at) <= Date.now() ||
+          data.version !== (this.getAuthUser(data.user_id)?.token_version ?? 0)) return null;
+      return {userId: data.user_id, type, email: data.email};
+    }
     const rec = memoryStore.authTokens[hash];
     if (!rec || rec.type !== type) return null;
     delete memoryStore.authTokens[hash]; // single use — remove whether or not valid
-    if (Date.now() > rec.expiresAt) return null;
+    if (rec.version !== (this.getAuthUser(rec.userId)?.token_version ?? 0) || Date.now() >= rec.expiresAt) return null;
     return rec;
   },
 
@@ -1119,19 +1159,25 @@ export const db = {
   async createPasswordResetToken(email) {
     const normEmail = (email || '').toLowerCase().trim();
     const user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
-    if (!user) return null;
+    if (!user || user.status === 'Suspended') return null;
+    // A provisioned role with no login identity must be enrolled by its owner.
+    if (process.env.NODE_ENV === 'production' && user.role !== 'user' &&
+        !user.password_hash && !user.google_sub) return null;
     const ttlMs = Number(process.env.RESET_TOKEN_TTL_MS || 30 * 60 * 1000); // 30 min
-    const token = this._issueAuthToken({ type: 'reset', userId: user.id, email: user.email, ttlMs });
+    const token = await this._issueAuthToken({ type: 'reset', userId: user.id, email: user.email, ttlMs });
     return { token, email: user.email };
   },
 
   // Reset the password given a valid token. Bumps token_version so every prior
   // session is signed out. The route enforces the password policy.
   async resetPassword(rawToken, newPasswordHash) {
-    const rec = this._consumeAuthToken(rawToken, 'reset');
+    const rec = await this._consumeAuthToken(rawToken, 'reset');
     if (!rec) return { ok: false, status: 'invalid' };
     const user = memoryStore.users.find(u => u.id === rec.userId);
     if (!user) return { ok: false, status: 'invalid' };
+    if (process.env.NODE_ENV === 'production' && user.role !== 'user' &&
+        !user.password_hash && !user.google_sub) return { ok:false, status:'invalid' };
+    if (rec.email !== user.email || user.status === 'Suspended') return {ok:false, status:'invalid'};
     await saveAccountChanges(user, {
       password_hash: newPasswordHash, token_version: (user.token_version ?? 0) + 1
     });
@@ -1143,12 +1189,12 @@ export const db = {
     const user = memoryStore.users.find(u => u.id === userId);
     if (!user) return null;
     const ttlMs = Number(process.env.VERIFY_TOKEN_TTL_MS || 24 * 60 * 60 * 1000); // 24h
-    const token = this._issueAuthToken({ type: 'verify', userId: user.id, email: user.email, ttlMs });
+    const token = await this._issueAuthToken({ type: 'verify', userId: user.id, email: user.email, ttlMs });
     return { token, email: user.email };
   },
 
   async verifyEmailToken(rawToken) {
-    const rec = this._consumeAuthToken(rawToken, 'verify');
+    const rec = await this._consumeAuthToken(rawToken, 'verify');
     if (!rec) return { ok: false, status: 'invalid' };
     const user = memoryStore.users.find(u => u.id === rec.userId);
     if (!user) return { ok: false, status: 'invalid' };
@@ -1172,14 +1218,14 @@ export const db = {
       return { ok: false, status: 'taken' };
     }
     const ttlMs = Number(process.env.EMAIL_CHANGE_TTL_MS || 30 * 60 * 1000);
-    const token = this._issueAuthToken({ type: 'email_change', userId, email: normNew, ttlMs });
+    const token = await this._issueAuthToken({ type: 'email_change', userId, email: normNew, ttlMs });
     return { ok: true, token, email: normNew };
   },
 
   // Confirm an email change: apply the new address, mark it verified, and bump
   // token_version (the login identity changed, so re-authenticate elsewhere).
   async confirmEmailChange(rawToken) {
-    const rec = this._consumeAuthToken(rawToken, 'email_change');
+    const rec = await this._consumeAuthToken(rawToken, 'email_change');
     if (!rec) return { ok: false, status: 'invalid' };
     const user = memoryStore.users.find(u => u.id === rec.userId);
     if (!user) return { ok: false, status: 'invalid' };
@@ -1189,7 +1235,7 @@ export const db = {
       return { ok: false, status: 'taken' };
     }
     await saveAccountChanges(user, {
-      email: normNew, email_verified: true, token_version: (user.token_version ?? 0) + 1
+      email: normNew, email_verified: true, google_sub: null, auth_provider: 'password', token_version: (user.token_version ?? 0) + 1
     });
     if (memoryStore.profilesByUser[user.id]) memoryStore.profilesByUser[user.id].email = normNew;
     return { ok: true, user: sanitizeUser(user) };
@@ -1449,6 +1495,17 @@ export const db = {
   },
 
   async deleteAccount(userId) {
+    if (!userId) throw Error('Account required.');
+    if (supabase) {
+      await Promise.allSettled([tripWrites.get(userId), contactWrites.get(userId),
+        ...Object.values(memoryStore.shareSessions).filter(s => s.ownerId === userId)
+          .map(s => shareWrites.get(s.token))]);
+      const { data, error } = await supabase.rpc('safeher_delete_account', {owner_key: userId});
+      if (error || data !== true) throw Error('Could not confirm account deletion.');
+    } else if (process.env.NODE_ENV === 'production') throw Error('Account storage unavailable.');
+    for (const [hash, r] of Object.entries(memoryStore.authTokens)) {
+      if (r.userId === userId) delete memoryStore.authTokens[hash];
+    }
     memoryStore.users = memoryStore.users.filter(u => u.id !== userId);
     if (userId) {
       delete memoryStore.contactsByUser[userId];
@@ -1459,18 +1516,8 @@ export const db = {
       for (const [token, s] of Object.entries(memoryStore.shareSessions || {})) {
         if (s.ownerId === userId) {
           delete memoryStore.shareSessions[token];
-          void queuedWrite(shareWrites, token, () =>
-            mirror('deleteAccountShare', (sb) => sb.from('share_sessions').delete().eq('token', token)));
         }
       }
-      // Best-effort removal of the user's own rows in the database.
-      void mirror('deleteAccountUser', (s) => s.from('users').delete().eq('id', userId));
-      void mirror('deleteAccountProfile', (s) => s.from('profiles').delete().eq('id', userId));
-      void mirror('deleteAccountContacts', (s) => s.from('trusted_contacts').delete().eq('user_id', userId));
-      void mirror('deleteAccountNotifications', (s) => s.from('notifications').delete().eq('user_id', userId));
-      void mirror('deleteAccountSos', (s) => s.from('sos_events').delete().eq('user_id', userId));
-      void queuedWrite(tripWrites, userId, () =>
-        mirror('deleteAccountPersonalization', (s) => s.from('user_personalization').delete().eq('user_id', userId)));
     }
     return { success: true };
   },
@@ -1572,8 +1619,7 @@ export const db = {
     if (actor.id && actor.id === targetId) {
       return { ok: false, status: 'forbidden', error: 'You cannot change your own role.' };
     }
-    user.role = newRole;
-    await mirror('updateUserRole', (s) => s.from('users').update({ role: newRole }).eq('id', targetId));
+    await saveAccountChanges(user, { role: newRole, token_version: (user.token_version ?? 0) + 1 });
     return { ok: true, status: 'ok', user: sanitizeUser(user) };
   },
 
@@ -1775,6 +1821,18 @@ function deserializeNotification(row) {
 // every table is independent and wrapped in try/catch, so a missing table or a
 // transient error never stops the server from starting on the in-memory seed.
 // ---------------------------------------------------------------------------
+// PostgREST caps result sets. Load additional pages in a stable order.
+async function loadPages(table, key, filter = q => q) {
+  const rows = [];
+  while (true) {
+    const {data,error} = await filter(supabase.from(table).select('*'))
+      .order(key).range(rows.length,rows.length + 499);
+    if (error || !Array.isArray(data)) return {error: error || Error('Invalid page')};
+    rows.push(...data);
+    if (data.length < 500) return {data: rows};
+  }
+}
+
 export async function hydrateFromSupabase() {
   if (!supabase) return { hydrated: false, reason: 'no_supabase' };
   const summary = { hydrated: true };
@@ -1797,7 +1855,7 @@ export async function hydrateFromSupabase() {
 
   // Users — includes password_hash so password login works after a restart.
   try {
-    const { data, error } = await supabase.from('users').select('*');
+    const { data, error } = await loadPages('users', 'id');
     if (error) console.warn('[DB Hydrate] users select error:', error.code || '', error.message);
     if (!error && Array.isArray(data)) {
       for (const row of data) {
@@ -1819,10 +1877,9 @@ export async function hydrateFromSupabase() {
     }
   } catch (e) { console.warn('[DB Hydrate] users failed:', e.message); }
 
-  // Demo accounts must always be able to log in, even if their DB row has no
-  // password_hash — re-apply the seeded demo passwords where one is missing.
+  // Local test fixtures only. Never seed a production credential.
   for (const user of memoryStore.users) {
-    const pw = DEMO_CREDENTIALS[(user.email || '').toLowerCase()];
+    const pw = process.env.NODE_ENV !== 'production' && DEMO_CREDENTIALS[(user.email || '').toLowerCase()];
     if (pw && !user.password_hash) user.password_hash = bcrypt.hashSync(pw, 10);
   }
 
@@ -1839,7 +1896,7 @@ export async function hydrateFromSupabase() {
 
   // Notifications (per-user), grouped by owner.
   try {
-    const { data, error } = await supabase.from('notifications').select('*');
+    const { data, error } = await loadPages('notifications', 'id');
     if (!error && Array.isArray(data)) {
       const byUser = {};
       for (const row of data) {
@@ -1868,11 +1925,8 @@ export async function hydrateFromSupabase() {
   // skipped (and left for the purge), and anything past its expiry is ignored.
   try {
     const nowIso = new Date().toISOString();
-    const { data, error } = await supabase
-      .from('share_sessions')
-      .select('*')
-      .eq('active', true)
-      .gt('expires_at', nowIso);
+    const { data, error } = await loadPages('share_sessions','token',
+      q => q.eq('active', true).gt('expires_at', nowIso));
     if (!error && Array.isArray(data)) {
       let restored = 0;
       for (const row of data) {
@@ -1889,7 +1943,7 @@ export async function hydrateFromSupabase() {
   // Per-user personalization (Phase 5). Each row is one user's whole document;
   // merged onto current defaults so older rows gain any new fields.
   try {
-    const { data, error } = await supabase.from('user_personalization').select('*');
+    const { data, error } = await loadPages('user_personalization', 'user_id');
     if (error) console.warn('[DB Hydrate] personalization select error:', error.code || '', error.message);
     if (!error && Array.isArray(data)) {
       for (const row of data) {

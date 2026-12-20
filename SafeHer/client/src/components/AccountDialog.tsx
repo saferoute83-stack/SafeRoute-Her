@@ -16,13 +16,15 @@ interface Account {
   profile_complete?: boolean;
 }
 
-export function AccountDialog({ mode, account, onClose, onComplete, onExpired }: {
+export function AccountDialog({ mode, account, onClose, onComplete, onExpired, onDeleted }: {
   mode: 'details' | 'security';
   account: Account;
   onClose: () => void;
   onComplete: (user: Account) => void;
   onExpired: () => void;
+  onDeleted: () => void;
 }) {
+  const [deleteText, setDeleteText] = useState('');
   const [pending, setPending] = useState('');
   const busy = Boolean(pending);
   const [error, setError] = useState('');
@@ -39,7 +41,7 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
   const details = mode === 'details';
   const valid = passwordChecks(password, confirmation).every(([, ok]) => ok);
 
-  async function save(action: 'details' | 'password' | 'devices' | 'verify' | 'email', event?: FormEvent<HTMLFormElement>) {
+  async function save(action: 'details' | 'password' | 'devices' | 'verify' | 'email' | 'delete', event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     if (busy) return;
     const token = getAuthToken();
@@ -49,6 +51,12 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
     setNotice('');
     setLinkSent(false);
     try {
+      if (action === 'delete') {
+        if (deleteText !== 'DELETE' || !window.confirm('Permanently delete your SafeHer account and end all sharing?')) return;
+        await api.deleteAccount();
+        if (getAuthToken() === token) onDeleted();
+        return;
+      }
       if (action === 'email' || action === 'verify') {
         const response = action === 'verify' ? await api.sendVerificationEmail() : await api.requestEmailChange(newEmail.trim());
         if (getAuthToken() !== token) return;
@@ -147,6 +155,18 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired }:
                 </details>
               </section>
             )}
+            <details className="border-t border-slate-200 pt-2">
+              <summary className="cursor-pointer py-3 font-semibold text-red-700">Delete account</summary>
+              <p>This permanently removes your account, contacts and saved trips. Live sharing will end. Messages already sent remain with their recipients.</p>
+              <label className="mt-3 block">Type DELETE to confirm
+                <input type="text" autoComplete="off" className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3"
+                  value={deleteText} onChange={e => setDeleteText(e.target.value)} />
+              </label>
+              <button type="button" disabled={busy || deleteText !== 'DELETE'} onClick={() => save('delete')}
+                className="mt-2 min-h-11 rounded-xl bg-red-700 px-4 font-bold text-white disabled:opacity-50">
+                Permanently delete account
+              </button>
+            </details>
           </>
         )}
         {error && <ActionFeedback kind="error">{error}</ActionFeedback>}

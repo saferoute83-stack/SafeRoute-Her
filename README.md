@@ -6,6 +6,13 @@ navigate safely: safer-route planning on OpenStreetMap, nearby support facilitie
 with trusted contacts, journey check-ins, and one-tap SOS — backed by a real-time
 Node.js API.
 
+SafeHer Route compares journeys using mapped facilities, distance and travel time,
+and supports trusted contacts, location sharing and emergency message preparation.
+Map data can be incomplete. This service cannot guarantee safety or dispatch
+emergency responders.
+
+[Local setup and production operations](SafeHer/docs/PRODUCTION.md) · [Release checks](SafeHer/docs/RELEASE-CHECKLIST.md) · [Android API handoff](SafeHer/docs/ANDROID-API.md)
+
 The web app and the Android app are **one React codebase**: the Android app is the
 same build wrapped in Capacitor, so features ship to both. This repository also
 contains a full quality-engineering layer: end-to-end UI tests (web + mobile), a
@@ -19,11 +26,11 @@ Excel reports and CI workflows.
 | Layer | Technology |
 |---|---|
 | Backend | Node.js, Express 4, Socket.IO (real-time) |
-| Auth | JWT (`jsonwebtoken`), `bcryptjs` hashing, `express-rate-limit`; Google Sign-In + email/password |
+| Auth | JWT (`jsonwebtoken`), asynchronous `bcrypt` password hashing, `express-rate-limit`; Google Sign-In + email/password |
 | Email | SMTP via `nodemailer` (password reset / email verification) |
-| Data | Supabase, with an in-memory mock fallback (runs with **no secrets**) |
+| Data | Supabase in production, in-memory fixtures for local development (runs with **no secrets**) |
 | Frontend | React 18 + Vite + TypeScript (`SafeHer/client`) |
-| Maps / routing | OpenStreetMap tiles, Leaflet, OSRM routing, Nominatim/Photon search (free, no paid APIs) |
+| Maps / routing | OpenStreetMap tiles, Leaflet, OSRM/Valhalla routing, Nominatim/Photon search (free, no paid APIs) |
 | Android | Capacitor 6 wrapper over the same React build (`SafeHer/mobile`) |
 | Testing | Node test runner (unit), Selenium WebDriver, Appium, Grafana k6, ExcelJS |
 | CI | GitHub Actions |
@@ -66,7 +73,7 @@ Excel reports and CI workflows.
 │   ├── server/            # Express + Socket.IO API (JWT auth, mock-DB fallback)
 │   ├── client/            # React + Vite + TypeScript web app (shared with Android)
 │   ├── mobile/            # Capacitor Android wrapper (generated android/ is git-ignored)
-│   ├── docs/              # Android audit, release, Play checklist, Codex handoff
+│   ├── docs/              # Production ops, release checks, Android audit/release + Codex handoff
 │   ├── selenium-tests/    # Web E2E (Selenium)       → 352 test cases + Excel report
 │   ├── appium-tests/      # Mobile E2E (Appium)      → 314 test cases + Excel report
 │   ├── load-tests/        # k6 baseline load tests   → 58 scenarios + Excel + charts
@@ -120,19 +127,19 @@ Reports: `load-tests/results/SafeHer-LoadTest-Report.xlsx`,
 
 ## Running locally
 
-### Backend
+### Web and API
+
+Use Node.js 22.15+ in an isolated development checkout. Keep production credentials out of local tests.
+
 ```bash
-cd SafeHer/server
-npm install
-npm start           # http://localhost:5000  (in-memory mock store, no secrets needed)
+cd SafeHer
+npm --prefix server ci
+npm --prefix client ci
+npm --prefix client run build
+npm --prefix server start
 ```
 
-Safe demo accounts:
-
-| Role | Email | Password |
-|---|---|---|
-| User | `priya@email.com` | `Priya@123` |
-| Admin | `admin@safeher.org` | `Admin@123` |
+Open http://localhost:5000 and register a local test account. With no database configured, local data disappears on restart. Production requires the configured database and never seeds test credentials.
 
 > In production, the admin account's password comes from `DEMO_ADMIN_PASSWORD`
 > (set a strong value). New sign-ups always get the `user` role; `super_admin`

@@ -169,14 +169,11 @@ test('scoreRoute does not double-count a facility returned twice (same id)', () 
 // Phase 1 regressions: travel-mode resolution (honest, never fabricated).
 // ---------------------------------------------------------------------------
 
-test('resolveMode: car and two_wheeler use the driving network exactly', () => {
-  for (const mode of ['car', 'two_wheeler']) {
-    const r = resolveMode(mode);
-    assert.equal(r.mode, mode);
-    assert.equal(r.exact, true, `${mode} travels the real road network`);
-    assert.equal(typeof r.profile, 'string');
-    assert.equal(typeof r.url, 'string');
-  }
+test('resolveMode: motorcycle never substitutes car travel', () => {
+  assert.equal(resolveMode('car').exact, true);
+  const bike = resolveMode('two_wheeler');
+  assert.equal(bike.profile, 'motorcycle');
+  assert.equal(bike.exact, Boolean(bike.url));
 });
 
 test('resolveMode: unknown mode falls back to car', () => {
@@ -184,14 +181,10 @@ test('resolveMode: unknown mode falls back to car', () => {
   assert.equal(resolveMode(undefined).mode, 'car');
 });
 
-test('resolveMode: walk degrades to driving (exact=false) when no pedestrian router is configured', () => {
-  // The default config has no OSRM_WALK_URL, so walking cannot be routed
-  // natively — we must flag the degrade rather than fake a walking route.
+test('resolveMode: missing pedestrian routing is explicit', () => {
   const r = resolveMode('walk');
-  assert.equal(r.mode, 'walk');
-  if (!process.env.OSRM_WALK_URL) {
-    assert.equal(r.exact, false, 'degraded walk route must be flagged, never faked');
-  }
+  assert.notEqual(r.profile, 'driving');
+  assert.equal(r.exact, Boolean(r.url));
 });
 
 test('TRAVEL_MODES advertises exactly the three supported modes', () => {

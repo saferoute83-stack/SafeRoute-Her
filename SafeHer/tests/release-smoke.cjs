@@ -1,0 +1,76 @@
+// Isolated app in memory, no email/SMS providers and no database credentials.
+const {spawn} = require('node:child_process');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const {randomUUID} = require('node:crypto');
+const {setTimeout: delay} = require('node:timers/promises');
+const port = Number(process.env.LOCAL_SMOKE_PORT || 5394);
+const base = 'http://127.0.0.1:' + port;
+const child = spawn(process.execPath,[path.resolve(__dirname,'../server/src/index.js')], {
+  env:{ PATH:process.env.PATH, NODE_ENV:'test', PORT:String(port), APP_BASE_URL:base,
+    SUPABASE_URL:'',SUPABASE_ANON_KEY:'',SUPABASE_SERVICE_ROLE_KEY:'',GOOGLE_CLIENT_ID:'',
+    SMTP_HOST:'',SMTP_USER:'',SMTP_PASS:'',JWT_SECRET:randomUUID(),RENDER_GIT_COMMIT:'smoke' },
+  stdio:'ignore'
+});
+async function api(route,method='GET',body,token,status=200){
+  const r=await fetch(base+'/api/'+route,{method,headers:{'Content-Type':'application/json',
+    ...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+  assert.equal(r.status,status,route.split('/')[0]+' expected '+status+' received '+r.status);
+  return r.json();
+}
+async function exercise(){
+  for(let i=0;i<70;i++){
+    if(child.exitCode!==null) throw Error('Local fixture failed to start');
+    const ready = await fetch(base+'/api/ready').then(r=>r.json()).catch(()=>null);
+    if(ready?.revision==='smoke') break;
+    if(i===69) throw Error('Local fixture unavailable');
+    await delay(150);
+  }
+  const p={full_name:'Browser fixture',email:'test1@example.invalid',gender:'woman',date_of_birth:'1994-03-05',phone:'+12025550101',password:'Example7!'};
+  for(const patch of [{phone:'123'},{date_of_birth:'2020-02-31'},{gender:'invalid'},{password:'short'}])
+    await api('auth/register','POST',{...p,...patch},null,400);
+  const a=await api('auth/register','POST',p);
+  const b=await api('auth/register','POST',{...p,email:'test2@example.invalid'});
+  await api('auth/register','POST',{...p,email:p.email.toUpperCase()},null,400);
+  const session=await api('auth/login','POST',p);
+  const rotated=await api('auth/logout-all','POST',{},a.token);
+  await api('profile','GET',undefined,session.token,401);
+  const token=rotated.token || (await api('auth/login','POST',p)).token;
+  await api('profile','GET',undefined,token);
+  await api('admin/health','GET',undefined,token,403);
+  const live=await api('live','POST',{current_lat:13,current_lng:80},token,201);
+  const address='live/'+live.session.id;
+  await api(address,'PUT',{current_lat:14,current_lng:81},b.token,403);
+  await api(address,'DELETE',undefined,b.token,403);
+  assert.equal((await api(address)).session.current_lat,13);
+  await api(address,'DELETE',undefined,token);
+  await api(address,'GET',undefined,null,410);
+  const link=await api('share','POST',{drill:true,notifyOnArrival:true},token,201);
+  await api('share/'+link.token+'/location','POST',{lat:91,lng:80},token,400);
+  await api('share/'+link.token+'/location','POST',{lat:13,lng:80,accuracy:8},token);
+  const view=await api('share/'+link.token);
+  assert.ok(view.drill && !view.history && !view.ownerId);
+  const page=await fetch(link.trackingUrl);
+  assert.ok(page.headers.get('cache-control').includes('no-store'));
+  assert.ok((await page.text()).includes('/tracker.js'));
+  const timings=[];
+  const start=performance.now();
+  await Promise.all(Array.from({length:10},async()=>{
+    for(let i=0;i<25;i++){
+      const before=performance.now();
+      await api(i%2?'profile':'personalization','GET',undefined,token);
+      timings.push(performance.now()-before);
+    }
+  }));
+  const elapsed=performance.now()-start;
+  timings.sort((x,y)=>x-y);
+  console.log('Local authenticated reads',timings.length,'concurrency 10, p50 ms',timings[124].toFixed(1),
+    'p95 ms',timings[237].toFixed(1),'requests/s',Math.round(250000/elapsed));
+  await api('auth/delete-account','POST',{},token,400);
+  await api('auth/delete-account','POST',{confirmation:'DELETE'},token);
+  await api('share/'+link.token,'GET',undefined,null,404);
+  await api('profile','GET',undefined,token,401);
+  await api('profile','GET',undefined,b.token);
+  console.log('Registration, session revocation, owner isolation, legacy and current sharing, deletion passed');
+}
+exercise().catch(e=>{console.error(e.message);process.exitCode=1}).finally(()=>child.kill());
