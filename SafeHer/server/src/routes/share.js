@@ -9,7 +9,7 @@ import { authenticate } from '../auth-middleware.js';
 //   POST   /api/share/:token/location (auth, owner) push a GPS fix
 //   POST   /api/share/:token/stop     (auth, owner) stop sharing
 //
-// Writes require a valid JWT AND ownership of the session. Reads are by token
+// Location writes require JWT and ownership. Receipts use a per-link code. Reads are by token
 // only (capability) so a trusted contact can open the link without an account;
 // the global per-minute rate limiter in index.js throttles abusive polling.
 export function createShareRouter(io) {
@@ -23,7 +23,7 @@ export function createShareRouter(io) {
           Math.abs(destination.lat) > 90 || Math.abs(destination.lng) > 180))
         return res.status(400).json({success:false,error:'Invalid destination.'});
       const session = db.createShareSession(req.user.sub, {
-        ownerName: req.user.name || req.user.email || 'A SafeHer user',
+        ownerName: req.user.name || 'A SafeHer user',
         destination,
         contactIds,
         drill,                 // practice run — tracked, but the client must not message contacts
@@ -40,6 +40,7 @@ export function createShareRouter(io) {
         success: true,
         token: session.token,
         trackingUrl,
+        receipts: session.receipts.map(({contactId,code})=>({ contactId, code })),
         expiresAt: session.expiresAt,
         drill: session.drill,
         notifyOnArrival: session.notifyOnArrival
@@ -47,6 +48,19 @@ export function createShareRouter(io) {
     } catch (err) {
       res.status(503).json({ success: false, error: 'Tracking link unavailable.' });
     }
+  });
+
+  // Only the owner receives contact IDs. The recipient submits their random
+  // code in a POST body and learns nothing about other recipients.
+  router.get('/:token/receipts', authenticate, (req,res) => {
+    const receipts = db.shareReceipts(req.params.token, req.user.sub);
+    if (!receipts) return res.status(404).json({success:false});
+    res.json({success:true,receipts});
+  });
+  router.post('/:token/acknowledge', async (req,res) => {
+    const result = await db.acknowledgeShare(req.params.token,req.body?.code).catch(()=> 'retry');
+    if (result !== 'ok') return res.status(result === 'retry' ? 503 : 404).json({success:false});
+    res.json({success:true});
   });
 
   // READ latest location for recipients (token only, no account needed).

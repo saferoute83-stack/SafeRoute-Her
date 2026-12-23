@@ -261,3 +261,29 @@ test('share: _deserializeShareRow rejects an empty/corrupt row', () => {
   assert.equal(db._deserializeShareRow({ data: null }), null);
   assert.equal(db._deserializeShareRow({ data: { ownerName: 'x' } }), null, 'no token -> rejected');
 });
+
+test('recipient acknowledgements require an active live link and the right private code',async()=>{
+  const s=db.createShareSession('owner-receipt',{ contactIds:['a','b','a'] });
+  const [one,two]=s.receipts;
+  assert.equal(s.receipts.length,2);
+  assert.notEqual(one.code,two.code);
+  assert.equal(await db.acknowledgeShare(s.token,one.code),'invalid');
+  db.updateShareLocation(s.token,s.ownerId,{lat:13,lng:80});
+  assert.equal(db.getPublicShareView(s.token).receipts,undefined);
+  assert.deepEqual(db.shareReceipts(s.token,s.ownerId),[]);
+  assert.equal(await db.acknowledgeShare(s.token,'bad'),'invalid');
+  assert.equal(await db.acknowledgeShare(s.token,one.code),'ok');
+  const rows=db.shareReceipts(s.token,s.ownerId);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].contactId,'a');
+  assert.equal(rows[0].code,undefined);
+  assert.equal(db.shareReceipts(s.token,'another-owner'),null);
+  assert.equal(await db.acknowledgeShare(s.token,one.code),'ok');
+  assert.deepEqual(db.shareReceipts(s.token,s.ownerId),rows);
+  const restored=db._deserializeShareRow({token:s.token,data:db._serializeShareSession(s)});
+  assert.equal(restored.receipts[0].confirmedAt,rows[0].confirmedAt);
+  db.stopShareSession(s.token,s.ownerId);
+  assert.equal(await db.acknowledgeShare(s.token,two.code),'invalid');
+  const practice=db.createShareSession('other',{drill:true,contactIds:['a']});
+  assert.deepEqual(practice.receipts,[]);
+});

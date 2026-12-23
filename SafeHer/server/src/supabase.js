@@ -135,6 +135,7 @@ function mergePersonalization(stored) {
 const contactWrites = new Map();
 const shareWrites = new Map();
 const lastShareWrite = new WeakMap();
+const receiptWrites = new Map();
 const tripWrites = new Map();
 async function queuedWrite(queue, owner, operation) {
   const previous = queue.get(owner) ?? Promise.resolve();
@@ -637,6 +638,8 @@ export const db = {
   createShareSession(ownerId, { ownerName, destination, contactIds, drill, notifyOnArrival } = {}) {
     const token = crypto.randomBytes(24).toString('hex'); // 48 hex chars, unguessable
     const now = Date.now();
+    const recipients = drill || !Array.isArray(contactIds) ? [] :
+      [...new Set(contactIds.filter(id => typeof id === 'string' && id.length > 0 && id.length <= 128))].slice(0,5);
     const session = {
       token,
       ownerId: ownerId || null,
@@ -644,7 +647,8 @@ export const db = {
       destination: destination && typeof destination.lat === 'number' && typeof destination.lng === 'number'
         ? { name: destination.name || 'Destination', lat: destination.lat, lng: destination.lng }
         : null,
-      contactIds: !drill && Array.isArray(contactIds) ? contactIds.slice(0,5) : [],
+      contactIds: recipients,
+      receipts: recipients.map(contactId => ({contactId, code:crypto.randomBytes(24).toString('hex'), confirmedAt:null})),
       drill: drill === true,                 // practice run: tracked, but no real contact messaging
       notifyOnArrival: !drill && notifyOnArrival === true, // user consented to a safe-arrival notification
       current: null,                 // latest { lat, lng, accuracy, address, battery, at }
@@ -685,6 +689,7 @@ export const db = {
       ownerName: data.ownerName || 'A SafeHer user',
       destination: data.destination || null,
       contactIds: Array.isArray(data.contactIds) ? data.contactIds : [],
+      receipts: !data.drill && Array.isArray(data.receipts) ? data.receipts.slice(0,5) : [],
       drill: data.drill === true,
       notifyOnArrival: data.notifyOnArrival === true,
       current: data.current || null,
@@ -733,6 +738,38 @@ export const db = {
   async confirmShareWrite(session) {
     const result = await lastShareWrite.get(session);
     return result?.ok === true && (!result.skipped || process.env.NODE_ENV !== 'production');
+  },
+
+  // A recipient explicitly acknowledged the message. A tracker page view,
+  // preview bot, or WhatsApp window opening is never proof of receipt.
+  async acknowledgeShare(token, code) {
+    const s = this._expireIfDue(this.getShareSession(token));
+    if (!s?.active || s.drill || !s.current || typeof code !== 'string' || !/^[a-f0-9]{48}$/.test(code))
+      return 'invalid';
+    const receipt = s.receipts?.find(item => item.code === code);
+    if (!receipt) return 'invalid';
+    if (receiptWrites.has(code)) return receiptWrites.get(code);
+    if (receipt.confirmedAt) return 'ok';
+    const at = Date.now();
+    // Transient promises are kept out of the serialized session.
+    const request = (async () => {
+      s.receipts = s.receipts.map(r => r === receipt ? {...r,confirmedAt:at} : r);
+      this._persistShareSession(s,true);
+      if (!await this.confirmShareWrite(s)) {
+        s.receipts = s.receipts.map(r => r.code === code ? receipt : r);
+        return 'retry';
+      }
+      return s.active ? 'ok' : 'invalid';
+    })();
+    receiptWrites.set(code,request);
+    try { return await request; } finally { receiptWrites.delete(code); }
+  },
+
+  shareReceipts(token, ownerId) {
+    const s = this._expireIfDue(this.getShareSession(token));
+    if (!s?.active || s.drill || s.ownerId !== ownerId) return null;
+    return (s.receipts || []).filter(r=>r.confirmedAt && !receiptWrites.has(r.code))
+      .map(({contactId,confirmedAt})=>({contactId,confirmedAt}));
   },
 
   getShareSession(token) {
