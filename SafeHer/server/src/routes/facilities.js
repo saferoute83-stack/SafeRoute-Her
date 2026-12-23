@@ -35,7 +35,7 @@ async function handleNearby(req, res) {
       .map((f) => ({ ...f, distance_km: Number((haversineMeters(uLat, uLng, f.lat, f.lng) / 1000).toFixed(2)) }))
       .filter((f) => matchesCategory(f, category) && matchesSearch(f, search))
       .sort((a, b) => a.distance_km - b.distance_km);
-    res.json({ success: true, source: 'openstreetmap', count: facilities.length, facilities });
+    res.json({ success: true, source: 'openstreetmap', asOf: raw.asOf, degraded: !!raw.partial, count: facilities.length, facilities });
   } catch (err) {
     // Honest degradation — no invented facilities.
     res.status(503).json({

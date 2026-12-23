@@ -6,6 +6,7 @@
 // A point lookup can fall back to Photon. Route scoring always requires
 // a successful corridor query and never infers counts from nearby places.
 
+import { regionalFacilities } from './regional.js';
 import { TtlCache } from './cache.js';
 import { USER_AGENT, fetchJson } from './http.js';
 import { downsamplePolyline, haversineMeters } from './geo.js';
@@ -26,11 +27,11 @@ const cache = new TtlCache({ ttlMs: 24 * 60 * 60 * 1000, max: 500 });
 // for classify(): the first matching rule wins.
 const CATEGORY_RULES = [
   { category: 'Police', test: (t) => t.amenity === 'police' },
-  { category: 'Hospitals', test: (t) => t.amenity === 'hospital' },
+  { category: 'Hospitals', test: (t) => t.amenity === 'hospital' || t.healthcare === 'hospital' },
   { category: 'Clinics', test: (t) => t.amenity === 'clinic' || t.healthcare === 'clinic' },
-  { category: 'Pharmacies', test: (t) => t.amenity === 'pharmacy' },
-  { category: 'Metro', test: (t) => t.station === 'subway' || t.railway === 'subway_entrance' },
-  { category: 'Railway', test: (t) => t.railway === 'station' },
+  { category: 'Pharmacies', test: (t) => t.amenity === 'pharmacy' || t.healthcare === 'pharmacy' },
+  { category: 'Metro', test: (t) => t.station === 'subway' || (t.railway === 'station' && t.subway === 'yes') },
+  { category: 'Railway', test: (t) => t.railway === 'station' || t.railway === 'halt' },
   { category: 'Bus Stops', test: (t) => t.amenity === 'bus_station' || t.highway === 'bus_stop' },
   { category: 'Petrol Stations', test: (t) => t.amenity === 'fuel' }
 ];
@@ -44,7 +45,8 @@ const SELECTORS = [
   'nwr["healthcare"="clinic"]({AROUND})',
   'nwr["amenity"="pharmacy"]({AROUND})',
   'nwr["station"="subway"]({AROUND})',
-  'node["railway"="subway_entrance"]({AROUND})',
+  'nwr["healthcare"="hospital"]({AROUND})',
+  'nwr["healthcare"="pharmacy"]({AROUND})',
   'nwr["railway"="station"]({AROUND})',
   'nwr["amenity"="bus_station"]({AROUND})',
   'nwr["amenity"="fuel"]({AROUND})'
@@ -57,7 +59,7 @@ function classify(tags = {}) {
   return null;
 }
 
-const MAX_RESULTS = Number(process.env.OVERPASS_MAX_RESULTS || 200);
+const MAX_RESULTS = Number(process.env.OVERPASS_MAX_RESULTS || 600);
 
 function buildQuery(aroundBody) {
   const body = SELECTORS.map((s) => '  ' + s.replace('{AROUND}', aroundBody) + ';').join('\n');
@@ -108,6 +110,7 @@ async function runOverpass(query, budgetMs = 12000) {
 export function parseElements(elements) {
   const out = [];
   const seen = new Set();
+  const named = new Map();
   for (const el of elements || []) {
     const tags = el.tags || {};
     const category = classify(tags);
@@ -120,6 +123,15 @@ export function parseElements(elements) {
     if (seen.has(key)) continue;
     seen.add(key);
 
+    // Merge a named building and its POI, but keep unnamed places distinct.
+    const name = (tags.name || tags['name:en'] || '').trim();
+    const identity = category + '/' + name.toLowerCase().replace(/\s+/g, ' ');
+    if (name) {
+      const points = named.get(identity) || [];
+      if (points.some(p => haversineMeters(lat,lng,p[0],p[1]) < (category === 'Metro' ? 160 : 35))) continue;
+      points.push([lat,lng]);
+      named.set(identity, points);
+    }
     const phone = tags.phone || tags['contact:phone'] || tags['phone:mobile'] || null;
     const openingHours = tags.opening_hours || null;
     const addrParts = [
@@ -129,7 +141,7 @@ export function parseElements(elements) {
 
     out.push({
       id: key,
-      name: tags.name || tags['name:en'] || category.replace(/s$/, ''),
+      name: name || ({ Pharmacies:'Pharmacy', 'Bus Stops':'Bus stop' }[category] || category.replace(/s$/, '')),
       category,
       lat: Number(lat),
       lng: Number(lng),
@@ -210,10 +222,15 @@ async function queryElements(query, regional, timeoutMs) {
       regionalRequests--;
     }
   }
-  return runOverpass(query, 4500);
+  return runOverpass(query, 3300);
 }
 
 export async function facilitiesNearPoint(lat, lng, radiusM = 2500) {
+  const local = regionalFacilities([[lat,lng]], radiusM);
+  if (local) {
+    const hits = parseElements(local.elements).filter(f => haversineMeters(lat,lng,f.lat,f.lng) <= radiusM);
+    if (hits.length) return Object.assign(hits, { asOf: local.date });
+  }
   // Nearby queries need only an approximate centre. Expand by the maximum
   // rounding offset, then filter locally against the requested circle.
   const y = Number(lat).toFixed(3), x = Number(lng).toFixed(3);
@@ -222,13 +239,13 @@ export async function facilitiesNearPoint(lat, lng, radiusM = 2500) {
     const pending = cache.wrap(key, async () => {
       const padded = radiusM + 80;
       try {
-        const elements = await queryElements(buildQuery(`around:${padded},${y},${x}`),inSouthAsia([y,x]),7500);
-        return parseElements(elements);
+        const elements = await queryElements(buildQuery(`around:${padded},${y},${x}`),inSouthAsia([y,x]),3200);
+        return Object.assign(parseElements(elements), { partial: elements.length >= MAX_RESULTS });
       } catch (error) {
         console.warn('[nearby] Overpass:', failureCode(error));
         if (!PHOTON_URL) throw error;
         try {
-          return await photonFacilities(y, x, padded);
+          return Object.assign(await photonFacilities(y, x, padded), { partial: true });
         } catch (fallbackError) {
           console.warn('[nearby] Photon:', failureCode(fallbackError));
           throw fallbackError;
@@ -238,11 +255,15 @@ export async function facilitiesNearPoint(lat, lng, radiusM = 2500) {
     pendingAreas.set(key, pending);
   }
   const facilities = await pendingAreas.get(key);
-  return facilities.filter(f => haversineMeters(lat, lng, f.lat, f.lng) <= radiusM);
+  const hits = facilities.filter(f => haversineMeters(lat, lng, f.lat, f.lng) <= radiusM);
+  if (facilities.partial) Object.defineProperty(hits, 'partial', {value:true});
+  return hits;
 }
 
 // All facilities within `radiusM` of a route polyline (array of [lat,lng]).
 export async function facilitiesAlongPolyline(polyline, radiusM = 500) {
+  const local = regionalFacilities(polyline, radiusM);
+  if (local) return Object.assign(parseElements(local.elements), {asOf:local.date});
   const thinned = downsamplePolyline(polyline, 80);
   if (!thinned.length) return [];
   // Distinct alternatives can have the same endpoints and point count.
@@ -299,10 +320,10 @@ function samplePoints(polyline, max = 5) {
 export async function facilitiesAlongRouteResilient(polyline, radiusM = 500) {
   try {
     const facilities = await facilitiesAlongPolyline(polyline, radiusM);
-    return { facilities, complete: !facilities.truncated };
+    return { facilities, complete: !facilities.truncated, asOf: facilities.asOf };
   } catch (corridorErr) {
     console.warn('[route] corridor Overpass:', failureCode(corridorErr), '— falling back to point samples');
-    const points = samplePoints(polyline, 5);
+    const points = samplePoints(polyline, 2);
     const results = await Promise.allSettled(
       points.map(([lat, lng]) => facilitiesNearPoint(lat, lng, radiusM))
     );

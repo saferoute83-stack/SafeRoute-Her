@@ -51,7 +51,7 @@ export function getWeights() {
 export function facilitiesInCorridor(polyline, facilities, corridorM = 500) {
   const out = [];
   for (const f of facilities || []) {
-    const d = pointToPolylineMeters(f.lat, f.lng, polyline);
+    const d = pointToPolylineMeters(f.lat, f.lng, polyline, corridorM);
     if (d <= corridorM) out.push({ ...f, corridor_distance_m: Math.round(d) });
   }
   return out;

@@ -1,3 +1,5 @@
+import { cityCoverage, cityRoutes } from '../osm/city-router.js';
+import { haversineMeters } from '../osm/geo.js';
 import { fetchValhalla } from '../osm/valhalla.js';
 import { Router } from 'express';
 import { fetchRouteAlternatives, resolveMode, TRAVEL_MODES } from '../osm/osrm.js';
@@ -33,16 +35,21 @@ router.get('/calculate', async (req, res) => {
     return res.status(400).json({ success: false, error: 'Valid start and end coordinates are required.' });
   }
   const targetName = (destName || 'your destination').toString().slice(0, 120);
-  const travel = resolveMode(mode);
+  const provider = resolveMode(mode);
+  const local = await cityRoutes(start, end, provider.mode);
+  const travel = local.length ? {mode:provider.mode, exact:true,
+    profile:{car:'driving', two_wheeler:'motorcycle', walk:'pedestrian'}[provider.mode]} : provider;
   if (!travel.exact) return res.status(503).json({
     success: false, routingAvailable: false, mode: travel.mode, modeExact: false,
-    modeApplied: null, routes: [], error: 'No dedicated router configured for this travel mode.'
+    modeApplied: null, routes: [], regionalRouting: cityCoverage(),
+    error: cityCoverage() ? 'No connected path found in the Chennai street network for these points.' :
+      'No dedicated router configured for this travel mode.'
   });
 
   // 1. Real routing (no fabrication). If this fails there is nothing to show.
   let alternatives;
   try {
-    alternatives = travel.valhalla ? await fetchValhalla(start, end, travel)
+    alternatives = local.length ? local : travel.valhalla ? await fetchValhalla(start, end, travel)
       : await fetchRouteAlternatives(start, end, { alternatives: true, profile: travel.profile, url: travel.url });
   } catch (err) {
     return res.status(503).json({
@@ -61,7 +68,10 @@ router.get('/calculate', async (req, res) => {
 
   // 2. Real facilities along each route's corridor (best-effort; may degrade to
   //    sampled point queries). null = unknown source failure, NOT zero.
-  const corridorFacilities = await Promise.all(candidates.map((r) =>
+  // Let the browser display directions immediately on a slow remote lookup.
+  const preview = req.query.preview === '1' && !local.length;
+  const skip = preview || req.query.preview === 'directions';
+  const corridorFacilities = skip ? candidates.map(() => null) : await Promise.all(candidates.map((r) =>
     facilitiesAlongRouteResilient(r.coordinates, CORRIDOR_M).catch(() => null)
   ));
 
@@ -72,12 +82,12 @@ router.get('/calculate', async (req, res) => {
       return { ...r, score: null, counts: {}, facilities: [], facilitiesAvailable: false, dataComplete: false };
     }
     const s = scoreRoute({ polyline: r.coordinates, facilities: facs.facilities, corridorM: CORRIDOR_M });
-    return { ...r, ...s, facilitiesAvailable: true, dataComplete: facs.complete };
+    return { ...r, ...s, asOf:facs.asOf, facilitiesAvailable: true, dataComplete: facs.complete };
   });
 
   // Only claim a safety comparison when EVERY route was scored — otherwise the
   // ranking would be unfair. Individual real scores are still returned.
-  const safetyAvailable = scored.length > 1 && scored.every(r => r.dataComplete && r.score !== null);
+  const safetyAvailable = scored.length > 1 && scored.every(r => r.dataComplete && r.score !== null) && scored.some(r => r.score > 0);
 
   // Compare support only with complete corridor data across distinct choices.
   const byDistance = [...scored].sort((a, b) => a.distanceKm - b.distanceKm);
@@ -111,6 +121,11 @@ router.get('/calculate', async (req, res) => {
       id: `route-${idx}`,
       name,
       isRecommended,
+      fastest: r === fastestId,
+      shortest: r === shortestId,
+      durationSec: r.durationSec,
+      asOf: r.asOf,
+      snapMeters: Math.round(Math.max(haversineMeters(...start,...r.coordinates[0]), haversineMeters(...end,...r.coordinates.at(-1)))),
       tag: scored.length === 1 ? 'Only route' : isRecommended ? 'Recommended' : (r === fastestId ? 'Lowest Time' : (r === shortestId ? 'Shortest' : 'Alternative')),
       tagline,
       distance: fmtKm(r.distanceKm),
@@ -142,7 +157,7 @@ router.get('/calculate', async (req, res) => {
   res.json({
     success: true,
     routingAvailable: true,
-    safetyAvailable,
+    safetyAvailable, scoringPending:preview, regionalRouting:local.length ? cityCoverage() : null,
     corridorMeters: CORRIDOR_M,
     weights: getWeights(),
     disclaimer: SAFETY_DISCLAIMER,
@@ -150,7 +165,7 @@ router.get('/calculate', async (req, res) => {
     mode: travel.mode,               // the travel mode interpreted from the request
     modeApplied: travel.profile,     // routing profile used
     modeExact: travel.exact,         // never substitute another mode
-    availableModes: TRAVEL_MODES.filter(m => resolveMode(m).exact),
+    availableModes: TRAVEL_MODES.filter(m => resolveMode(m).exact || cityCoverage()),
     routes
   });
 });

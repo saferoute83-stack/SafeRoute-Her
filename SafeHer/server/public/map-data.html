@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Map data and licence | SafeHer Route</title>
+</head>
+<body>
+  <main>
+    <h1>SafeHer Route map data</h1>
+    <p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.
+      We use <a href="https://download.geofabrik.de/asia/india/southern-zone.html">Geofabrik extracts</a>
+      under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License 1.0</a>.</p>
+    <p>The following databases are also available under the same licence. They contain public map features only.</p>
+    <ul>
+      <li><a href="/map-data/chennai.bin.gz" download>Chennai streets and access rules (compressed binary, 6 MB)</a></li>
+      <li><a href="/map-data/south-india.json.gz" download>Southern India facilities (compressed JSON, 2 MB)</a></li>
+    </ul>
+    <p>Street data starts with a four-byte little-endian JSON header length, then the padded UTF-8 header,
+      signed 32-bit latitude and longitude pairs in microdegrees, unsigned 32-bit offsets for each node plus one sentinel,
+      and three unsigned 32-bit values per directed edge (destination, way ID and flags). Flags use bits 0–2
+      for walk, motorcycle and car, bit 3 for signals, bits 4–11 for speed in km/h and the upper bits for the street name index.</p>
+    <p>Real conditions may differ. Follow local signs. Support counts do not guarantee safety or availability.</p>
+  </main>
+</body>
+</html>

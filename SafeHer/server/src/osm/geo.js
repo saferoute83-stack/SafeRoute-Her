@@ -40,11 +40,17 @@ export function pointToSegmentMeters(pLat, pLng, aLat, aLng, bLat, bLng) {
 }
 
 // Shortest distance (m) from a point to a polyline (array of [lat,lng]).
-export function pointToPolylineMeters(pLat, pLng, polyline) {
+export function pointToPolylineMeters(pLat, pLng, polyline, maxDistance = Infinity) {
   if (!polyline || polyline.length === 0) return Infinity;
   if (polyline.length === 1) return haversineMeters(pLat, pLng, polyline[0][0], polyline[0][1]);
   let min = Infinity;
+  const dy = maxDistance / 110000;
+  const dx = dy / Math.max(0.001,Math.cos(toRad(Math.min(90, Math.abs(pLat)+dy))));
   for (let i = 0; i < polyline.length - 1; i++) {
+    const a = polyline[i], b = polyline[i+1];
+    // Avoid trigonometry for segments clearly outside a facility's corridor.
+    if ((a[0] < pLat-dy && b[0] < pLat-dy) || (a[0] > pLat+dy && b[0] > pLat+dy) ||
+        (a[1] < pLng-dx && b[1] < pLng-dx) || (a[1] > pLng+dx && b[1] > pLng+dx)) continue;
     const d = pointToSegmentMeters(pLat, pLng, polyline[i][0], polyline[i][1], polyline[i + 1][0], polyline[i + 1][1]);
     if (d < min) min = d;
     if (min === 0) break;

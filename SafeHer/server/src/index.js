@@ -32,6 +32,8 @@ import authRouter from './routes/auth.js';
 import { createAdminRouter } from './routes/admin.js';
 import { announcementsRouter, notificationsRouter } from './routes/feed.js';
 import { setupSocketIO } from './socket.js';
+import { loadCityRouter, cityCoverage } from './osm/city-router.js';
+import { loadSupportIndex } from './osm/regional.js';
 import { db, hydrateFromSupabase, supabase } from './supabase.js';
 
 dotenv.config();
@@ -184,6 +186,8 @@ app.use(['/api', '/t', '/verify-email', '/confirm-email-change', '/reset-passwor
   res.set('Cache-Control', 'private, no-store');
   next();
 });
+loadSupportIndex();
+loadCityRouter();
 let ready = !isProd;
 app.use('/api', (req,res,next) => {
   const start = performance.now();
@@ -205,7 +209,8 @@ app.use('/api', (req,res,next) => {
 app.get('/api/ready', (_req,res) => res.status(ready ? 200 : 503).json({
   status: ready ? 'ready' : 'starting',
   revision: process.env.RENDER_GIT_COMMIT?.slice(0,12) || null,
-  modes: TRAVEL_MODES.filter(m => resolveMode(m).exact)
+  modes: TRAVEL_MODES.filter(m => resolveMode(m).exact || cityCoverage()),
+  regionalRouting: cityCoverage()
 }));
 app.use('/api/auth', authLimiter, authRouter);
 app.use('/api/admin', requireAdmin, createAdminRouter(io));        // admin only
@@ -221,6 +226,15 @@ app.use('/api/live', createLiveRouter(io));              // GET public (share li
 app.use('/api/sos', authenticate, createSosRouter());    // authenticated
 app.use('/api/share', createShareRouter(io));            // GET public (token), writes authenticated+owner (in-router)
 
+// Make the two derived OSM databases available under the ODbL. No user data.
+app.get('/map-data', (_req, res) => res.sendFile(path.resolve(__dirname, '../public/map-data.html')));
+for (const file of ['chennai.bin.gz','south-india.json.gz']) {
+  app.get('/map-data/' + file, (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.download(path.resolve(__dirname, 'osm/data', file), file);
+  });
+}
+
 // Standalone live-tracker page for recipients of a share link. Served from its
 // own route (NOT the SafeHer dashboard / main site) so a trusted contact who
 // opens /t/<token> sees only the minimal live map.
@@ -228,6 +242,8 @@ app.get('/tracker.js', (_req,res) => {
   res.set('Cache-Control','no-cache').sendFile(path.resolve(__dirname, '../public/tracker.js'));
 });
 app.get('/t/:token', (req, res) => {
+  res.set('Referrer-Policy','strict-origin');
+  res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' wss:; frame-ancestors 'none'; base-uri 'none'");
   res.sendFile(path.resolve(__dirname, '../public/tracker.html'));
 });
 
