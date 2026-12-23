@@ -26,7 +26,7 @@ interface SOSCenterProps {
   showToast: (msg: string) => void;
 }
 
-type Share = Awaited<ReturnType<typeof api.startShare>> & { startedAt: number };
+type Share = Awaited<ReturnType<typeof api.startShare>> & { startedAt: number; recipients: TrustedContact[] };
 const MAX_CONTACTS = 5;
 
 // ---- small helpers -------------------------------------------------------
@@ -138,9 +138,11 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   useEffect(() => { setNotifyArrival(false); }, [lastDestination]);
   const [starting, setStarting] = useState(false);
   const [editing, setEditing] = useState<TrustedContact | null>(null);
-  // Sequential "share with all" queue state. `emergency` chooses the SOS-worded
-  // message for every contact in this batch.
-  const [queue, setQueue] = useState<{ list: TrustedContact[]; index: number; trackingUrl: string; emergency: boolean } | null>(null);
+  // A link must be opened from a real click. Reserving blank popup windows
+  // before GPS resolves can suspend the browser and lose the whole queue.
+  const [queue, setQueue] = useState<{ list: TrustedContact[]; emergency: boolean; withoutLocation:boolean } | null>(null);
+  const [receiptsFailed,setReceiptsFailed] = useState(false);
+  const queuePanel = useRef<HTMLDivElement>(null);
   const [delivery, setDelivery] = useState<Record<string, DeliveryState>>({});
 
   function mark(contact: TrustedContact, state: DeliveryState) {
@@ -149,7 +151,8 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
 
   function statusFor(contact: TrustedContact): DeliveryState {
     if (!hasValidWaPhone(contact.phone)) return 'invalid';
-    if (queue?.list.slice(queue.index).some(item => contactKey(item) === contactKey(contact))) return 'queued';
+    if (queue?.list.some(item => contactKey(item) === contactKey(contact)) &&
+        (!delivery[contactKey(contact)] || delivery[contactKey(contact)] === 'idle')) return 'queued';
     return delivery[contactKey(contact)] ?? 'idle';
   }
 
@@ -265,7 +268,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   }
 
   async function startPractice() {
-    if (share || busy || (queue && queue.index < queue.list.length)) return;
+    if (share || busy || queue) return;
     setStarting(true);
     try { await ensureSession(true); }
     catch { showToast('Could not start practice. Check location access and try again.'); }
@@ -276,6 +279,10 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   async function ensureSession(practice = false) {
     if (share && (practice || share.drill)) throw new Error('End practice before sharing.');
     setArrivalPrompt(false);
+    if (share && share.expiresAt <= Date.now()) {
+      finishSharing();
+      throw new Error('Your previous link expired. Start sharing again.');
+    }
     if (share && !paused) return share;
     const fix = await getGpsOnce();
     if (!mounted.current) throw new Error('Session closed.');
@@ -285,7 +292,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         destination: destination ?? null, drill: practice, notifyOnArrival: consent,
         contactIds: practice ? [] : eligible.map(c => c.id)
       }),
-      startedAt: Date.now()
+      startedAt: Date.now(), recipients:practice ? [] : eligible
     };
     try {
       if (!mounted.current || !!session.drill !== practice) throw new Error();
@@ -313,73 +320,85 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     return session;
   }
 
-  // Individual share: reserve a popup within the click gesture, then fill it
-  // with the WhatsApp URL once the session + GPS are ready (avoids popup blockers).
-  async function shareWithContact(contact: TrustedContact, emergency = false) {
-    if (busy) return;
-    // Req #7: if the number can't form a WhatsApp chat, fail clearly up-front.
-    if (!hasValidWaPhone(contact.phone)) {
-      showToast(`${contact.name} doesn't have a valid WhatsApp number. Edit the contact and try again.`);
+  const contactUrl = (session:Share, c:TrustedContact) => {
+    const code = session.receipts?.find(r=>r.contactId === String(c.id))?.code;
+    return session.trackingUrl + (code ? '#' + code : '');
+  };
+
+  // Only an explicit acknowledgement of the recipient-specific link counts.
+  // Poll while the SOS screen is visible, including on return from WhatsApp.
+  useEffect(()=>{
+    setReceiptsFailed(false);
+    if (!share?.receipts?.length || !visible || drill || stopping || stopFailed) return;
+    const controller = new AbortController();
+    let pending = false;
+    const check = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const ids = await api.shareReceipts(share.token,controller.signal);
+        if (controller.signal.aborted) return;
+        setReceiptsFailed(false);
+        for (const contact of share.recipients) {
+          if (ids.includes(String(contact.id))) mark(contact,'acknowledged');
+        }
+      } catch { if (!controller.signal.aborted) setReceiptsFailed(true); }
+      finally { pending = false; }
+    };
+    void check();
+    const timer = setInterval(check,10000);
+    document.addEventListener('visibilitychange',check);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+      document.removeEventListener('visibilitychange',check);
+    };
+  },[share, visible, drill, stopping, stopFailed]);
+
+  useEffect(()=>{
+    if (queue) queuePanel.current?.scrollIntoView({block:'center',behavior:'instant'});
+  },[queue]);
+
+  async function prepareMessages(list:TrustedContact[], emergency=false, withoutLocation=false) {
+    if (busy || !ready || !list.length) return;
+    if (!withoutLocation && share && list.some(c => !share.recipients.some(r=>contactKey(r)===contactKey(c)))) {
+      showToast('Contacts changed. Stop the current link and start sharing again.');
       return;
     }
     setQueue(null);
-    mark(contact, 'preparing');
-    const win = window.open('', '_blank');
     setStarting(true);
     try {
-      if (!win) throw new Error('Allow pop-ups to open WhatsApp, then try again.');
-      const s = await ensureSession();
-      const url = buildWhatsAppUrl(contact.phone, s.trackingUrl, emergency);
-      win.location.href = url;
-      // We opened WhatsApp — but we do NOT mark the contact as notified yet.
-      // The user must confirm they actually pressed Send (req #5).
-      mark(contact, 'pending');
-      showToast(`WhatsApp opened for ${contact.name}. Press Send, then confirm below.`);
-    } catch (e: any) {
-      if (win) win.close();
-      mark(contact, 'failed');
+      if (!withoutLocation) await ensureSession();
+      else {
+        // This action needs no GPS, so WhatsApp can open in the current gesture.
+        const win = window.open('', '_blank');
+        if (win) {
+          win.opener = null;
+          win.location.href = buildWhatsAppUrl(list[0].phone, '', true);
+          mark(list[0],'pending');
+        }
+      }
+      setQueue({list, emergency, withoutLocation});
+    } catch (e:any) {
+      for (const c of list) mark(c,'failed');
       showToast(e.message || 'Could not start sharing.');
-    } finally {
-      setStarting(false);
-    }
+    } finally { setStarting(false); }
   }
 
-  // Share with all: one session, then open WhatsApp for the first contact and
-  // queue the rest so the user sends each one manually (WhatsApp can't preselect
-  // multiple recipients from a link).
-  async function shareWithAll(emergency = false, withoutLocation = false) {
-    if (busy) return;
-    // Only contacts with a usable WhatsApp number can be messaged (req #7).
-    const reachable = eligible;
-    if (reachable.length === 0) {
-      showToast('None of your contacts have a valid WhatsApp number yet. Edit a contact to add one.');
+  function shareWithContact(contact:TrustedContact) {
+    if (!hasValidWaPhone(contact.phone)) return showToast('Check the phone number before sharing.');
+    return prepareMessages([contact]);
+  }
+
+  function shareWithAll(emergency = false, withoutLocation = false) {
+    const remaining = eligible.filter(c=>!['sent','pending','sms','acknowledged','delivered'].includes(statusFor(c)));
+    const recipients = emergency ? eligible : remaining;
+    if (!recipients.length) {
+      showToast(eligible.length ? 'Already prepared. Review each contact below before sending again.'
+        : 'Add an active trusted contact with a valid phone number.');
       return;
     }
-    setQueue(null);
-    mark(reachable[0], 'preparing');
-    const win = window.open('', '_blank');
-    setStarting(true);
-    try {
-      if (!win) throw new Error('Allow pop-ups to open WhatsApp, then try again.');
-      const s = withoutLocation ? { trackingUrl: '' } : await ensureSession();
-      win.location.href = buildWhatsAppUrl(reachable[0].phone, s.trackingUrl, emergency);
-      setQueue({ list: reachable, index: 1, trackingUrl: s.trackingUrl, emergency });
-      mark(reachable[0], 'pending');
-      const skipped = contacts.length - reachable.length;
-      const lead = emergency
-        ? `🚨 Opening WhatsApp to alert ${reachable.length} contact(s).`
-        : `Opening WhatsApp for ${reachable.length} contact(s).`;
-      showToast(
-        `${lead} Press Send for ${reachable[0].name}, confirm, then continue.` +
-        (skipped > 0 ? ` (${skipped} skipped — no WhatsApp number.)` : '')
-      );
-    } catch (e: any) {
-      if (win) win.close();
-      mark(reachable[0], 'failed');
-      showToast(e.message || 'Could not start sharing.');
-    } finally {
-      setStarting(false);
-    }
+    return prepareMessages(recipients,emergency,withoutLocation);
   }
 
   // Packaged Android app only: send the SOS text to every reachable contact
@@ -389,7 +408,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   const sendingSms = useRef(false);
   async function alertAllBySms() {
     if (busy || sendingSms.current) return;
-    const reachable = eligible.filter(c => !['sms','sent','delivered','pending'].includes(statusFor(c)));
+    const reachable = eligible.filter(c => !['sms','sent','delivered','acknowledged','pending'].includes(statusFor(c)));
     if (!reachable.length && eligible.length) {
       showToast('All contacts already have a message or a pending confirmation.');
       return;
@@ -436,24 +455,6 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     }
   }
 
-  // Open WhatsApp for the next queued contact (direct user gesture → no popup block).
-  function sendToNext() {
-    if (busy || !queue) return;
-    const c = queue.list[queue.index];
-    if (!c) { setQueue(null); return; }
-    if (!eligible.some(contact => contactKey(c) === contactKey(contact))) {
-      setQueue(null);
-      showToast('Contacts changed. Choose who to share with again.');
-      return;
-    }
-    const win = window.open(buildWhatsAppUrl(c.phone, queue.trackingUrl, queue.emergency), '_blank');
-    mark(c, win ? 'pending' : 'failed');
-    if (!win) showToast('Could not open WhatsApp. Allow pop-ups and try again.');
-    const nextIndex = queue.index + 1;
-    if (nextIndex >= queue.list.length) setQueue(null);
-    else setQueue({ ...queue, index: nextIndex });
-  }
-
   function finishSharing() {
     stopWatching();
     setShare(null);
@@ -465,6 +466,15 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     setStopFailed(false);
     arrivalHintShownRef.current = false;
   }
+
+  useEffect(() => {
+    if (!share || !Number.isFinite(share.expiresAt)) return;
+    const timer = window.setTimeout(() => {
+      finishSharing();
+      showToast('Your link expired. Live sharing has ended.');
+    }, Math.max(0, share.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [share]);
 
   async function handleStopSharing() {
     if (!share || stopping) return;
@@ -582,29 +592,51 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
               Offer a WhatsApp message when I arrive at {destination.name}
             </label>}
           </div>
-          {!share && <button type="button" onClick={startPractice} disabled={busy || !!(queue && queue.index < queue.list.length)}
+          {!share && <button type="button" onClick={startPractice} disabled={busy || !!queue}
             className="min-h-11 rounded-xl border border-emerald-600 bg-brand-50 px-4 font-bold text-brand-800 disabled:opacity-50">Start practice</button>}
         </div>
         <p className="mt-2 text-xs text-slate-600">{share && !drill ? 'Check-ins are private. Missing one sends no alert.' :
           'Practice uses your real GPS and saves a temporary session on SafeHer. Nobody receives a message or tracking link.'}</p>
       </section>
 
-      {/* "Share with all" sequential queue */}
-      {queue && queue.index < queue.list.length && (
-        <div className="mb-6 rounded-2xl border border-emerald-200 bg-white p-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-slate-700">
-            Next contact ({queue.index + 1} of {queue.list.length}) · <b>{queue.list[queue.index].name}</b>
+      {queue && (share || queue.withoutLocation) && (
+        <div ref={queuePanel} className="mb-5 scroll-mt-28 rounded-2xl border border-emerald-200 bg-white p-4 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-bold text-brand-900">{queue.emergency ? 'Emergency messages' : 'Share live location'}</h2>
+            <button type="button" className="min-h-11 font-semibold text-brand-800" onClick={()=>setQueue(null)}>Close list</button>
+          </div>
+          <p className="text-xs text-slate-700">
+            WhatsApp needs one send per chat. Open each contact, press Send, then return here.
+            {queue.withoutLocation ? ' No location included.' : ' Ask each person to confirm receipt on their link.'}
           </p>
-          <button
-            type="button"
-            disabled={busy || !ready}
-            onClick={sendToNext}
-            className="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-sm font-bold transition"
-          >
-            Open WhatsApp for {queue.list[queue.index].name}
-          </button>
+          {queue.list.map(c=>{
+            const valid = eligible.some(other=>contactKey(other)===contactKey(c));
+            const link = queue.withoutLocation ? '' : share ? contactUrl(share,c) : '';
+            const state = statusFor(c);
+            const done = !queue.emergency && queue.list.length > 1 && ['sent','sms','delivered','acknowledged'].includes(state);
+            return <div key={contactKey(c)} className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+              <div className="min-w-0 flex-1 basis-32"><strong>{c.name}</strong>
+                {valid ? <DeliveryStatus state={state} name={c.name} /> : <p>Contact changed. Start again.</p>}
+              </div>
+              {valid && !done && !busy && (!paused || queue.withoutLocation) && <>
+                <a className="inline-flex min-h-11 items-center rounded-xl bg-brand-700 px-3 text-xs font-bold text-white"
+                  href={buildWhatsAppUrl(c.phone,link,queue.emergency)} target="_blank" rel="noopener noreferrer"
+                  onClick={()=>{ if (state !== 'acknowledged') mark(c,'pending'); }}>
+                  {state === 'pending' ? 'Reopen' : 'Open'} WhatsApp for {c.name}
+                </a>
+                {link && <button type="button" className="min-h-11 px-2 text-xs font-semibold text-brand-800 underline"
+                  onClick={async()=>{
+                    try { await navigator.clipboard.writeText(link); showToast('Link copied. Send it only to ' + c.name + '.'); }
+                    catch { showToast('Clipboard access denied. Use the WhatsApp link.'); }
+                  }}>Copy link</button>}
+                {state==='pending' && <button type="button" onClick={()=>mark(c,'sent')}
+                  className="min-h-11 rounded-xl border px-3 text-xs font-semibold text-brand-800">I sent it to {c.name}</button>}
+              </>}
+            </div>;
+          })}
         </div>
       )}
+      {receiptsFailed && <p role="status" className="mb-3 text-sm text-amber-800">Receipt check unavailable. Retrying automatically.</p>}
 
       {/* Two boxes side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6 items-start">
@@ -617,7 +649,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
             </h2>
             <span className="text-xs font-semibold text-slate-500">{contacts.length}/{MAX_CONTACTS}</span>
           </div>
-          <p className="text-xs text-slate-500 mb-4">Share your live location with one person or the whole list.</p>
+          <p className="text-xs text-slate-500 mb-4">Prepare a live link for each active trusted contact. You control who receives it.</p>
 
           {/* Add + Share with all */}
           <div className="grid grid-cols-2 gap-2 mb-4">
@@ -636,7 +668,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
               disabled={!ready || !eligible.length || busy}
               className="min-h-11 py-2 px-1 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5"
             >
-              <Share2 size={15} aria-hidden="true" /> Share with All
+              <Share2 size={15} aria-hidden="true" /> {starting ? 'Preparing…' : 'Share with All'}
             </button>
           </div>
 
@@ -689,7 +721,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M.057 24l1.687-6.163a11.867 11.867 0 01-1.587-5.945C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 018.413 3.488 11.824 11.824 0 013.48 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 01-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884a9.82 9.82 0 001.519 5.263l-.999 3.648 3.47-.903z"/></svg>
                     {statusFor(c) === 'failed' ? 'Try again via WhatsApp' :
-                      ['sent', 'delivered'].includes(statusFor(c)) ? 'Share Again via WhatsApp' : 'Share Location via WhatsApp'}
+                      ['sent', 'delivered', 'acknowledged'].includes(statusFor(c)) ? 'Share Again via WhatsApp' : 'Share Location via WhatsApp'}
                   </button>
 
                   {/* Req #5: confirm the message was actually sent before we ever
@@ -723,7 +755,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           )}
 
           <p className="mt-3 text-xs text-slate-600 leading-relaxed">
-            Tap <b>Send</b> in WhatsApp, then confirm here. Check WhatsApp for delivery receipts.
+            Only a person with the link can confirm receipt. WhatsApp delivery ticks are visible in WhatsApp.
           </p>
         </section>
 

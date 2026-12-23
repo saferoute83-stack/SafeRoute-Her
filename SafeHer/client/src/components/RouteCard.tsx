@@ -11,7 +11,24 @@ const facilities = [
   { key: 'metro', label: 'Metro stations', icon: TrainFront, color: '#7639be' }
 ] as const;
 
-export function RouteCard({ route, selected, mobile, onSelect }: {
+// Tiny route overview drawn from the exact path. No additional tile traffic.
+function PathPreview({route}:{route:RouteOption}) {
+  const scale = Math.cos(route.coordinates[0][0] * Math.PI/180);
+  const line = route.coordinates.map(([lat,lng])=>[lng*scale,-lat]);
+  let x=Infinity,y=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const [a,b] of line) { x=Math.min(x,a); y=Math.min(y,b); right=Math.max(right,a); bottom=Math.max(bottom,b); }
+  const k = Math.min(120 / Math.max(right-x,1e-7),32 / Math.max(bottom-y,1e-7));
+  const points = line.map(([a,b])=>[64+(a-(right+x)/2)*k,20+(b-(y+bottom)/2)*k]);
+  return <svg viewBox="0 0 128 40" className="h-10 w-32" aria-hidden="true">
+    <polyline fill="none" stroke="var(--route)" strokeWidth="2.5" strokeLinejoin="round"
+      points={points.map(([a,b])=>a.toFixed(1)+','+b.toFixed(1)).join(' ')} />
+    <circle cx={points[0][0]} cy={points[0][1]} r="3" fill="#008950" />
+    <circle cx={points[points.length-1][0]} cy={points[points.length-1][1]} r="3" fill="#dc2626" />
+  </svg>;
+}
+
+export function RouteCard({ number, route, selected, mobile, onSelect }: {
+  number: number;
   mobile: boolean;
   route: RouteOption;
   selected: boolean;
@@ -21,6 +38,9 @@ export function RouteCard({ route, selected, mobile, onSelect }: {
   const Icon = icons[kind];
   return (
     <article className="trip-card" data-selected={selected} style={{ '--route': color } as React.CSSProperties}>
+      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-600">
+        <span>Route {number}</span><PathPreview route={route} />
+      </div>
       <div className="trip-head">
         <span className="trip-symbol"><Icon size={19} aria-hidden="true" strokeWidth={2.4} /></span>
         <div className="flex-1">
@@ -33,7 +53,7 @@ export function RouteCard({ route, selected, mobile, onSelect }: {
         </div>
       </div>
       <div className="trip-stats">
-        <div><Compass aria-hidden="true" /><span><strong>{route.distance_km.toFixed(1)} km</strong>Distance</span></div>
+        <div><Compass aria-hidden="true" /><span><strong>{route.distance_km.toFixed(route.distance_km < 10 ? 2 : 1)} km</strong>Distance</span></div>
         <div><Clock3 aria-hidden="true" /><span><strong>{route.duration_min} min</strong>Est. time</span></div>
         <div><ShieldCheck aria-hidden="true" /><span>
           <strong>{route.safety_score == null ? <span aria-label="Unavailable">—</span> : route.safety_score + '/100'}</strong>

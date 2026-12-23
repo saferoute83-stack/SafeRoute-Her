@@ -20,6 +20,25 @@ import {
   Preferences
 } from '../types';
 
+// Older mobile browsers may lack AbortSignal.any or timeout. Keep cancellation
+// and deadlines working there too, without retaining a completed caller forever.
+function deadline(ms:number, parent?:AbortSignal):AbortSignal {
+  if (parent?.aborted) return parent;
+  if (typeof AbortSignal.timeout === 'function' && (!parent || typeof AbortSignal.any === 'function')) {
+    const limit = AbortSignal.timeout(ms);
+    return parent ? AbortSignal.any([parent,limit]) : limit;
+  }
+  const controller = new AbortController();
+  const cancel = () => {
+    clearTimeout(timer);
+    parent?.removeEventListener('abort',cancel);
+    controller.abort();
+  };
+  const timer = setTimeout(cancel,ms);
+  parent?.addEventListener('abort',cancel,{once:true});
+  return controller.signal;
+}
+
 function percent(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
 }
@@ -53,6 +72,8 @@ function mapRoute(r: any): RouteOption {
     tagline: r.tagline || '',
     distance_km: r.distanceKm,
     duration_min: r.durationMin,
+    duration_sec: r.durationSec,
+    fastest: r.fastest, shortest: r.shortest, asOf:r.asOf, snapMeters:r.snapMeters,
     safety_score: r.facilitiesAvailable === false ? null : percent(r.score),
     coverage_pct: r.facilitiesAvailable === false ? null : percent(r.coveragePct),
     safety_available: !!r.safetyAvailable,
@@ -132,7 +153,8 @@ export const api = {
     end: [number, number],
     destName?: string,
     mode: TravelMode = 'car',
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    preview?: '1' | 'directions'
   ): Promise<RouteResult> {
     const base: RouteResult = {
       routingAvailable: false,
@@ -145,9 +167,10 @@ export const api = {
       const url =
         `${API_BASE}/routes/calculate?startLat=${start[0]}&startLng=${start[1]}` +
         `&endLat=${end[0]}&endLng=${end[1]}` +
+        (preview ? '&preview=' + preview : '') +
         (destName ? `&destName=${encodeURIComponent(destName)}` : '');
       // Legacy servers ignore unknown parameters and always return driving geometry.
-      const res = await fetch(mode === 'car' ? url : url + '&mode=' + mode, { signal });
+      const res = await fetch(mode === 'car' ? url : url + '&mode=' + mode, { signal:deadline(preview ? 14000 : 27000, signal) });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.routingAvailable !== false && Array.isArray(data.routes)) {
         if (!data.routes.length) return { ...base, message: 'No routes found. Try another starting point or travel mode.' };
@@ -174,13 +197,14 @@ export const api = {
         }
         return {
           routingAvailable: true,
-          safetyAvailable: comparable,
+          safetyAvailable: comparable, scoringPending:data.scoringPending === true,
+          regionalRouting:data.regionalRouting,
           corridorMeters: data.corridorMeters || 500,
           disclaimer: data.disclaimer || '',
           mode, modeExact: data.modeExact !== false, routes
         };
       }
-      if (mode !== 'car' && data.modeExact === false) return { ...base, modeUnavailable: true };
+      if (mode !== 'car' && data.modeExact === false) return { ...base, modeUnavailable: true, regionalRouting:data.regionalRouting };
       return { ...base, message: data.error || 'Live routing is temporarily unavailable.' };
     } catch (e) {
       if (signal?.aborted) return base;
@@ -232,7 +256,7 @@ export const api = {
     lng?: number;
     category?: string;
     search?: string;
-    radius?: number;
+    radius?: number; signal?: AbortSignal;
   } = {}): Promise<FacilityResult> {
     const { lat, lng, category, search, radius } = opts;
     try {
@@ -244,19 +268,21 @@ export const api = {
       if (category && category !== 'All') params.append('category', category);
       if (search) params.append('search', search);
       if (radius) params.append('radius', String(radius));
-      const res = await fetch(`${API_BASE}/facilities?${params.toString()}`);
+      const res = await fetch(`${API_BASE}/facilities?${params.toString()}`, {
+        signal:deadline(14500,opts.signal)
+      });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && Array.isArray(data.facilities)) {
         return {
           facilities: data.facilities,
           source: data.source || 'openstreetmap',
-          available: true,
-          degraded: false
+          available: true, asOf:data.asOf,
+          degraded: data.degraded === true
         };
       }
       return { facilities: [], source: 'none', available: false, degraded: !!data.degraded };
     } catch (e) {
-      console.warn('getFacilities failed:', e);
+      if (!opts.signal?.aborted) console.warn('Nearby lookup unavailable');
       return { facilities: [], source: 'none', available: false, degraded: true };
     }
   },
@@ -363,7 +389,7 @@ export const api = {
     contactIds?: string[];
     drill?: boolean;            // practice run — track only, do NOT message contacts
     notifyOnArrival?: boolean;  // user consent for a safe-arrival notification
-  }): Promise<{ token: string; trackingUrl: string; expiresAt: number; drill?: boolean; notifyOnArrival?: boolean }> {
+  }): Promise<{ receipts?: {contactId:string; code:string}[]; token: string; trackingUrl: string; expiresAt: number; drill?: boolean; notifyOnArrival?: boolean }> {
     const res = await fetch(`${API_BASE}/share`, {
       method: 'POST',
       headers: authHeaders(),
@@ -372,6 +398,15 @@ export const api = {
     const data = await res.json();
     if (!res.ok || !data.success) throw new Error(data.error || 'Could not start location sharing');
     return data;
+  },
+
+  async shareReceipts(token:string, signal:AbortSignal): Promise<string[]> {
+    const res = await fetch(`${API_BASE}/share/${token}/receipts`, {
+      headers:authHeaders(false), signal:deadline(8000,signal)
+    });
+    const result = await res.json();
+    if (!res.ok || !result.success || !Array.isArray(result.receipts)) throw Error('Receipt status unavailable');
+    return result.receipts.map((r:{contactId:string})=>r.contactId);
   },
 
   // Owner pushes a GPS fix to an active session. Returns arrival/active state.
@@ -395,7 +430,7 @@ export const api = {
   },
 
   async stopShare(token: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/share/${token}/stop`, { method: 'POST', headers: authHeaders(false), signal: AbortSignal.timeout(15000) });
+    const res = await fetch(`${API_BASE}/share/${token}/stop`, { method: 'POST', headers: authHeaders(false), signal: deadline(15000) });
     const result = await res.json().catch(() => null);
     if (!res.ok || !result?.success || result.confirmed !== true) throw new Error('Could not confirm that sharing stopped.');
   },
@@ -615,7 +650,7 @@ export const api = {
   personalization: {
     // One-shot snapshot of everything.
     async getAll(): Promise<Personalization> {
-      const res = await fetch(`${API_BASE}/personalization`, { headers: authHeaders(false), signal: AbortSignal.timeout(20000) });
+      const res = await fetch(`${API_BASE}/personalization`, { headers: authHeaders(false), signal: deadline(20000) });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Could not load your data');
       return data.personalization;
@@ -629,7 +664,7 @@ export const api = {
       return data.routes;
     },
     async addRoute(payload: { label?: string; origin: PlaceInput; destination: PlaceInput; mode?: string }, requestId?: string): Promise<SavedRoute> {
-      const res = await fetch(`${API_BASE}/personalization/routes`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({...payload, requestId}), signal: AbortSignal.timeout(20000) });
+      const res = await fetch(`${API_BASE}/personalization/routes`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({...payload, requestId}), signal: deadline(20000) });
       const data = await res.json();
       if (!res.ok || !data.success || !data.route?.id) throw new Error(data.error || 'Could not save the route');
       return data.route;
@@ -648,7 +683,7 @@ export const api = {
       return data.favorites;
     },
     async addFavorite(payload: PlaceInput, requestId?: string): Promise<FavoritePlace> {
-      const res = await fetch(`${API_BASE}/personalization/favorites`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({...payload, requestId}), signal: AbortSignal.timeout(20000) });
+      const res = await fetch(`${API_BASE}/personalization/favorites`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({...payload, requestId}), signal: deadline(20000) });
       const data = await res.json();
       if (!res.ok || !data.success || !data.place?.id) throw new Error(data.error || 'Could not save the favourite');
       return data.place;

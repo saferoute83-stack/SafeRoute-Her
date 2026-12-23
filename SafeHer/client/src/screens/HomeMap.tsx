@@ -24,6 +24,7 @@ interface HomeMapProps {
   facilities: Facility[];
   loadingFacilities: boolean;
   facilitiesDegraded: boolean;
+  facilityDate?: string;
   retryFacilities: () => void;
   onUserPositionChange: (lat: number, lng: number, address?: string) => void;
 }
@@ -53,7 +54,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   onUserPositionChange,
   facilities,
   loadingFacilities,
-  facilitiesDegraded,
+  facilitiesDegraded, facilityDate,
   retryFacilities
 }) => {
   const [typedStart, setTypedStart] = useState<string | null>(null);
@@ -74,7 +75,8 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   };
 
   // Build markers ONLY from real facilities — no invented safe zones or hazards.
-  const mapMarkers: MapMarkerItem[] = facilities.slice(0, 80).map((f, i) => ({
+  const mapMarkers = React.useMemo(() => {
+    const items: MapMarkerItem[] = facilities.slice(0, 60).map((f, i) => ({
     id: f.id || `fac-${i}`,
     lat: f.lat,
     lng: f.lng,
@@ -85,11 +87,14 @@ export const HomeMap: React.FC<HomeMapProps> = ({
   }));
 
   if (destination.coords) {
-    mapMarkers.push({
+    items.push({
       id: 'destination', type: 'destination', title: destination.name,
       lat: destination.coords[0], lng: destination.coords[1]
     });
   }
+
+    return items;
+  }, [facilities, destination.coords, destination.name]);
 
   const policeCount = facilities.filter((f) => f.category === 'Police').length;
   const hospitalCount = facilities.filter((f) => f.category === 'Hospitals' || f.category === 'Clinics').length;
@@ -195,7 +200,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
               View all <ChevronRight size={16} aria-hidden="true" />
             </button>
           </div>
-          {origin && loadingFacilities ? <FacilitySkeleton compact /> : origin && !facilitiesDegraded && facilities.length > 0 ? (
+          {origin && loadingFacilities ? <FacilitySkeleton compact /> : origin && facilities.length > 0 ? (
             <ul className="grid grid-cols-4 gap-1.5">
               {nearby.map(({ label, count, icon: Icon, color }) => (
                 <li key={label} className="flex flex-col items-center rounded-xl border border-slate-200 bg-white py-3 text-center">
@@ -214,7 +219,7 @@ export const HomeMap: React.FC<HomeMapProps> = ({
                 </> : 'No mapped facilities found within 2.5 km.'}
             </div>
           )}
-          <p className="text-xs text-slate-500">OpenStreetMap coverage varies by area.</p>
+          <p className="text-xs text-slate-500">OpenStreetMap{facilityDate ? ' · ' + facilityDate : ''} · Within 2.5 km. {facilitiesDegraded && facilities.length ? 'Partial results.' : 'Coverage varies by area.'}</p>
         </section>
       </div>
 

@@ -82,3 +82,5 @@ The operator must verify administrator ownership through an independent trusted 
 ### Optional GitHub deployment path
 
 If Render's GitHub installation cannot reliably start deploys, a repository administrator can choose GitHub Actions as the sole trigger. First disable native automatic deployment to prevent duplicate builds. Store the service-specific deploy hook in the Actions secret `RENDER_DEPLOY_HOOK_URL` and set the repository variable `SAFEHER_DEPLOY_VIA_ACTIONS` to `true`. The main-branch job waits for both unit jobs, checks that main has not moved, requests that SHA and verifies the live revision. A missing or disabled variable leaves this job skipped. To revert, disable the variable before re-enabling the native integration. Never share the hook in chat or issue reports.
+
+See [regional navigation and live links](WEB-ROUTING.md) for the map data refresh schedule, local routing limits and receipt semantics.

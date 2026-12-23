@@ -28,3 +28,9 @@ Use Photon for suggestions with a short debounce and cancellation. Use `GET /api
 Claude owns Android location permissions, foreground service lifecycle, locked-screen GPS, background restart, offline queueing, voice playback, SMS permissions and carrier receipts. Use local mocks for dispatch until the owner approves a controlled real test. Verify denial, revoked permissions, poor accuracy, process death and sign-out on a device. Recheck the production web bundle used for the APK.
 
 Push delivery is pending a provider and a device contract. Agree on authenticated per-install registration, rotation and sign-out removal, explicit opt-in, owner checks, expiry, opaque event IDs and delivery receipts before enabling it. Never embed precise location or contact information in notifications.
+
+## Regional routing and receipt fields
+
+See [web navigation and live links](WEB-ROUTING.md) for coverage and limits. A non-null `regionalRouting` in readiness gives region and asOf. A successful route can include `fastest`, `shortest`, `isRecommended` and `snapMeters` on the same candidate. Options can overlap. Omit preview for complete results. With `preview=1`, a response with `scoringPending` requires a second full request before comparing support.
+
+For a real share with active contact IDs, the creation response includes `receipts` entries with `contactId` and `code`. Append a hash and just that recipient's code to the tracking URL before including it in a private message. Keep fragments out of logs. On explicit confirmation the tracker sends JSON containing `code` to `POST /api/share/:token/acknowledge`. The owner can request `GET /api/share/:token/receipts` with a bearer token for confirmed contact IDs and timestamps. Stop polling when sharing ends. A recipient action is distinct from a carrier receipt. Never collect confirmations during practice.

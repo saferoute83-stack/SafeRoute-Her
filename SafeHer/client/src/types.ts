@@ -23,6 +23,11 @@ export interface RouteOption {
   tagline: string;
   distance_km: number;
   duration_min: number;
+  duration_sec?: number;
+  fastest?: boolean;
+  shortest?: boolean;
+  snapMeters?: number;
+  asOf?: string;
   safety_score: number | null;       // null = safety data unavailable for this route
   coverage_pct: number | null;       // % of route with a support facility nearby (null = unknown)
   safety_available: boolean;         // true only when every route could be scored
@@ -46,14 +51,15 @@ export interface RouteOption {
   coordinates: [number, number][];
 }
 
-// Travel mode for a routing request. Motorised two-wheelers share the driving
-// road network; walking uses a pedestrian profile when the server has one.
+// Each travel mode needs an explicit, compatible routing profile.
 export type TravelMode = 'car' | 'two_wheeler' | 'walk';
 
 // The full response of a routing request, so the UI can honestly distinguish
 // "routing unavailable" from "no destination yet" from "routes ready".
 export interface RouteResult {
   modeUnavailable?: boolean;
+  scoringPending?: boolean;
+  regionalRouting?: {region:string; asOf:string} | null;
   routingAvailable: boolean;
   safetyAvailable: boolean;
   corridorMeters: number;
@@ -76,11 +82,13 @@ export interface Facility {
   distance_km: number;
   lat: number;
   lng: number;
+  opening_hours?: string | null;
   is_open_24_7: boolean | null;
   source?: string;
 }
 
 export interface FacilityResult {
+  asOf?: string;
   facilities: Facility[];
   source: string;        // 'openstreetmap' | 'seed'
   available: boolean;    // false when live data could not be fetched

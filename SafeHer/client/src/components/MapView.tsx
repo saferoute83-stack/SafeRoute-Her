@@ -24,6 +24,8 @@ export interface MapViewProps {
   zoom?: number;
   markers?: MapMarkerItem[];
   routeCoordinates?: [number, number][];
+  alternatives?: { id: string; coordinates: [number,number][]; color: string }[];
+  onAlternative?: (id: string) => void;
   routeColor?: string;
   routeReplay?: number;
   showUserPulse?: boolean;
@@ -52,7 +54,7 @@ export const MapView: React.FC<MapViewProps> = ({
   center = [21, 79],
   zoom = 15,
   markers = [],
-  routeCoordinates,
+  routeCoordinates, alternatives, onAlternative,
   routeColor = '#15803d',
   routeReplay = 0,
   showUserPulse = true,
@@ -71,6 +73,12 @@ export const MapView: React.FC<MapViewProps> = ({
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const routeLayerGroupRef = useRef<L.FeatureGroup | null>(null);
+  const markerClick = useRef(onMarkerClick);
+  const pickAlternative = useRef(onAlternative);
+  const positionChange = useRef(onUserPositionChange);
+  markerClick.current = onMarkerClick;
+  pickAlternative.current = onAlternative;
+  positionChange.current = onUserPositionChange;
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const baseLayersRef = useRef<{ [key: string]: L.TileLayer }>({});
   const [loadingTiles, setLoadingTiles] = useState(true);
@@ -179,6 +187,7 @@ export const MapView: React.FC<MapViewProps> = ({
     if (!mapInstanceRef.current) return;
     const map = mapInstanceRef.current;
     map.invalidateSize();
+    if (routeCoordinates?.length) return;
     if (fitDestination && userPosition) {
       map.fitBounds([userPosition, fitDestination], {
         paddingTopLeft: [50, 92], paddingBottomRight: [50, 48], maxZoom: zoom, animate: false
@@ -195,6 +204,14 @@ export const MapView: React.FC<MapViewProps> = ({
     group.clearLayers();
 
     if (routeCoordinates && routeCoordinates.length > 1) {
+      const bounds = L.latLngBounds(routeCoordinates);
+      for (const other of alternatives || []) {
+        bounds.extend(L.latLngBounds(other.coordinates));
+        const line = L.polyline(other.coordinates, {
+          color:other.color, opacity:0.8, weight:5, dashArray:'8 6', bubblingMouseEvents:false
+        }).addTo(group);
+        line.on('click',()=>pickAlternative.current?.(other.id));
+      }
       const outerGlow = L.polyline(routeCoordinates, {
         color: routeColor, weight: 12, opacity: 0.23, lineCap: 'round', lineJoin: 'round'
       });
@@ -213,7 +230,7 @@ export const MapView: React.FC<MapViewProps> = ({
       // for the layer selector and zoom controls even on a short phone.
       const frameRoute = () => {
         const small = map.getSize().y < 300;
-        map.fitBounds(mainRoute.getBounds(), {
+        map.fitBounds(bounds, {
           paddingTopLeft: [74, small ? 62 : 82],
           paddingBottomRight: [74, small ? 34 : 48],
           animate: false, maxZoom: 18
@@ -223,13 +240,12 @@ export const MapView: React.FC<MapViewProps> = ({
       map.on('resize', frameRoute);
       return () => { map.off('resize', frameRoute); };
     }
-  }, [routeCoordinates, routeColor, routeReplay]);
+  }, [routeCoordinates, routeColor, routeReplay, alternatives]);
 
   // User beacon + facility markers.
   useEffect(() => {
-    if (!mapInstanceRef.current || !markersLayerRef.current) return;
-    const layer = markersLayerRef.current;
-    layer.clearLayers();
+    if (!mapInstanceRef.current) return;
+    const layer = L.layerGroup().addTo(mapInstanceRef.current);
 
     const effectiveUserPos = userPosition;
 
@@ -264,7 +280,7 @@ export const MapView: React.FC<MapViewProps> = ({
       if (draggableUser && onUserPositionChange) {
         userMarker.on('dragend', (e: any) => {
           const pos = e.target.getLatLng();
-          onUserPositionChange(pos.lat, pos.lng);
+          positionChange.current?.(pos.lat, pos.lng);
         });
       }
 
@@ -278,6 +294,14 @@ export const MapView: React.FC<MapViewProps> = ({
       `);
     }
 
+    return () => { layer.remove(); };
+  }, [userPosition?.[0], userPosition?.[1], userLabel, accuracy, showUserPulse, draggableUser, !!onUserPositionChange]);
+
+  // A moving GPS beacon must not recreate every facility popup and marker.
+  useEffect(() => {
+    const layer = markersLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
     markers.forEach((m) => {
       let iconHtml = '';
       if (m.type === 'destination') {
@@ -329,9 +353,9 @@ export const MapView: React.FC<MapViewProps> = ({
         </div>
       `);
 
-      leafletMarker.on('click', () => { onMarkerClick?.(m); });
+      leafletMarker.on('click', () => { markerClick.current?.(m); });
     });
-  }, [markers, userPosition, userLabel, accuracy, showUserPulse, draggableUser, onMarkerClick, onUserPositionChange]);
+  }, [markers]);
 
   const handleZoomIn = () => mapInstanceRef.current?.zoomIn(1, { animate: routeMotionEnabled() });
   const handleZoomOut = () => mapInstanceRef.current?.zoomOut(1, { animate: routeMotionEnabled() });

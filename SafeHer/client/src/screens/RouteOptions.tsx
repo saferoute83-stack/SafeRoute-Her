@@ -36,12 +36,17 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
   const [replay, setReplay] = useState(0);
   const recommended = routes.find(route => route.is_recommended) || routes[0];
   const [selectedRouteId, setSelectedRouteId] = useState<string>(recommended?.id || '');
+  const alternatives = React.useMemo(() => routes.filter(r=>r.id!==selectedRouteId).map(r=>({
+    id:r.id, coordinates:r.coordinates, color:routePresentation(r).color
+  })),[routes, selectedRouteId]);
   const [showMapPreview, setShowMapPreview] = useState(true);
 
-  // New searches may reuse route IDs. Show the current recommendation first.
+  // A scoring update may arrive after the user already picked a route.
+  const picked = useRef(false);
   useEffect(() => {
-    setSelectedRouteId(recommended?.id || '');
-  }, [recommended]);
+    if (routeStatus.loading) picked.current = false;
+    if (!picked.current) setSelectedRouteId(recommended?.id || '');
+  }, [recommended, routeStatus.loading]);
 
   const selectedRoute = routes.find((r) => r.id === selectedRouteId) || recommended;
   const scoreKnown = selectedRoute?.safety_score != null;
@@ -50,6 +55,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
   const destName = destination?.name || 'your destination';
 
   function viewRoute(route: RouteOption) {
+    picked.current = true;
     setSelectedRouteId(route.id);
     setShowMapPreview(true);
     setReplay(n => n + 1);
@@ -116,6 +122,18 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
                 : 'We couldn’t verify directions for this travel mode. Choose another mode or edit your trip.'
               : routeStatus.message || 'Check your connection and try again in a moment.'}
           </p>
+          {mode !== 'car' && destCoords && userPosition && (
+            <p className="mt-4 text-sm text-slate-700">
+              <a className="font-semibold text-brand-800 underline" target="_blank" rel="noopener noreferrer"
+                href={`https://www.google.com/maps/dir/?api=1&origin=${userPosition.join(',')}&destination=${destCoords.join(',')}&travelmode=${mode === 'walk' ? 'walking' : 'two-wheeler'}`}>
+                Check {mode === 'walk' ? 'walking' : 'motorcycle'} routes in Google Maps
+              </a>
+              <span className="block text-xs">Opening this shares both points with Google. Confirm the travel mode there.</span>
+            </p>
+          )}
+          {routeStatus.regionalRouting && <p className="mt-2 text-sm text-slate-700">
+            Walking and motorcycle coverage is limited to mapped streets in Chennai. Try a nearby street entrance.
+          </p>}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
@@ -167,6 +185,11 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
 
   const fastest = Math.min(...routes.map(r => r.duration_min));
   const shortest = Math.min(...routes.map(r => r.distance_km));
+  const winners = [
+    { label: mobile ? 'Most Nearby Support' : 'Most nearby support', route: routes.find(r=>r.is_recommended) },
+    { label: 'Fastest', route: routes.find(r=>r.fastest) || routes.find(r=>r.duration_min===fastest) },
+    { label: 'Shortest', route: routes.find(r=>r.shortest) || routes.find(r=>r.distance_km===shortest) }
+  ];
   const extraTime = selectedRoute.duration_min - fastest;
   const extraKm = selectedRoute.distance_km - shortest;
   const ordered = [...routes].sort((a, b) => routePresentation(a).order - routePresentation(b).order);
@@ -180,14 +203,33 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
       {routes.some(r => r.data_complete === false && r.facilities_available) && (
         <p className="mb-4 text-sm text-amber-800">Nearby counts are estimates based on samples along the route.</p>
       )}
-      {routes.length > 1 && !routeStatus.safetyAvailable && (
+      {routeStatus.regionalRouting && <p className="mb-3 text-xs text-slate-600">
+        Chennai streets · <a href="/map-data" target="_blank" rel="noopener noreferrer" className="underline">© OpenStreetMap contributors</a> · {routeStatus.regionalRouting.asOf} · Estimated times without live traffic.
+      </p>}
+      {routeStatus.scoringPending && <p role="status" className="mb-3 text-sm">Checking support along each route…</p>}
+      {routes.length > 1 && !routeStatus.scoringPending && !routeStatus.safetyAvailable && (
         <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Support data is incomplete. Compare travel times and distances instead.
         </p>
       )}
-      <div className="trip-list" role="group" aria-label="Compare routes">
+      {routes.length > 1 && (
+        <div className="mb-3">
+          <div role="group" aria-label="Choose a priority" className="flex flex-wrap gap-2">
+            {winners.map(({label,route}) => (
+              <button key={label} type="button" aria-pressed={route?.id === selectedRoute.id}
+                className="min-h-11 rounded-xl border px-3 text-xs font-semibold text-brand-800 aria-pressed:border-brand-700 aria-pressed:bg-brand-50 disabled:text-slate-600"
+                disabled={!route} onClick={()=>route && viewRoute(route)}>
+                {label} · {route ? 'Route ' + (ordered.indexOf(route)+1) : 'Unavailable'}
+              </button>
+            ))}
+          </div>
+          {routeStatus.safetyAvailable && new Set(winners.map(w=>w.route?.id)).size < 3 &&
+            <p className="mt-2 text-xs text-slate-600">One route meets more than one priority. Support is based on mapped facilities and cannot guarantee safety.</p>}
+        </div>
+      )}
+      <div className="trip-list"  role="group" aria-label="Compare routes">
         {ordered.map(route => (
-          <RouteCard mobile={mobile} key={route.id} route={route} selected={selectedRoute.id === route.id}
+          <RouteCard number={ordered.indexOf(route)+1} mobile={mobile} key={route.id} route={route} selected={selectedRoute.id === route.id}
             onSelect={() => viewRoute(route)} />
         ))}
       </div>
@@ -215,6 +257,8 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
                 zoom={14}
                 userPosition={userPosition}
                 routeCoordinates={selectedRoute.coordinates}
+                alternatives={alternatives}
+                onAlternative={id=>{ const r=routes.find(item=>item.id===id); if(r) viewRoute(r); }}
                 routeColor={active.color}
                 routeReplay={replay}
                 markers={previewMarkers}
@@ -227,11 +271,14 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
           <div key={selectedRoute.id} className="trip-detail" aria-live="polite">
             <h2 className="text-base font-bold tracking-tight text-slate-950">{active.name}</h2>
             <p className="mt-1 text-sm text-slate-600">{travelModes[mode].title} · {selectedRoute.duration_min} min · {selectedRoute.distance_km.toFixed(1)} km</p>
+            {(selectedRoute.snapMeters || 0) > 35 && <p className="mt-2 text-xs text-amber-800">
+              The mapped start or end is up to {selectedRoute.snapMeters} m from your pin. Check the entrance before leaving.
+            </p>}
             {routes.length > 1 && (
               <p className="mt-1 text-xs text-slate-600">
-                {extraTime > 0 ? '+' + extraTime + ' min vs fastest' : 'Fastest time'}
+                {extraTime > 0 ? '+' + extraTime + ' min vs fastest' : selectedRoute.fastest === false ? 'Within a minute of fastest' : 'Fastest time'}
                 {' · '}
-                {extraKm > 0 ? '+' + Number(extraKm.toFixed(2)) + ' km vs shortest' : 'Shortest distance'}
+                {extraKm > 0 ? '+' + Number(extraKm.toFixed(2)) + ' km vs shortest' : selectedRoute.shortest === false ? 'Similar distance' : 'Shortest distance'}
               </p>
             )}
             <div className="my-3 flex items-center gap-1.5 text-sm font-medium text-slate-800">

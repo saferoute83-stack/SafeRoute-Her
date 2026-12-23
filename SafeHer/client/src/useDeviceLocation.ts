@@ -18,7 +18,7 @@ export const coordinates = ([lat, lng]: Point) => `${lat.toFixed(5)}, ${lng.toFi
 // The overview is only a viewport. It must never be used as a person's location.
 export const OVERVIEW_CENTER: Point = [21, 79];
 
-export function useDeviceLocation(enabled: boolean) {
+export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [notice, setNotice] = useState('');
   const [locating, setLocating] = useState(false);
@@ -72,7 +72,10 @@ export function useDeviceLocation(enabled: boolean) {
       const metres = Number.isFinite(accuracy) ? Math.ceil(accuracy) : undefined;
       const fix: Fix = { coords: [lat, lng], accuracy: metres, timestamp: positionTime };
       if (recent.length && recent[recent.length - 1].timestamp >= positionTime) return;
-      setOrigin({ ...fix, source: 'device', previousFixes: recent });
+      const previousFixes = recent;
+      setOrigin(prev => ({ ...fix, source: 'device', previousFixes,
+        address:prev?.source === 'device' && prev.coords[0].toFixed(4) === lat.toFixed(4) &&
+          prev.coords[1].toFixed(4) === lng.toFixed(4) ? prev.address : undefined }));
       recent = [...recent.slice(-1), fix];
     };
 
@@ -91,20 +94,20 @@ export function useDeviceLocation(enabled: boolean) {
         if (generation.current !== request) return;
         if (precise && err.code !== 1) requestFix(false);
         else fail(err.code);
-      }, { enableHighAccuracy: precise, maximumAge: 0, timeout: precise ? 8000 : 6000 });
+      }, { enableHighAccuracy: precise, maximumAge: 10000, timeout: precise ? 6000 : 5000 });
     };
     requestFix(true);
   }, [stop]);
 
   useEffect(() => {
-    if (enabled) locate();
+    if (enabled) { if (autoLocate) locate(); }
     else {
       setOrigin(null);
       setNotice('');
       setLocating(false);
     }
     return stop;
-  }, [enabled, locate, stop]);
+  }, [enabled, autoLocate, locate, stop]);
 
   // Labels may arrive after a new GPS fix or a pin drag. Only apply the label
   // to the matching point, and avoid repeated requests for minor GPS jitter.

@@ -101,7 +101,7 @@ async function exercise(browser, mobile) {
   await page.getByText('Fixture route received').waitFor();
   assert.deepEqual(searches, mobile ? ['closed'] : []);
   assert.deepEqual(routes, [{
-    startLat: '13.0941', startLng: '80.1923', endLat: mobile ? '13.1' : '13.08',
+    preview: '1', startLat: '13.0941', startLng: '80.1923', endLat: mobile ? '13.1' : '13.08',
     endLng: mobile ? '80.2' : '80.27', destName: mobile ? 'closed' : 'Central Station'
   }]);
   assert.deepEqual(errors, []);

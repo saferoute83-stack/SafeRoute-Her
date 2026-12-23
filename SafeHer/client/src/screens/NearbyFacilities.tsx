@@ -8,6 +8,7 @@ import { api } from '../services/api';
 
 interface NearbyFacilitiesProps {
   mode: TravelMode;
+  facilityDate?: string;
   facilities: Facility[];
   onNavigate: (screen: ScreenType) => void;
   onSelectDestination: (destName: string, destCoords?: [number, number]) => void;
@@ -27,7 +28,7 @@ const CATEGORIES = [
 
 export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
   mode,
-  facilities: initialFacilities,
+  facilities: initialFacilities, facilityDate,
   onNavigate,
   onSelectDestination,
   origin,
@@ -47,9 +48,12 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
     return initialFacilities.filter(f => (selectedCategory === 'All' || f.category === selectedCategory)
       && (!query || [f.name, f.address, f.category].some(value => value?.toLowerCase().includes(query))));
   }, [initialFacilities, selectedCategory, searchQuery]);
+  const [limit, setLimit] = useState(24);
+  useEffect(() => setLimit(24),[facilities]);
   const [activeFacilityId, setActiveFacilityId] = useState<string | null>(null);
   const [routeWaypoints, setRouteWaypoints] = useState<[number, number][] | undefined>(undefined);
   const [isRouteActive, setIsRouteActive] = useState<boolean>(true);
+  const [finding, setFinding] = useState(false);
   const [routeUnavailable, setRouteUnavailable] = useState(false);
 
   const activeFacility = facilities.find((f) => f.id === activeFacilityId) || null;
@@ -58,10 +62,12 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
   // routing is unavailable we draw no line rather than a fake one.
   useEffect(() => {
     if (!userPosition || !activeFacility || !isRouteActive) {
+      setFinding(false);
       setRouteWaypoints(undefined);
       setRouteUnavailable(false);
       return;
     }
+    setFinding(true);
     const controller = new AbortController();
     setRouteWaypoints(undefined);
     setRouteUnavailable(false);
@@ -69,9 +75,10 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
       const result = await api.calculateRoutes(
         userPosition,
         [activeFacility.lat, activeFacility.lng],
-        activeFacility.name, mode, controller.signal
+        activeFacility.name, mode, controller.signal, 'directions'
       );
       if (controller.signal.aborted) return;
+      setFinding(false);
       if (result.routingAvailable && result.routes[0]?.coordinates?.length) {
         setRouteWaypoints(result.routes[0].coordinates);
         setRouteUnavailable(false);
@@ -81,9 +88,9 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
       }
     })();
     return () => controller.abort();
-  }, [activeFacility?.id, userPosition?.[0], userPosition?.[1], isRouteActive, mode]);
+  }, [activeFacility?.id, userPosition?.[0].toFixed(3), userPosition?.[1].toFixed(3), isRouteActive, mode]);
 
-  const facilityMarkers: MapMarkerItem[] = facilities.map((f) => {
+  const facilityMarkers = useMemo(() => facilities.filter((f,i)=>i<limit || f.id === activeFacilityId).map((f):MapMarkerItem => {
     let type: MapMarkerItem['type'] = 'pharmacy';
     const cat = (f.category || '').toLowerCase();
     if (cat.includes('police')) type = 'police';
@@ -98,7 +105,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
       phone: f.phone || undefined,
       type
     };
-  });
+  }), [facilities,limit,activeFacilityId]);
 
   const handleDirections = (facility: Facility) => {
     onSelectDestination(facility.name, [facility.lat, facility.lng]);
@@ -116,7 +123,8 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
         {/* Left directory panel */}
         <section className="min-h-0 flex-1 md:flex-none w-full md:w-[48%] lg:w-[46%] flex flex-col border-b md:border-b-0 md:border-r border-gray-200 bg-white z-10">
           <div className="p-4 sm:p-5 pb-3">
-            <h1 className="text-xl font-bold text-gray-900 tracking-tight mb-3">Nearby Facilities</h1>
+            <h1 className="text-xl font-bold text-gray-900 tracking-tight">Nearby Facilities</h1>
+            <p className="mb-3 text-xs text-slate-600">Within 2.5 km · Straight-line distance</p>
 
             {/* Search */}
             <div className="relative rounded-xl shadow-xs">
@@ -139,6 +147,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
               {CATEGORIES.map((cat) => (
                 <button
                   key={cat}
+                  aria-pressed={selectedCategory === cat}
                   onClick={() => setSelectedCategory(cat)}
                   className={`shrink-0 px-3.5 py-1.5 rounded-full transition ${
                     selectedCategory === cat
@@ -170,12 +179,12 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
               <span>
                 {loading ? 'Searching…' : `Showing ${facilities.length} ${selectedCategory === 'All' ? 'facilities' : selectedCategory}`}
               </span>
-              <span className="text-[10px] text-emerald-700 font-bold lowercase bg-emerald-50 px-2 py-0.5 rounded-full">from OpenStreetMap</span>
+              <a href="/map-data" target="_blank" rel="noopener noreferrer" className="text-[10px] normal-case font-bold underline text-emerald-800">© OpenStreetMap contributors {facilityDate}</a>
             </div>
 
             {degraded && !loading && (
               <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-4">
-                Nearby places are temporarily unavailable. The emergency hotlines still work.
+                {initialFacilities.length ? 'Partial results. Some places may be missing.' : 'Nearby places are temporarily unavailable.'}
                 <button type="button" className="ml-2 font-semibold underline" onClick={onRetry}>Retry</button>
               </div>
             )}
@@ -188,7 +197,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                   : !degraded && 'No matching places found nearby. Try another category or move the pin.'}
               </div>
             ) : (
-              facilities.map((facility) => {
+              facilities.slice(0,limit).map((facility) => {
                 const isActive = activeFacility?.id === facility.id && isRouteActive;
                 return (
                   <article
@@ -225,7 +234,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                         {facility.is_open_24_7 === true ? (
                           <><span className="w-2 h-2 rounded-full bg-emerald-500"></span><span>Open 24/7</span></>
                         ) : (
-                          <span className="text-slate-600">Hours not listed</span>
+                          <span className="text-slate-600">{facility.opening_hours || 'Hours not listed'}</span>
                         )}
                       </div>
 
@@ -258,6 +267,11 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                   </article>
                 );
               })
+            )}
+            {!loading && facilities.length > limit && (
+              <button type="button" className="min-h-11 w-full rounded-xl border font-semibold text-brand-800" onClick={()=>setLimit(n=>n+24)}>
+                Show more places ({facilities.length-limit} remaining)
+              </button>
             )}
           </div>
         </section>
@@ -292,6 +306,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                   <h3 className="text-sm font-bold text-slate-900 leading-snug truncate">{activeFacility.name}</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {activeFacility.distance_km} km away · {travelModes[mode].title}
+                    {finding && <span role="status"> · Finding route…</span>}
                     {routeUnavailable && <span className="text-amber-600"> • live route unavailable</span>}
                   </p>
                 </div>

@@ -79,11 +79,13 @@ export const App: React.FC = () => {
   const [routeStatus, setRouteStatus] = useState(emptyTrip);
   const { routes } = routeStatus;
   const [facilities, setFacilities] = useState<Facility[]>([]);
+  const [facilityDate, setFacilityDate] = useState<string>();
+  const [locationChoice, setLocationChoice] = useState<'ask'|'auto'|'manual'>('auto');
   const [facilitiesDegraded, setFacilitiesDegraded] = useState(false);
   const [contactStatus, setContactStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [contacts, setContacts] = useState<TrustedContact[]>([]);
   const [searchedDestination, setSearchedDestination] = useState<{ name: string; coords: Point }>();
-  const { origin, locating, notice, locate, selectOrigin } = useDeviceLocation(isAuthenticated);
+  const { origin, locating, notice, locate, selectOrigin } = useDeviceLocation(isAuthenticated, locationChoice === 'auto');
   const userPosition = origin?.coords;
   const currentAddress = origin?.address || (userPosition ? coordinates(userPosition) : '');
   const [facilitiesLoading, setFacilitiesLoading] = useState(false);
@@ -141,14 +143,20 @@ export const App: React.FC = () => {
     setActiveRoute(null);
   };
 
+  const setManualOrigin = (...args: Parameters<typeof selectOrigin>) => {
+    setLocationChoice('manual');
+    selectOrigin(...args);
+  };
+
   const chooseStart = (...args: Parameters<typeof selectOrigin>) => {
     clearTrip();
-    selectOrigin(...args);
+    setManualOrigin(...args);
   };
 
   const locateStart = () => {
     clearTrip();
-    locate();
+    if (locationChoice !== 'auto') setLocationChoice('auto');
+    else locate();
   };
 
   const runRouting = async (name: string, coords: Point, start: Point, travelMode: TravelMode, signal: AbortSignal) => {
@@ -160,10 +168,18 @@ export const App: React.FC = () => {
     setActiveRoute(null);
     setRouteStatus({ ...emptyTrip, loading: true });
     setCurrentScreen('routes');
-    const result = await api.calculateRoutes(start, coords, name, travelMode, signal);
+    const result = await api.calculateRoutes(start, coords, name, travelMode, signal, '1');
     if (signal.aborted) return;
     setRouteStatus({ ...result, loading: false, routingAvailable: result.routingAvailable && result.routes.length > 0 });
     setActiveRoute(result.routes.find(route => route.is_recommended) || result.routes[0] || null);
+    if (result.scoringPending) {
+      void api.calculateRoutes(start, coords, name, travelMode, signal).then(scored => {
+        if (signal.aborted) return;
+        setRouteStatus(previous => previous.scoringPending && scored.routes.length === result.routes.length &&
+          scored.routes.every((r,i) => r.id === result.routes[i].id && r.distance_km === result.routes[i].distance_km)
+          ? {...scored, loading:false} : {...previous,scoringPending:false});
+      });
+    }
   };
 
   const changeMode = (next: TravelMode) => {
@@ -207,7 +223,7 @@ export const App: React.FC = () => {
     if (from.lat == null || from.lng == null) return showToast('Choose a starting point on the map.');
     const next = savedMode === 'walk' || savedMode === 'two_wheeler' ? savedMode : 'car';
     setMode(next);
-    selectOrigin(from.lat, from.lng, from.label || from.address);
+    setManualOrigin(from.lat, from.lng, from.label || from.address);
     void runRouting(place.label || place.address, to, [from.lat,from.lng], next, beginTrip());
   };
 
@@ -224,7 +240,7 @@ export const App: React.FC = () => {
       start = [match.lat, match.lng];
       setRouteStatus(emptyTrip);
       setActiveRoute(null);
-      selectOrigin(...start, match.shortName || typedOrigin);
+      setManualOrigin(...start, match.shortName || typedOrigin);
     }
     if (destination) await handleDestinationUpdate(destination.name.trim(), destination.coords, start, signal);
     return true;
@@ -243,6 +259,7 @@ export const App: React.FC = () => {
     setSavedView(null);
     setPlanned(undefined);
     journey.current = null;
+    setLocationChoice('auto');
     setSessionUser(null);
     setSessionExpired(expired);
     setShowIntro(false);
@@ -323,20 +340,33 @@ export const App: React.FC = () => {
   const nearbyLng = userPosition?.[1].toFixed(3);
   useEffect(() => {
     setFacilities([]);
+    setFacilityDate(undefined);
     setFacilitiesDegraded(false);
     setFacilitiesLoading(false);
     if (!isAuthenticated || !nearbyLat || !nearbyLng) return;
     let cancelled = false;
+    const controller = new AbortController();
     setFacilitiesLoading(true);
     const timer = setTimeout(async () => {
-      const result = await api.getFacilities({ lat: Number(nearbyLat), lng: Number(nearbyLng) });
+      const result = await api.getFacilities({ lat: Number(nearbyLat), lng: Number(nearbyLng), signal:controller.signal });
       if (cancelled) return;
       setFacilities(result.facilities);
+      setFacilityDate(result.asOf);
       setFacilitiesDegraded(!result.available || result.degraded);
       setFacilitiesLoading(false);
-    }, 350);
-    return () => { cancelled = true; clearTimeout(timer); };
+    }, 150);
+    return () => { cancelled = true; controller.abort(); clearTimeout(timer); };
   }, [isAuthenticated, nearbyLat, nearbyLng, facilitiesAttempt]);
+
+  // Warm the two next map screens only after login and the first render.
+  useEffect(() => {
+    if (!isAuthenticated || (navigator as any).connection?.saveData) return;
+    const timer = setTimeout(() => {
+      void import('./screens/NearbyFacilities').catch(() => {});
+      void import('./screens/RouteOptions').catch(() => {});
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated]);
 
   // Load the notification connection only for a signed-in user.
   useEffect(() => {
@@ -464,6 +494,7 @@ export const App: React.FC = () => {
             onSuccess={(u) => {
               setSessionExpired(false);
               setLoadingProfile(true);
+              setLocationChoice('ask');
               setSessionUser(u);
               setCurrentScreen('home');
             }}
@@ -471,6 +502,18 @@ export const App: React.FC = () => {
           />
         ) : (
           <>
+            {locationChoice === 'ask' && !origin && (currentScreen === 'home' || currentScreen === 'facilities') && (
+              <section aria-labelledby="locate-title" className="flex flex-wrap items-center gap-3 border-b border-emerald-100 bg-brand-50 px-4 py-3 sm:px-6">
+                <div className="min-w-0 flex-1 basis-52">
+                  <h2 id="locate-title" className="font-bold text-brand-900">Enable location for SafeHer Route?</h2>
+                  <p className="mt-1 text-sm text-slate-700">Use your position for routes and nearby help. Sharing with contacts is a separate action.</p>
+                </div>
+                <button type="button" className="min-h-11 rounded-xl bg-brand-700 px-4 font-semibold text-white"
+                  onClick={locateStart}>Enable location</button>
+                <button type="button" className="min-h-11 px-3 font-semibold text-brand-800"
+                  onClick={() => setLocationChoice('manual')}>Choose manually</button>
+              </section>
+            )}
             {sessionUser.profile_complete === false && ['home', 'profile'].includes(currentScreen) && (
               <div className="flex flex-wrap items-center justify-between gap-2 bg-brand-50 px-4 py-2 text-sm text-brand-800 sm:px-6">
                 <span>Add your mobile number, date of birth and gender.</span>
@@ -517,6 +560,7 @@ export const App: React.FC = () => {
                 facilities={facilities}
                 loadingFacilities={facilitiesLoading}
                 facilitiesDegraded={facilitiesDegraded}
+                facilityDate={facilityDate}
                 retryFacilities={retryFacilities}
               />
             )}
@@ -574,6 +618,7 @@ export const App: React.FC = () => {
                 mode={mode}
                 facilities={facilities}
                 loading={facilitiesLoading}
+                facilityDate={facilityDate}
                 degraded={facilitiesDegraded}
                 onRetry={retryFacilities}
                 onNavigate={setCurrentScreen}

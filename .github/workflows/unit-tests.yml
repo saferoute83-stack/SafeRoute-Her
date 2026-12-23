@@ -27,6 +27,8 @@ jobs:
       - name: Install server dependencies
         working-directory: SafeHer/server
         run: npm install --no-audit --no-fund
+      - name: Check road access rules
+        run: python3 SafeHer/tests/road-access.py
       - name: Run server unit tests
         working-directory: SafeHer/server
         run: npm test
@@ -63,6 +65,7 @@ jobs:
           trap 'kill "$server_pid" || true' EXIT
           curl --silent --fail --retry 6 --retry-connrefused "$APP" > /dev/null
           node tests/web-account.cjs
+          node tests/web-travel.cjs
           node tests/navigation-ui.cjs
           node tests/place-suggestions-ui.cjs
           node tests/web-safety-ui.cjs
