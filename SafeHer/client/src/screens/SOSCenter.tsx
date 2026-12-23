@@ -391,7 +391,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   }
 
   function shareWithAll(emergency = false, withoutLocation = false) {
-    const remaining = eligible.filter(c=>!['sent','pending','sms','acknowledged','delivered'].includes(statusFor(c)));
+    const remaining = eligible.filter(c=>!['sent','pending','sms','acknowledged'].includes(statusFor(c)));
     const recipients = emergency ? eligible : remaining;
     if (!recipients.length) {
       showToast(eligible.length ? 'Already prepared. Review each contact below before sending again.'
@@ -408,7 +408,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   const sendingSms = useRef(false);
   async function alertAllBySms() {
     if (busy || sendingSms.current) return;
-    const reachable = eligible.filter(c => !['sms','sent','delivered','acknowledged','pending'].includes(statusFor(c)));
+    const reachable = eligible.filter(c => !['sms','sent','acknowledged','pending'].includes(statusFor(c)));
     if (!reachable.length && eligible.length) {
       showToast('All contacts already have a message or a pending confirmation.');
       return;
@@ -613,7 +613,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
             const valid = eligible.some(other=>contactKey(other)===contactKey(c));
             const link = queue.withoutLocation ? '' : share ? contactUrl(share,c) : '';
             const state = statusFor(c);
-            const done = !queue.emergency && queue.list.length > 1 && ['sent','sms','delivered','acknowledged'].includes(state);
+            const done = !queue.emergency && queue.list.length > 1 && ['sent','sms','acknowledged'].includes(state);
             return <div key={contactKey(c)} className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
               <div className="min-w-0 flex-1 basis-32"><strong>{c.name}</strong>
                 {valid ? <DeliveryStatus state={state} name={c.name} /> : <p>Contact changed. Start again.</p>}
@@ -721,7 +721,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M.057 24l1.687-6.163a11.867 11.867 0 01-1.587-5.945C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 018.413 3.488 11.824 11.824 0 013.48 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 01-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884a9.82 9.82 0 001.519 5.263l-.999 3.648 3.47-.903z"/></svg>
                     {statusFor(c) === 'failed' ? 'Try again via WhatsApp' :
-                      ['sent', 'delivered', 'acknowledged'].includes(statusFor(c)) ? 'Share Again via WhatsApp' : 'Share Location via WhatsApp'}
+                      statusFor(c) === 'sent' ? 'Share Again via WhatsApp' : 'Share Location via WhatsApp'}
                   </button>
 
                   {/* Req #5: confirm the message was actually sent before we ever

@@ -1,8 +1,10 @@
 import React from 'react';
-import { Check, CheckCheck, CircleAlert, CircleDashed, Clock3, Send } from 'lucide-react';
+import { Check, CircleAlert, CircleDashed, Clock3, Send } from 'lucide-react';
 
 const statuses = {
   idle: { icon: CircleDashed, label: 'Not sent', color: 'text-slate-600' },
+  // The recipient pressed the confirmation button on their link.
+  acknowledged: { icon: Check, label: 'Receipt confirmed through this link', color: 'text-emerald-800' },
   invalid: { icon: CircleAlert, label: 'Check phone number', color: 'text-red-700' },
   preparing: { icon: Clock3, label: 'Preparing link…', color: 'text-slate-600' },
   queued: { icon: Clock3, label: 'Ready to share', color: 'text-slate-600' },
@@ -10,9 +12,6 @@ const statuses = {
   failed: { icon: CircleAlert, label: 'Could not start sharing', color: 'text-red-700' },
   sms: { icon: Check, label: 'SMS submitted · Delivery unknown', color: 'text-blue-800' },
   sent: { icon: Check, label: 'Sent by you · Delivery unknown', color: 'text-blue-800' },
-  acknowledged: { icon: CheckCheck, label: 'Receipt confirmed through this link', color: 'text-emerald-800' },
-  // Reserved for a receipt from the messaging provider.
-  delivered: { icon: CheckCheck, label: 'Delivered', color: 'text-emerald-800' }
 };
 export type DeliveryState = keyof typeof statuses;
 
