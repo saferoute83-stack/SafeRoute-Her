@@ -2,3 +2,12 @@
 node_modules/
 www/
 android/
+assets/
+
+# Release signing material — NEVER commit. Keep keystores and their passwords
+# out of git entirely (the android/ dir is already ignored above; these guard
+# against a keystore placed anywhere else under mobile/).
+keystore.properties
+*.jks
+*.keystore
+*.p12

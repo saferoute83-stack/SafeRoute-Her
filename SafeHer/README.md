@@ -1,92 +1,134 @@
-# SafeHer Route - Full Stack Women's Safety Navigation Web Application
+# SafeHer Route — women's-safety navigation (web + Android)
 
-A comprehensive, real-time women's safety navigation web application built faithfully from the Stitch UI screen implementations with full Node.js, Express, Socket.IO, Leaflet OpenStreetMap, and Supabase database integrations.
-
----
-
-## 🌟 Architecture
-
-1. **Web + Android app — React + Vite + TypeScript + Tailwind CSS** (single canonical UI)
-   - Client directory: `client/`
-   - Dev server on **`http://localhost:5173/`**; the production build (`client/dist`) is
-     served by the backend at **`http://localhost:5000/`** and bundled into the Android app
-     via Capacitor (`mobile/`), so web and Android run the exact same code.
-
-2. **Backend & Real-Time Server (Node.js + Express + Socket.IO + optional Supabase)**
-   - Server directory: `server/`
-   - Serves the React build, the REST API under `/api`, Socket.IO, and the standalone
-     recipient tracker at `/t/:token`.
-   - Active on **`http://localhost:5000/`**.
+A real-time women's-safety navigation app. The web app and the Android app are
+**one React codebase**; the Android app is the same build wrapped in Capacitor.
+Built with React + Vite + TypeScript, a Node.js/Express/Socket.IO API, Leaflet +
+OpenStreetMap, and Supabase (with an in-memory fallback so it runs with no secrets).
 
 ---
 
-## 🛡 Complete 30 Features Implemented
+## 🏗 Architecture
 
-1. **User Registration & Login**: Email + password Sign In / Sign Up, plus **Sign in with Google** (Google Identity Services, verified server-side). Backed by `/api/auth/register`, `/api/auth/login`, and `/api/auth/google`. New accounts always receive the `user` role (admin is never self-granted).
-2. **User Profile Management**: Screen #11 & Edit Modal: Name, Email, Phone, Emergency Notes, Home & Work addresses, Blood Group.
-3. **GPS-Based Location Detection**: Header **📍 GPS Detect** button using HTML5 `navigator.geolocation.getCurrentPosition()`, calculating accuracy and centering map.
-4. **Interactive Map Integration**: Leaflet OpenStreetMap with custom SVG markers, support zone polygons, and route polylines.
-5. **Smart Route Planning**: Calculates routes factoring well-lit roads (95%), CCTV coverage (88%), crowd density, and safety scores.
-6. **Three-Route Comparison**: Support-Facility-Based Route (92 Score, Recommended), Shortest Route (74 Score), and Fastest Route (83 Score).
-7. **Turn-by-Turn Navigation**: Step-by-step turn maneuvers, speed, ETA, and **Web Speech API Voice Guidance** (`window.speechSynthesis`).
-8. **Nearby Police Station Detection**: Filter by Police Stations with live distance, address, phone number, and one-tap calling.
-9. **Nearby Hospital & Clinic Detection**: Filter by 24/7 casualty hospitals and clinics with emergency hotlines.
-10. **Nearby Metro & Railway Detection**: Transit safe shelters and railway stations with operational hours.
-11. **Pharmacy & 24/7 Store Detection**: Filter by 24/7 night pharmacies (Apollo, MedPlus) with opening hours.
-12. **Petrol Station Detection**: Filter by Petrol Stations (Indian Oil 24/7, Bharat Petroleum 24/7, Shell Select) with ratings and phone numbers.
-13. **SOS Emergency Button**: High-visibility SOS buttons with a **3-second abort countdown**, **Web Audio API siren synthesizer**, and auto-dispatch.
-14. **Trusted Contacts Management (Max 5)**: Add/delete up to 5 emergency contacts with relationship labels and active status toggles.
-15. **WhatsApp Emergency Sharing**: Generates pre-formatted WhatsApp distress messages with live GPS coordinates and tracking URL.
-16. **Secure Live Location Sharing**: Screen #5 generates tokenized tracking links (`https://safeherroute.com/live/7f3a9d24`) with duration selection.
-17. **Real-Time Location Updates**: Moving GPS simulation with continuous WebSocket location streaming (`location:update`) and pulsing user marker.
-18. **Emergency Support Zones**: Shaded green safe corridors drawn on Leaflet maps (Anna Nagar Women Safe Corridor & Central Transit Haven) with CCTV info popups.
-19. **Link Expiry & Revocation**: "Revoke Sharing Link (Instant Stop)" button calling `/api/live/:sessionId` to immediately invalidate tracking.
-20. **Manual Location Entry**: Origin and destination search inputs with location swap, "Use Current GPS", and destination presets.
-21. **Recipient Live Location Tracking**: Screens #6 & #7 showing Priya's live location, battery percentage, distance remaining, and emergency dispatch.
-22. **Privacy & Security Settings**: Toggles for Auto-Share on SOS, Voice Navigation, Night Safe Route Mode, and Vibration Alerts in Profile settings.
-23. **Password Recovery**: Account recovery tab in Auth Modal with `/api/auth/forgot-password` sending verification instructions.
-24. **Account Deletion**: "Delete Account & Data" button with confirmation modal, purging user records from Supabase and local state.
-25. **Admin Dashboard**: Dedicated Screen #12 with 5 live KPI metric cards (Users, Active Trips, SOS Incidents, Monitored Facilities, Route Safety Score).
-26. **User Management**: Admin Tab 1: Interactive table of registered users with role badges, Activate / Suspend toggle, and Delete User action.
-27. **Facility Data Monitoring**: Admin Tab 2: Monitored facilities table with category filter, Remove button, and "+ Add Facility" modal.
-28. **System Health Monitoring**: Admin Tab 3: Real-time telemetry displaying Node.js engine uptime, memory RSS/Heap, Supabase database connectivity, and WebSockets status.
-29. **Error & Activity Logs**: Admin Tab 4: Live feed tracking logins, route searches, SOS events, and system alerts with severity badges.
-30. **Admin Audit Logs**: Admin Tab 5: Immutable security audit trail recording administrative actions, facility verifications, and emergency broadcasts.
+1. **Frontend — React + Vite + TypeScript** (`client/`), the single canonical UI.
+   - Dev server: `http://localhost:5173/`.
+   - Production build (`client/dist`) is served by the backend and bundled into the
+     Android app via Capacitor (`mobile/`), so web and Android run the same code.
+2. **Backend — Node.js + Express + Socket.IO + optional Supabase** (`server/`).
+   - Serves the React build, the REST API under `/api`, Socket.IO, and the
+     standalone recipient tracker at `/t/:token`.
+   - Default: `http://localhost:5000/` (in-memory mock store; no secrets needed).
+3. **Android — Capacitor 6** (`mobile/`). Generated `android/` and `www/` are
+   git-ignored and recreated on demand. See `docs/ANDROID-DELIVERABLES.md`.
 
 ---
 
-## 📱 Implemented Screens (All 11 Screens)
+## ✨ Features
 
-1. **#1 Landing Page** (`landing`) - Hero overview, female traveler illustration, 4 feature cards, sign in/up modal.
-2. **#2 Home Map** (`home`) - Leaflet OSM, GPS permission banner, route search panel, safety markers, safe corridors.
-3. **#3 Route Options** (`routes`) - 3-Route comparison cards (Support-Facility-Based, Shortest, Fastest) with interactive preview.
-4. **#4 Live Navigation** (`navigation`) - Turn-by-turn instruction card, voice guidance audio toggle, speed, safety bar.
-5. **#5 Share Live Location** (`share`) - Tokenized tracking link, duration selector, WhatsApp sharing, link revocation.
-6. **#6 Recipient View 1** (`recipient1`) - Fullscreen live moving pin of sender, speed, battery, destination, safety corridor.
-7. **#7 Recipient View 2** (`recipient2`) - Detailed recipient sheet with "Call Priya", "Call Police (112)", and breadcrumb path.
-8. **#8 Nearby Facilities** (`facilities`) - Split directory with Leaflet OSM, category filters (Police, Hospitals, Metro, Railway, Pharmacies, Petrol Stations).
-9. **#9 SOS & Emergency** (`sos`) - Pulsing distress button, 3-second abort countdown, Web Audio alarm, trusted contacts list (max 5).
-10. **#10 Profile & Settings** (`profile`) - User details, emergency notes, privacy & security preferences, account deletion.
-11. **#11 Admin Operations** (`admin`) - 5 KPI cards, user management, facility monitoring, telemetry health, activity & audit logs.
+**Accounts & profile**
+- Email + password sign-in/up, and **Sign in with Google** (verified server-side).
+  New accounts always get the `user` role; `super_admin` is seed-only.
+- Email verification and password reset over SMTP.
+- Profile (name, phone, emergency notes, home/work addresses, blood group) and
+  trusted contacts (up to 5). Account and data deletion.
+
+**Maps, routing & navigation**
+- Leaflet + OpenStreetMap with place search (Nominatim/Photon) and GPS detection.
+- Up to **3 route options** and travel modes (car / two-wheeler / walk) via OSRM.
+- **Turn-by-turn navigation** with rerouting, optional **voice guidance**
+  (`speechSynthesis`), and arrival detection.
+- **Route safety score (0–100)** derived **only** from the density and coverage of
+  **real OpenStreetMap support facilities** (police, hospitals, clinics, pharmacies)
+  along the route corridor. It is length-normalised and **never fabricated** — shown
+  only when the facility data is complete, and `0` when no facility is genuinely
+  nearby. Safety is **not** derived from crime, community, lighting or crowd data.
+- Pedestrian routing degrades honestly: when a walking route can't be confirmed,
+  driving directions are **not** presented as verified walking directions.
+
+**Nearby support facilities**
+- Police stations, hospitals/clinics, pharmacies — with distance, address, and
+  one-tap calling where a number is available.
+
+**Live location sharing**
+- Secure, tokenized tracking links with a chosen duration; real-time updates over
+  WebSocket; a standalone recipient tracker page; instant revocation.
+- Journey **check-in reminders** and arrival notification.
+
+**SOS / emergency**
+- High-visibility SOS with a **3-second abort countdown** and an optional siren
+  sound (Web Audio). It then alerts trusted contacts by **direct-from-SIM SMS**
+  (Android) or **WhatsApp**, attaching a live tracking link.
+- **Honest status:** a contact is never shown as "Delivered" without an actual
+  receipt (SMS is shown as "submitted", WhatsApp as "sent by you"). There is **no**
+  automatic dispatch to police or emergency services. A separate **practice mode**
+  never messages anyone. SafeHer is **not** a replacement for official emergency
+  services; it surfaces 112 and emergency-support guidance.
+
+**Admin** (role-gated: `admin` / `super_admin` only)
+- Dashboard with live metrics, user management (activate/suspend/role within
+  `user ↔ admin`), facility monitoring, real DB/health telemetry, and activity +
+  audit logs. Hidden entirely from regular users, on web and Android.
+
+**Android-native additions**
+- Native Google Sign-In, background/locked-screen location during an active
+  journey (foreground service), OS notifications (arrival + check-ins), email
+  deep links, and one-tap SIM SMS SOS.
+
+> Out of scope by design: community alerts, incident reporting, and an AI
+> assistant are intentionally **not** included.
 
 ---
 
-## 🗄 Supabase Setup Instructions
+## ▶️ Running locally
 
-The database schema and seed script are located in:
-[`server/supabase_schema.sql`](file:///c:/Users/srava/OneDrive/Desktop/SafeHer/server/supabase_schema.sql)
+### Backend
+```bash
+cd server
+npm install
+npm start        # http://localhost:5000  (in-memory mock store, no secrets needed)
+```
 
-To execute in your Supabase project:
-1. Open your **[Supabase Project Dashboard](https://supabase.com/dashboard/project/jokxdxtzyoiiqtidvlph)**
-2. Click **SQL Editor** on the left menu.
-3. Click **New Query**, paste the contents of `server/supabase_schema.sql`, and click **Run**.
-4. All tables, security policies, and seed data will be created in your Supabase project.
+Safe demo accounts: `priya@email.com` / `Priya@123` (user), `admin@safeher.org` /
+`Admin@123` (super_admin). In production the admin password comes from
+`DEMO_ADMIN_PASSWORD`.
+
+### Frontend (web)
+```bash
+cd client
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # type-check + production build to client/dist
+npm test         # unit tests (Node test runner)
+```
+
+### Android app
+```bash
+cd mobile
+VITE_API_BASE=https://safeher-route.onrender.com/api \
+VITE_SOCKET_URL=https://safeher-route.onrender.com \
+  npm --prefix ../client run build
+npm install
+npm run add:android    # first time: create the native project
+npm run build:apk      # debug APK
+```
+
+Release signing (AAB) and the Google Play checklist: `docs/ANDROID-RELEASE.md`
+and `docs/ANDROID-DELIVERABLES.md`. No signing credentials are committed.
 
 ---
 
-## 🎮 Running Applications
+## 🗄 Supabase setup (optional)
 
-| Application | Technology | URL | Status |
-| :--- | :--- | :--- | :--- |
-| **HTML / CSS / JS Website & API** | HTML5, Tailwind, Leaflet, Node/Express | **`http://localhost:5000`** | **Active** |
-| **React + Vite Application** | React 18, TypeScript, Tailwind, Leaflet | **`http://localhost:5173`** | **Active** |
+The app runs on an in-memory store with no secrets. To persist to Supabase, run
+the schema/seed script `server/supabase_schema.sql` in your project's SQL Editor
+(Supabase Dashboard → SQL Editor → New Query → paste → Run), then set the
+`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` environment variables on the server.
+See `DEPLOY.md` for the full environment and OAuth/SMTP configuration.
+
+---
+
+## ✅ Tests
+
+Unit tests (Node test runner): `npm --prefix client test` and
+`npm --prefix server test`. The repository also includes Selenium (web E2E),
+Appium (Android E2E), and k6 load suites under `selenium-tests/`, `appium-tests/`,
+and `load-tests/` — see the root `README.md` and each suite's own README.

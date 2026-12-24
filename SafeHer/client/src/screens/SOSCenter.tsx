@@ -6,7 +6,9 @@ import { TrustedContact, Facility, ScreenType } from '../types';
 import { api } from '../services/api';
 import { DeliveryStatus, type DeliveryState } from '../components/DeliveryStatus';
 import { EditContactModal } from '../components/EditContactModal';
-import { isSmsAvailable, sendSmsDirect } from '../services/nativeSms';
+import { isNativeAndroid, isSmsAvailable, sendSmsDirect } from '../services/nativeSms';
+import { bgGeoStart, bgGeoStop } from '../services/nativeBgGeo';
+import { notifyArrival as notifyArrivalNative, scheduleCheckIns, cancelCheckIns } from '../services/nativeNotify';
 
 interface SOSCenterProps {
   contacts: TrustedContact[];
@@ -132,6 +134,20 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     if (defaultReminders !== undefined) setReminders(defaultReminders);
   }, [defaultReminders]);
   const checkIn = useCheckInReminders({ enabled: !!share && reminders, startMs: share?.startedAt });
+
+  // Android: mirror check-in reminders as OS-scheduled local notifications so they
+  // still fire when the app is backgrounded (the in-app prompt only runs in the
+  // foreground). Reschedules from "now" each time the traveller checks in, and
+  // cancels when sharing or reminders stop. No-op on web.
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    if (share && reminders) {
+      const from = checkIn.lastCheckInMs ?? share.startedAt;
+      void scheduleCheckIns(from, 10, 6);
+      return () => { void cancelCheckIns(6); };
+    }
+    void cancelCheckIns(6);
+  }, [share, reminders, checkIn.lastCheckInMs]);
   const drill = share?.drill === true;
   const cancelPush = useRef<() => void>(() => {});
   const lastDestination = String(destination?.lat) + ',' + destination?.lng;
@@ -229,6 +245,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           finishSharing();
           setArrivalPrompt(!!offer);
           showToast(session.drill ? 'Practice ended.' : result.arrived ? 'You arrived. Live sharing stopped.' : 'Live location sharing ended.');
+          // Android: also raise an OS notification on arrival, in case the app is
+          // backgrounded when the arrival fix lands (no-op on web / non-arrival).
+          if (result.arrived && !session.drill) void notifyArrivalNative(destination?.name);
           return;
         }
         setPaused(false);
@@ -249,6 +268,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       clearTimeout(timer);
       latest = null;
       controller?.abort();
+      void bgGeoStop(); // Android: stop the foreground service + its notification
     };
     watchIdRef.current = navigator.geolocation.watchPosition(
       pos => {
@@ -265,6 +285,25 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
     );
+    // Android only: also run a background foreground-service watcher so sharing
+    // keeps updating when the screen locks / app is backgrounded (the WebView's
+    // watchPosition above pauses then). Both feed the SAME throttled push(), so
+    // there is no double-posting; no-op on web. Stopped via cancelPush() above.
+    void bgGeoStart({
+      reason: 'share',
+      onLocation: (loc) => {
+        if (stopped) return;
+        latest = {
+          coords: {
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            accuracy: Math.ceil(loc.accuracy ?? 25),
+          },
+          timestamp: loc.time ?? Date.now(),
+        } as unknown as GeolocationPosition;
+        if (!sending) schedule(Math.max(0, 4000 - (Date.now() - lastPost)));
+      },
+    });
   }
 
   async function startPractice() {

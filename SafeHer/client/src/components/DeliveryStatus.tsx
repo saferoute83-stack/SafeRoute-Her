@@ -11,6 +11,9 @@ const statuses = {
   pending: { icon: Send, label: 'WhatsApp requested · Send unconfirmed', color: 'text-amber-800' },
   failed: { icon: CircleAlert, label: 'Could not start sharing', color: 'text-red-700' },
   sms: { icon: Check, label: 'SMS submitted · Delivery unknown', color: 'text-blue-800' },
+  // Neither SMS (SmsManager) nor the WhatsApp deep link returns a delivery
+  // receipt, so there is intentionally NO "delivered" state: the app never
+  // claims a message was delivered without an actual confirmation it does not get.
   sent: { icon: Check, label: 'Sent by you · Delivery unknown', color: 'text-blue-800' },
 };
 export type DeliveryState = keyof typeof statuses;
