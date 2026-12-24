@@ -83,12 +83,13 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
         className="grid h-11 w-11 shrink-0 scroll-mt-24 place-items-center rounded-xl border bg-white text-slate-800 hover:bg-slate-50">
         <ArrowLeft size={20} />
       </button>
-      <div className="min-w-0 flex-1 text-center">
+      <div className="trip-title min-w-0 flex-1 text-center">
         <h1 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">Route Options</h1>
         {destination && (
           <p className="truncate text-sm text-slate-600" title={destName}>To {destName}</p>
         )}
       </div>
+      {notice && picked?.seenNotice !== notice && <RouteMatchNotice key={notice} message={notice} />}
       {destination && <TravelModes value={mode} onChange={onModeChange} />}
       {routes.length > 0 ? (
         <button type="button" aria-pressed={showMapPreview} title={showMapPreview ? 'Hide Route Map' : 'View Route on Map'}
@@ -213,7 +214,6 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
           !comparison.winners.support ? 'Support data is incomplete. Compare travel times and distances instead.' :
           '“Safest” compares access to nearby support. No route is guaranteed safe.'}
       </p>
-      {notice && picked?.seenNotice !== notice && <RouteMatchNotice key={notice} message={notice} />}
       <div className="trip-list" role="group" aria-label="Compare routes">
         {choices.map(({ kind, path }) => {
           const shared = matches.filter(m => m.path === path && m.kind !== kind);
