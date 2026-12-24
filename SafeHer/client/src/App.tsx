@@ -16,6 +16,7 @@ import {
 } from './types';
 import { api, clearStoredSession, getAuthToken, SESSION_KEY, TOKEN_KEY, SessionExpiredError } from './services/api';
 import { coordinates, useDeviceLocation, type Point } from './useDeviceLocation';
+import { navigationRoute } from './services/routePriorities';
 import type { RouteStop } from './services/placeSuggestions';
 import { primeNativeGeolocation } from './services/nativeGeo';
 
@@ -171,7 +172,7 @@ export const App: React.FC = () => {
     const result = await api.calculateRoutes(start, coords, name, travelMode, signal, '1');
     if (signal.aborted) return;
     setRouteStatus({ ...result, loading: false, routingAvailable: result.routingAvailable && result.routes.length > 0 });
-    setActiveRoute(result.routes.find(route => route.is_recommended) || result.routes[0] || null);
+    setActiveRoute(navigationRoute(result));
     if (result.scoringPending) {
       void api.calculateRoutes(start, coords, name, travelMode, signal).then(scored => {
         if (signal.aborted) return;
@@ -595,7 +596,7 @@ export const App: React.FC = () => {
                 destination={searchedDestination}
                 onReroute={result => {
                   setRouteStatus({ ...result, loading: false });
-                  setActiveRoute(result.routes.find(r => r.is_recommended) || result.routes[0]);
+                  setActiveRoute(navigationRoute(result, activeRoute?.priority));
                 }}
               />
             ) : currentScreen === 'navigation' ? (

@@ -5,7 +5,7 @@ import { formatDistance } from '../services/navEngine';
 import type { Origin } from '../useDeviceLocation';
 import { CircleCheck, LoaderCircle, Navigation, VolumeX, ChevronLeft, ChevronRight, ListOrdered, Square, Volume2, X } from 'lucide-react';
 import type { RouteOption, RouteResult, ScreenType, TravelMode } from '../types';
-import { routePresentation, useMobileRouteLayout } from '../routePresentation';
+import { routePresentation } from '../routePresentation';
 import { LeafletMap, MapMarkerItem } from '../components/LeafletMap';
 import { DirectionIcon } from '../components/DirectionIcon';
 import { travelModes } from '../components/TravelModes';
@@ -64,8 +64,7 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
     dialog?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'center' });
   }
 
-  const mobile = useMobileRouteLayout();
-  const routeView = routePresentation(activeRoute, mobile);
+  const routeView = routePresentation(activeRoute);
   const { title, icon: ModeIcon } = travelModes[mode];
   const destCoords = destination?.coords || activeRoute.coordinates[activeRoute.coordinates.length - 1];
   const destName = destination?.name || 'your destination';

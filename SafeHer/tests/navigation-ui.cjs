@@ -25,7 +25,7 @@ async function exercise(browser, width, height, dark) {
     geolocation: {latitude:13.08, longitude:80.27}});
   page.setDefaultTimeout(16000);
   const errors = [], queries = [];
-  let walkingReady = false, incomplete = false;
+  let walkingReady = false, incomplete = false, same = false, pair = false;
   let finishSlow;
   const slow = new Promise(resolve => { finishSlow = resolve; });
   const photo = async name => {
@@ -65,6 +65,8 @@ async function exercise(browser, width, height, dark) {
       }
       // A legacy server silently returns driving geometry for a walking request.
       if (mode === 'walk') Object.assign(json, {mode, modeExact: walkingReady, modeApplied: walkingReady ? 'foot' : 'driving'});
+      if (pair) json.routes = [{ ...routes[0], durationMin:14 },routes[1],routes[2]];
+      if (same) json.routes = [{ ...routes[0], distanceKm:4.5, durationMin:14 },routes[1],routes[2]];
       if (incomplete) json.routes = [routes[0], { ...routes[1], score:null, safetyAvailable:false }];
     }
     return route.fulfill({json});
@@ -99,7 +101,9 @@ async function exercise(browser, width, height, dark) {
   await button('Start Navigation').waitFor();
   finishSlow();
   await page.getByText('Recommended',{exact:true}).waitFor();
-  assert.equal(await cards.count(),3);
+  const titles = ['Safest Route','Fastest Route','Shortest Route'];
+  assert.deepEqual(await cards.locator('h2').allTextContents(), titles);
+  assert.equal(await page.locator('.route-match').count(),0);
   assert.equal(await page.locator('.trip-stats').getByText('0/100',{exact:true}).count(),1);
   assert.ok(await mode('Car').isChecked());
   await noOverflow();
@@ -141,19 +145,61 @@ async function exercise(browser, width, height, dark) {
   assert.equal(await dest.inputValue(),'Tower Park');
   assert.deepEqual(queries.map(q => q.mode), ['walk','two_wheeler','car','walk']);
   assert.ok(queries.every(q => q.destName === 'Tower Park'));
+  same = true;
+  await choose('Car');
+  await button('Find Routes').click();
+  const popup = page.locator('.route-match');
+  await popup.getByText('Safest, Fastest and Shortest follow the same path.').waitFor();
+  assert.deepEqual(await cards.locator('h2').allTextContents(), titles);
+  assert.equal(await cards.getByText('All three share this path').count(),3);
+  assert.equal(await page.getByRole('group',{name:'Other paths'}).getByRole('button').count(),2);
+  await noOverflow();
+  if (width < 768) {
+    const box = await popup.boundingBox();
+    const switcher = await page.locator('.trip-header .travel-modes').boundingBox();
+    assert.ok(box.y + box.height <= switcher.y, 'Notice clears mode switcher and cards');
+    assert.ok(box.x > 60 && box.x + box.width < width - 60, 'Back and map controls remain reachable');
+  }
+  await photo('match');
+  await button('Close same route notice').click();
+  await popup.waitFor({state:'hidden'});
+  await button(/View on Map · Fastest Route/).click();
+  await page.locator('.trip-detail h2').getByText('Fastest Route').waitFor();
+  assert.equal(await cards.locator('button[aria-pressed=true]').count(),1);
+  assert.equal(await popup.count(),0);
+  await button(/Alternative 1/).click();
+  await page.locator('.trip-detail').getByText(/4.9 km/).waitFor();
+  await button(/View on Map · Shortest Route/).click();
+  await button('Start Navigation').click();
+  await page.getByText(/Driving · Shortest Route/).waitFor();
+  same = false;
+  pair = true;
+  await button('End Navigation').click();
+  await button('Find Routes').click();
+  await popup.getByText('Safest and Fastest follow the same path.').waitFor();
+  assert.equal(await cards.nth(0).getByText('Same path as Fastest').count(),1);
+  assert.equal(await cards.nth(1).getByText('Same path as Safest').count(),1);
+  await photo('pair');
+  await button(/View on Map · Fastest Route/).click();
+  await popup.waitFor({state:'hidden'});
+  pair = false;
   if (width === 1366) {
     await choose('Two-wheeler');
-    await button('Find Routes').click();
     await page.getByText('One route found for this trip').waitFor();
     assert.equal(await page.getByText('Recommended',{exact:true}).count(),0);
-    assert.equal(await page.getByText(/safest/i).count(),0);
+    assert.deepEqual(await cards.locator('h2').allTextContents(), titles);
+    assert.equal(await button(/View on Map · Safest/).count(),0);
+    await popup.getByText('Fastest and Shortest follow the same path.').waitFor();
+    await page.keyboard.press('Escape');
+    await popup.waitFor({state:'hidden'});
     await page.locator('.trip-detail').getByText(/Two-wheeler/).waitFor();
     incomplete = true;
     await choose('Car');
     await page.getByText(/Support data is incomplete/).waitFor();
     assert.equal(await page.getByText('Recommended',{exact:true}).count(),0);
-    assert.equal(await cards.count(),2);
-    assert.equal(await cards.filter({ hasText: 'Alternative Route' }).getByText('82/100').count(),1);
+    assert.deepEqual(await cards.locator('h2').allTextContents(), titles);
+    assert.equal(await cards.filter({ hasText: 'Safest Route' }).getByText('Comparison unavailable').count(),1);
+    assert.equal(await cards.filter({ hasText: 'Fastest Route' }).getByText('82/100').count(),1);
     assert.equal(await cards.filter({ hasText: 'Shortest Route' }).getByText('Facility counts unavailable').count(),1);
   }
   assert.deepEqual(errors,[]);

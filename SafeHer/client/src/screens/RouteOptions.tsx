@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, ArrowRight, Info, Map, MapPin, Search, ShieldCheck } from 'lucide-react';
-import { RouteOption, ScreenType, TravelMode, RouteResult } from '../types';
+import { RouteOption, RoutePriority, ScreenType, TravelMode, RouteResult } from '../types';
 import { TravelModes, travelModes } from '../components/TravelModes';
+import { RouteMatchNotice } from '../components/RouteMatchNotice';
+import { compareRoutes, priorityNames } from '../services/routePriorities';
 import { RouteCard } from '../components/RouteCard';
 import { routeMotionEnabled } from '../routeMotion';
 import { routePresentation, useMobileRouteLayout } from '../routePresentation';
@@ -34,29 +36,34 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
   const mobile = useMobileRouteLayout();
   const mapPanel = useRef<HTMLDivElement>(null);
   const [replay, setReplay] = useState(0);
-  const recommended = routes.find(route => route.is_recommended) || routes[0];
-  const [selectedRouteId, setSelectedRouteId] = useState<string>(recommended?.id || '');
-  const alternatives = React.useMemo(() => routes.filter(r=>r.id!==selectedRouteId).map(r=>({
-    id:r.id, coordinates:r.coordinates, color:routePresentation(r).color
-  })),[routes, selectedRouteId]);
+  const comparison = React.useMemo(() => compareRoutes(routeStatus), [routeStatus]);
+  const { choices, paths, matches, notice, extras } = comparison;
+  const [picked, setPicked] = useState<{ id: string; priority?: RoutePriority; seenNotice: string } | null>(null);
   const [showMapPreview, setShowMapPreview] = useState(true);
 
-  // A scoring update may arrive after the user already picked a route.
-  const picked = useRef(false);
+  // A scoring update may arrive after a user chose Fastest or Shortest.
+  // Preserve both the path and the chosen label, even if they share geometry.
   useEffect(() => {
-    if (routeStatus.loading) picked.current = false;
-    if (!picked.current) setSelectedRouteId(recommended?.id || '');
-  }, [recommended, routeStatus.loading]);
-
-  const selectedRoute = routes.find((r) => r.id === selectedRouteId) || recommended;
+    if (routeStatus.loading) setPicked(null);
+  }, [routeStatus.loading]);
+  const chosen = choices.find(c => c.kind === picked?.priority && c.path?.id === picked?.id)
+    ?? choices.find(c => c.path && c.path.id === picked?.id);
+  const extra = extras.find(r => r.id === picked?.id);
+  const activeChoice = chosen ?? (extra ? undefined : choices.find(c => c.path));
+  const selectedPath = activeChoice?.path ?? extra;
+  const selectedRoute = activeChoice?.route
+    ? { ...activeChoice.route, priority: activeChoice.kind } : extra;
+  const alternatives = React.useMemo(() => paths.filter(r => r !== selectedPath).map(r => ({
+    id: r.id, coordinates: r.coordinates,
+    color: routePresentation({ ...r, priority: choices.find(c => c.path === r)?.kind }).color
+  })), [paths, choices, selectedPath]);
   const scoreKnown = selectedRoute?.safety_score != null;
 
   const destCoords = destination?.coords;
   const destName = destination?.name || 'your destination';
 
-  function viewRoute(route: RouteOption) {
-    picked.current = true;
-    setSelectedRouteId(route.id);
+  function viewRoute(route: RouteOption, priority?: RoutePriority) {
+    setPicked({ id: route.id, priority, seenNotice: notice });
     setShowMapPreview(true);
     setReplay(n => n + 1);
     requestAnimationFrame(() => {
@@ -156,7 +163,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
   }
 
   // --- No destination chosen yet ------------------------------------------
-  if (routes.length === 0) {
+  if (!selectedRoute) {
     return (
       <div className="mx-auto w-full max-w-[1440px] p-4 sm:px-6">
         {Header}
@@ -185,15 +192,9 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
 
   const fastest = Math.min(...routes.map(r => r.duration_min));
   const shortest = Math.min(...routes.map(r => r.distance_km));
-  const winners = [
-    { label: mobile ? 'Most Nearby Support' : 'Most nearby support', route: routes.find(r=>r.is_recommended) },
-    { label: 'Fastest', route: routes.find(r=>r.fastest) || routes.find(r=>r.duration_min===fastest) },
-    { label: 'Shortest', route: routes.find(r=>r.shortest) || routes.find(r=>r.distance_km===shortest) }
-  ];
   const extraTime = selectedRoute.duration_min - fastest;
   const extraKm = selectedRoute.distance_km - shortest;
-  const ordered = [...routes].sort((a, b) => routePresentation(a).order - routePresentation(b).order);
-  const active = routePresentation(selectedRoute, mobile);
+  const active = routePresentation(selectedRoute);
   return (
     <div className="mx-auto w-full max-w-[1440px] p-4 sm:px-6">
       {Header}
@@ -206,33 +207,36 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
       {routeStatus.regionalRouting && <p className="mb-3 text-xs text-slate-600">
         Chennai streets · <a href="/map-data" target="_blank" rel="noopener noreferrer" className="underline">© OpenStreetMap contributors</a> · {routeStatus.regionalRouting.asOf} · Estimated times without live traffic.
       </p>}
-      {routeStatus.scoringPending && <p role="status" className="mb-3 text-sm">Checking support along each route…</p>}
-      {routes.length > 1 && !routeStatus.scoringPending && !routeStatus.safetyAvailable && (
-        <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Support data is incomplete. Compare travel times and distances instead.
-        </p>
-      )}
-      {routes.length > 1 && (
-        <div className="mb-3">
-          <div role="group" aria-label="Choose a priority" className="flex flex-wrap gap-2">
-            {winners.map(({label,route}) => (
-              <button key={label} type="button" aria-pressed={route?.id === selectedRoute.id}
-                className="min-h-11 rounded-xl border px-3 text-xs font-semibold text-brand-800 aria-pressed:border-brand-700 aria-pressed:bg-brand-50 disabled:text-slate-600"
-                disabled={!route} onClick={()=>route && viewRoute(route)}>
-                {label} · {route ? 'Route ' + (ordered.indexOf(route)+1) : 'Unavailable'}
-              </button>
-            ))}
-          </div>
-          {routeStatus.safetyAvailable && new Set(winners.map(w=>w.route?.id)).size < 3 &&
-            <p className="mt-2 text-xs text-slate-600">One route meets more than one priority. Support is based on mapped facilities and cannot guarantee safety.</p>}
+      <p className="mb-3 text-sm text-slate-600">
+        {paths.length === 1 ? 'One route found for this trip' :
+          routeStatus.scoringPending ? 'Checking support along each route…' :
+          !comparison.winners.support ? 'Support data is incomplete. Compare travel times and distances instead.' :
+          '“Safest” compares access to nearby support. No route is guaranteed safe.'}
+      </p>
+      {notice && picked?.seenNotice !== notice && <RouteMatchNotice key={notice} message={notice} />}
+      <div className="trip-list" role="group" aria-label="Compare routes">
+        {choices.map(({ kind, path }) => {
+          const shared = matches.filter(m => m.path === path && m.kind !== kind);
+          return (
+            <RouteCard key={kind} priority={kind} route={path} pending={routeStatus.scoringPending}
+              single={paths.length === 1} selected={activeChoice?.kind === kind}
+              shared={shared.length === 2 ? 'All three share this path' : shared.length ? 'Same path as ' + priorityNames[shared[0].kind] : undefined}
+              onSelect={() => path && viewRoute(path, kind)} />
+          );
+        })}
+      </div>
+      {extras.length > 0 && (
+        <div role="group" aria-label="Other paths" className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-slate-600">Other paths</span>
+          {extras.map((r, i) => (
+            <button key={r.id} type="button" aria-pressed={selectedPath === r}
+              className="min-h-11 rounded-xl border bg-white px-3 text-xs font-semibold text-brand-800 aria-pressed:border-brand-700 aria-pressed:bg-brand-50"
+              onClick={() => viewRoute(r)}>
+              Alternative {i + 1} · {r.distance_km.toFixed(2)} km · {r.duration_min} min
+            </button>
+          ))}
         </div>
       )}
-      <div className="trip-list"  role="group" aria-label="Compare routes">
-        {ordered.map(route => (
-          <RouteCard number={ordered.indexOf(route)+1} mobile={mobile} key={route.id} route={route} selected={selectedRoute.id === route.id}
-            onSelect={() => viewRoute(route)} />
-        ))}
-      </div>
 
       <details className="trip-info">
         <summary>
@@ -258,7 +262,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
                 userPosition={userPosition}
                 routeCoordinates={selectedRoute.coordinates}
                 alternatives={alternatives}
-                onAlternative={id=>{ const r=routes.find(item=>item.id===id); if(r) viewRoute(r); }}
+                onAlternative={id=>{ const r=paths.find(item=>item.id===id); if(r) viewRoute(r); }}
                 routeColor={active.color}
                 routeReplay={replay}
                 markers={previewMarkers}
@@ -268,7 +272,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
           </div>
         )}
         <article className={`flex min-w-0 flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 ${showMapPreview ? '' : 'lg:col-span-2'}`}>
-          <div key={selectedRoute.id} className="trip-detail" aria-live="polite">
+          <div key={activeChoice?.kind ?? selectedRoute.id} className="trip-detail" aria-live="polite">
             <h2 className="text-base font-bold tracking-tight text-slate-950">{active.name}</h2>
             <p className="mt-1 text-sm text-slate-600">{travelModes[mode].title} · {selectedRoute.duration_min} min · {selectedRoute.distance_km.toFixed(1)} km</p>
             {(selectedRoute.snapMeters || 0) > 35 && <p className="mt-2 text-xs text-amber-800">

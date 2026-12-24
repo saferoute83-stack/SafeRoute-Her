@@ -15,7 +15,10 @@ export type ScreenType =
 // scoring. Every field here comes from real data — there are no fabricated
 // lighting/CCTV/crowd metrics. `safety_score` is null when the facility data
 // needed to score the route could not be fetched (honest "unavailable").
+export type RoutePriority = 'support' | 'fastest' | 'shortest';
+
 export interface RouteOption {
+  priority?: RoutePriority; // The user's choice, even when multiple cards use this path.
   id: string;
   name: string;
   is_recommended: boolean;

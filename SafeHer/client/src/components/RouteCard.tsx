@@ -1,9 +1,9 @@
 import React from 'react';
 import { Clock3, Compass, Cross, Map, Pill, Route, Shield, ShieldCheck, TrainFront, Zap } from 'lucide-react';
-import type { RouteOption } from '../types';
-import { routePresentation } from '../routePresentation';
+import type { RouteOption, RoutePriority } from '../types';
+import { priorityPresentation } from '../routePresentation';
 
-const icons = { support: ShieldCheck, shortest: Route, fastest: Zap, other: Compass };
+const icons = { support: ShieldCheck, shortest: Route, fastest: Zap };
 const facilities = [
   { key: 'police', label: 'Police stations', icon: Shield, color: '#075fae' },
   { key: 'hospitals', label: 'Hospitals', icon: Cross, color: '#df264b' },
@@ -27,19 +27,38 @@ function PathPreview({route}:{route:RouteOption}) {
   </svg>;
 }
 
-export function RouteCard({ number, route, selected, mobile, onSelect }: {
-  number: number;
-  mobile: boolean;
-  route: RouteOption;
+export function RouteCard({ priority, route, selected, shared, pending, single, onSelect }: {
+  priority: RoutePriority;
+  route?: RouteOption;
   selected: boolean;
+  shared?: string;
+  pending?: boolean;
+  single?: boolean;
   onSelect: () => void;
 }) {
-  const { name, description, kind, color } = routePresentation(route, mobile);
+  const { name, description, kind, color } = priorityPresentation(priority);
   const Icon = icons[kind];
+  const style = { '--route': color } as React.CSSProperties;
+  if (!route) {
+    return (
+      <article className="trip-card trip-unavailable" style={style}>
+        <div className="trip-head">
+          <span className="trip-symbol"><Icon size={19} aria-hidden="true" /></span>
+          <h2 className="font-bold tracking-tight">{name}</h2>
+        </div>
+        <p className="my-auto text-sm text-slate-600">
+          {pending ? 'Checking nearby support…' : single ? 'Only one path is available. There’s no other path to compare for support.'
+            : 'There isn’t enough facility data to compare support along these paths.'}
+        </p>
+        <span className="mt-3 text-xs font-semibold text-slate-600">{pending ? 'Checking' : 'Comparison unavailable'}</span>
+      </article>
+    );
+  }
   return (
-    <article className="trip-card" data-selected={selected} style={{ '--route': color } as React.CSSProperties}>
-      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-600">
-        <span>Route {number}</span><PathPreview route={route} />
+    <article className="trip-card" data-selected={selected} style={style}>
+      <div className="flex items-center justify-between gap-1 text-xs font-semibold text-slate-600">
+        <span className={shared ? 'text-brand-800' : ''}>{shared || (kind === 'support' ? 'Most Nearby Support' : kind === 'fastest' ? 'Travel time' : 'Distance')}</span>
+        <PathPreview route={route} />
       </div>
       <div className="trip-head">
         <span className="trip-symbol"><Icon size={19} aria-hidden="true" strokeWidth={2.4} /></span>
@@ -75,7 +94,7 @@ export function RouteCard({ number, route, selected, mobile, onSelect }: {
         <p className="trip-missing my-auto py-4 text-center text-xs text-amber-800">Facility counts unavailable</p>
       )}
       <button type="button" className="trip-button" aria-pressed={selected}
-        aria-label={`View on Map · ${name}`} onClick={onSelect}>
+        aria-label={`View on Map · ${name}${shared ? " · " + shared : ""}`} onClick={onSelect}>
         <Map size={17} aria-hidden="true" />View on Map
       </button>
     </article>

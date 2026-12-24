@@ -72,9 +72,11 @@ async function run() {
     if(name!=='Car') await page.getByRole('radio',{name,exact:true}).locator('..').click();
     await page.getByText(/Chennai streets/).first().waitFor();
     assert.equal(await page.locator('.trip-card').count(),3);
-    await btn(/^Fastest ·/).click();
-    await btn(/^Shortest ·/).click();
-    await btn(/^Most nearby support ·/).click();
+    assert.deepEqual(await page.locator('.trip-card h2').allTextContents(),['Safest Route','Fastest Route','Shortest Route']);
+    for (const priority of ['Fastest','Shortest','Safest']) {
+      await btn(new RegExp('View on Map · '+priority+' Route')).click();
+      assert.equal(await page.locator('.trip-detail h2').innerText(), priority+' Route');
+    }
     await page.locator('.leaflet-overlay-pane path.trip-trace').waitFor({state:'attached'});
     assert.equal(await page.locator('.leaflet-overlay-pane path[stroke-dasharray]').count(),2);
     if(name==='Car' && process.env.TRAVEL_SCREEN) await page.screenshot({path:process.env.TRAVEL_SCREEN,fullPage:true});
