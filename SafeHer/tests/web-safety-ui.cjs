@@ -43,12 +43,14 @@ async function exercise(browser, width, height, mode) {
     if (url.origin !== app.origin || path.startsWith('/socket.io')) return route.abort();
     if (!path.startsWith('/api/')) return route.continue();
     requests.push(path);
-    const json = {success: true, facilities: [], notifications: [], announcements: []};
+    const json = {success: true, sessions:[], facilities: [], notifications: [], announcements: []};
     if (path === '/api/profile') json.profile = {id: 'fixture', full_name: 'Test User'};
     if (path === '/api/contacts') json.contacts = [1,2].map(id => ({
       id: String(id), name: 'Test ' + id, phone: '+1202555010' + id, is_active: true
     }));
-    if (path === '/api/share') Object.assign(json, {token: 'fixture', trackingUrl: 'https://example.invalid/t/fixture'});
+    if (path === '/api/share') Object.assign(json, {token: 'fixture', trackingUrl: 'https://example.invalid/t/fixture', expiresAt:Date.now()+600000, drill:false,
+      receipts:['1','2'].map(contactId=>({contactId,code:contactId.repeat(48)}))});
+    if (path.endsWith('/location')) json.active=true;
     if (path.endsWith('/stop')) json.confirmed = true;
     if (path.endsWith('/stop') && ++stopAttempts === 1) return route.fulfill({status:503, json:{success:false}});
     if (path === '/api/geo/reverse') json.place = {city:'Chennai'};

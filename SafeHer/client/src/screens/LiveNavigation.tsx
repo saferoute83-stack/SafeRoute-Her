@@ -195,7 +195,7 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
       <div className="relative z-0 min-h-[180px] flex-1">
         <div className="absolute inset-0">
           <LeafletMap center={userPosition ?? activeRoute.coordinates[0]} zoom={16} userPosition={userPosition}
-            accuracy={origin?.accuracy} followDevice={nav.live} onLocate={userPosition ? undefined : onLocate}
+            accuracy={origin?.accuracy} followDevice={!!nav.live} onLocate={userPosition ? undefined : onLocate}
             userLabel={positionLabel} routeCoordinates={activeRoute.coordinates}
             routeColor={routeView.color} markers={navMarkers} className="h-full w-full" />
         </div>

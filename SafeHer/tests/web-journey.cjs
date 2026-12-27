@@ -52,7 +52,7 @@ async function exercise(browser) {
       body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'});
     if (url.origin !== app.origin || path.startsWith('/socket.io')) return route.abort();
     if (!path.startsWith('/api/')) return route.continue();
-    const json={success:true,facilities:[],notifications:[],contacts:[{id:'1',name:'Test Contact',phone:'+12025550123',is_active:true}]};
+    const json={success:true,sessions:[],facilities:[],notifications:[],contacts:[{id:'1',name:'Test Contact',phone:'+12025550123',is_active:true}]};
     if (path==='/api/auth/config') json.emailEnabled=true;
     if (path==='/api/auth/complete-profile') json.user={...route.request().postDataJSON(),id:'demo',role:'user',profile_complete:true};
     if (path==='/api/auth/change-password'||path==='/api/auth/logout-all') {
@@ -96,7 +96,7 @@ async function exercise(browser) {
     if (path==='/api/share') {
       const body=route.request().postDataJSON();
       shares.push(body);
-      Object.assign(json,{token:'fixture',trackingUrl:'https://example.invalid/t/fixture',drill:body.drill,notifyOnArrival:body.notifyOnArrival});
+      Object.assign(json,{token:'fixture',expiresAt:Date.now()+600000,trackingUrl:'https://example.invalid/t/fixture',drill:body.drill,notifyOnArrival:body.notifyOnArrival});
     }
     if (path.endsWith('/location')) {fixes.push(route.request().postDataJSON()); json.active=true;}
     return route.fulfill({json});

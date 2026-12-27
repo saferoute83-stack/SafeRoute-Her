@@ -52,6 +52,9 @@ export function createShareRouter(io) {
 
   // Only the owner receives contact IDs. The recipient submits their random
   // code in a POST body and learns nothing about other recipients.
+  router.get('/active', authenticate, (req, res) => {
+    res.json({success:true, sessions: db.openShares(req.user.sub)});
+  });
   router.get('/:token/receipts', authenticate, (req,res) => {
     const receipts = db.shareReceipts(req.params.token, req.user.sub);
     if (!receipts) return res.status(404).json({success:false});
@@ -72,15 +75,15 @@ export function createShareRouter(io) {
     // Ended/expired links return 410 Gone so the tracker page shows a clear
     // "sharing ended" message and stops polling.
     if (view.status === 'ended') {
-      return res.status(410).json({ success: false, status: 'ended', stoppedReason: view.stoppedReason, ownerName: view.ownerName });
+      return res.status(410).json({ success: false, status: 'ended', stoppedReason: view.stoppedReason });
     }
     res.json({ success: true, ...view });
   });
 
   // UPDATE location (authenticated owner only).
   router.post('/:token/location', authenticate, async (req, res) => {
-    const { lat, lng, accuracy, address, battery } = req.body || {};
-    const result = db.updateShareLocation(req.params.token, req.user.sub, { lat, lng, accuracy, address, battery });
+    const { lat, lng, accuracy, address, battery, timestamp } = req.body || {};
+    const result = db.updateShareLocation(req.params.token, req.user.sub, { lat, lng, accuracy, address, battery, timestamp });
 
     if (result.status === 'not_found') return res.status(404).json({ success: false, error: 'Session not found.' });
     if (result.status === 'forbidden') return res.status(403).json({ success: false, error: 'You do not own this sharing session.' });

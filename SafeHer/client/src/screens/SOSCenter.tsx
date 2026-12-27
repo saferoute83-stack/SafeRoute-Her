@@ -1,3 +1,4 @@
+import {readFix, MAX_FIX_AGE} from '../services/gps';
 import React, { useEffect, useRef, useState } from 'react';
 import { Ambulance, MapPin, PhoneCall, Share2, Siren, UsersRound } from 'lucide-react';
 import { useCheckInReminders } from '../hooks/useCheckInReminders';
@@ -84,13 +85,18 @@ function buildSmsBody(trackingUrl: string): string {
 
 // Get a single GPS fix, with friendly errors for the two common failures
 // (permission denied, GPS unavailable). Resolves { lat, lng, accuracy }.
-function getGpsOnce(): Promise<{ lat: number; lng: number; accuracy: number }> {
+function getGpsOnce(): Promise<NonNullable<ReturnType<typeof readFix>>> {
   return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) {
+    if (!navigator.geolocation) {
       return reject(new Error('Location is not supported on this device/browser.'));
     }
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy || 20) }),
+      pos => {
+        const fix = readFix(pos);
+        if (!fix || !fix.accuracy || Date.now() - fix.timestamp > 10000) {
+          reject(new Error('Fresh location unavailable. Try again or message without location.'));
+        } else resolve(fix);
+      },
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
           reject(new Error('Location permission denied. Please allow location access and try again.'));
@@ -100,9 +106,7 @@ function getGpsOnce(): Promise<{ lat: number; lng: number; accuracy: number }> {
           reject(new Error('Timed out getting your location. Please try again.'));
         }
       },
-      // Accept a fix up to 30s old so sharing starts instantly when the app
-      // already has the user's location; watchPosition then keeps it fresh.
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }
     );
   });
 }
@@ -137,6 +141,32 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   const lastDestination = String(destination?.lat) + ',' + destination?.lng;
   useEffect(() => { setNotifyArrival(false); }, [lastDestination]);
   const [starting, setStarting] = useState(false);
+  const [otherShares, setOtherShares] = useState<Awaited<ReturnType<typeof api.openShares>>>([]);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [checkAttempt,recheck] = React.useReducer(n=>n+1,0);
+  const [revoking,setRevoking] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    let discard = false;
+    const check = () => {
+      void api.openShares().then(list => {
+        if (!discard) { setOtherShares(list); setCheckFailed(false); }
+      }).catch(()=>{ if (!discard) setCheckFailed(true); });
+    };
+    check();
+    window.addEventListener('online', check);
+    return () => { discard = true; window.removeEventListener('online',check); };
+  },[visible,checkAttempt]);
+  async function revoke(token:string) {
+    if (revoking) return;
+    setRevoking(true);
+    try {
+      await api.stopShare(token);
+      setOtherShares(list=>list.filter(s=>s.token !== token));
+      showToast('Tracking link stopped.');
+    } catch { showToast('Stop unconfirmed. Check your connection and retry.'); }
+    finally { setRevoking(false); recheck(); }
+  }
   const [editing, setEditing] = useState<TrustedContact | null>(null);
   // A link must be opened from a real click. Reserving blank popup windows
   // before GPS resolves can suspend the browser and lose the whole queue.
@@ -162,6 +192,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   const [stopFailed, setStopFailed] = useState(false);
   const [paused, setPaused] = useState(false);
   const [updated, setUpdated] = useState<Date | null>(null);
+  const preparing = useRef(false);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -190,12 +221,13 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
 
   // Serialize updates and keep only the freshest pending fix. Never resend a
   // position after Stop, a permission error, or a switch to another session.
-  function startWatching(session: Share) {
+  function startWatching(session: Share, firstTime:number) {
     if (!navigator.geolocation) return;
     stopWatching();
     let stopped = false;
     let sending = false;
     let lastPost = Date.now();
+    let accepted = firstTime;
     let timer: number | undefined;
     let latest: GeolocationPosition | null = null;
     let controller: AbortController | undefined;
@@ -207,15 +239,17 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       if (stopped || sending || !latest) return;
       const fix = latest;
       latest = null;
-      if (Date.now() - fix.timestamp > 30000) { setPaused(true); return; }
+      const point = readFix(fix);
+      if (!point?.accuracy || point.timestamp <= accepted || !navigator.onLine) {
+        if (!point || !navigator.onLine) setPaused(true);
+        return;
+      }
       sending = true;
       lastPost = Date.now();
       controller = new AbortController();
       const timeout = window.setTimeout(() => controller?.abort(), 10000);
       try {
-        const result = await api.updateShareLocation(session.token, {
-          lat: fix.coords.latitude, lng: fix.coords.longitude, accuracy: Math.ceil(fix.coords.accuracy)
-        }, controller.signal);
+        const result = await api.updateShareLocation(session.token, point, controller.signal);
         if (stopped || !mounted.current) return;
         if (result.status === 'stop_unconfirmed') {
           stopWatching();
@@ -231,8 +265,9 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           showToast(session.drill ? 'Practice ended.' : result.arrived ? 'You arrived. Live sharing stopped.' : 'Live location sharing ended.');
           return;
         }
-        setPaused(false);
-        setUpdated(new Date());
+        accepted = point.timestamp;
+        setPaused(!navigator.onLine);
+        setUpdated(new Date(accepted));
         if (result.arrivalStreak && !arrivalHintShownRef.current) showToast('Checking for arrival before sharing stops.');
         arrivalHintShownRef.current = Boolean(result.arrivalStreak);
       } catch {
@@ -244,18 +279,35 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         if (!stopped && latest) schedule(4000);
       }
     }
+    // A disconnected browser or a silent watch cannot report live sharing.
+    const offline = () => { latest = null; controller?.abort(); setPaused(true); };
+    const refresh = () => {
+      if (stopped || sending || document.hidden || !navigator.onLine || Date.now()-accepted < 20000) return;
+      navigator.geolocation.getCurrentPosition(receive, () => {
+        if (!stopped && Date.now()-accepted >= MAX_FIX_AGE) setPaused(true);
+      }, {enableHighAccuracy:true,timeout:9000,maximumAge:0});
+    };
+    function receive(pos:GeolocationPosition) {
+      if (stopped || !readFix(pos) || pos.timestamp <= (latest?.timestamp ?? accepted)) return;
+      latest = pos;
+      if (!sending) schedule(Math.max(0, 4000 - (Date.now() - lastPost)));
+    }
+    const check = window.setInterval(refresh, 20000);
+    window.addEventListener('offline',offline);
+    window.addEventListener('online',refresh);
+    document.addEventListener('visibilitychange',refresh);
     cancelPush.current = () => {
+      window.clearInterval(check);
+      window.removeEventListener('offline',offline);
+      window.removeEventListener('online',refresh);
+      document.removeEventListener('visibilitychange',refresh);
       stopped = true;
       clearTimeout(timer);
       latest = null;
       controller?.abort();
     };
     watchIdRef.current = navigator.geolocation.watchPosition(
-      pos => {
-        if (stopped) return;
-        latest = pos;
-        if (!sending) schedule(Math.max(0, 4000 - (Date.now() - lastPost)));
-      },
+      receive,
       () => {
         if (stopped) return;
         latest = null;
@@ -277,13 +329,15 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
 
   // Publish a link only after the first position was accepted.
   async function ensureSession(practice = false) {
-    if (share && (practice || share.drill)) throw new Error('End practice before sharing.');
+    if (share && practice !== share.drill) throw new Error('End practice before sharing.');
     setArrivalPrompt(false);
     if (share && share.expiresAt <= Date.now()) {
       finishSharing();
       throw new Error('Your previous link expired. Start sharing again.');
     }
-    if (share && !paused) return share;
+    if (navigator.onLine === false) throw Error('Offline. Reconnect or message without location.');
+    if (share && !paused && updated && Date.now()-updated.getTime()<MAX_FIX_AGE) return share;
+    if (share) stopWatching();
     const fix = await getGpsOnce();
     if (!mounted.current) throw new Error('Session closed.');
     const consent = !practice && !!destination && notifyArrival;
@@ -297,11 +351,13 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     try {
       if (!mounted.current || !!session.drill !== practice) throw new Error();
       if (practice) { setDelivery({}); setQueue(null); }
+      if (session.recipients.some(c => !session.receipts?.some(r =>
+          r.contactId === String(c.id) && /^[a-f0-9]{48}$/.test(r.code)))) throw Error();
+      if (Date.now()-fix.timestamp >= MAX_FIX_AGE) throw Error();
       const result = await api.updateShareLocation(session.token, fix);
       if (result.status === 'stop_unconfirmed') {
         stopWatching();
-        setShare(session);
-        setStopFailed(true);
+        if (share) setStopFailed(true);
         throw new Error();
       }
       if (result.active === false || !mounted.current) {
@@ -309,20 +365,25 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         throw new Error();
       }
     } catch {
-      if (!share) await api.stopShare(session.token).catch(() => {});
+      if (!share) {
+        try { await api.stopShare(session.token); }
+        catch {
+          if (mounted.current) { setShare(session); setStopFailed(true); }
+        }
+      }
       if (share) setPaused(true);
       throw new Error('Could not update your location. Try again or message without location.');
     }
     setShare(session);
     setPaused(false);
-    setUpdated(new Date());
-    startWatching(session);
+    setUpdated(new Date(fix.timestamp));
+    startWatching(session, fix.timestamp);
     return session;
   }
 
   const contactUrl = (session:Share, c:TrustedContact) => {
     const code = session.receipts?.find(r=>r.contactId === String(c.id))?.code;
-    return session.trackingUrl + (code ? '#' + code : '');
+    return code ? session.trackingUrl + '#' + code : '';
   };
 
   // Only an explicit acknowledgement of the recipient-specific link counts.
@@ -333,7 +394,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     const controller = new AbortController();
     let pending = false;
     const check = async () => {
-      if (pending || document.hidden) return;
+      if (pending || document.hidden || !navigator.onLine) return;
       pending = true;
       try {
         const ids = await api.shareReceipts(share.token,controller.signal);
@@ -360,29 +421,37 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   },[queue]);
 
   async function prepareMessages(list:TrustedContact[], emergency=false, withoutLocation=false) {
-    if (busy || !ready || !list.length) return;
+    if (busy || !ready || !list.length || preparing.current) return;
     if (!withoutLocation && share && list.some(c => !share.recipients.some(r=>contactKey(r)===contactKey(c)))) {
       showToast('Contacts changed. Stop the current link and start sharing again.');
       return;
     }
+    preparing.current = true;
     setQueue(null);
     setStarting(true);
+    const pending = list.filter(c=>!['sent','sms','pending','opened','acknowledged'].includes(statusFor(c)));
+    for (const c of pending) mark(c,'preparing');
     try {
       if (!withoutLocation) await ensureSession();
       else {
         // This action needs no GPS, so WhatsApp can open in the current gesture.
-        const win = window.open('', '_blank');
+        const win = pending.includes(list[0]) ? window.open('', '_blank') : null;
         if (win) {
           win.opener = null;
           win.location.href = buildWhatsAppUrl(list[0].phone, '', true);
           mark(list[0],'pending');
         }
       }
+      setDelivery(previous => {
+        const next = {...previous};
+        for (const c of pending) if (next[contactKey(c)] === 'preparing') next[contactKey(c)] = 'idle';
+        return next;
+      });
       setQueue({list, emergency, withoutLocation});
-    } catch (e:any) {
-      for (const c of list) mark(c,'failed');
-      showToast(e.message || 'Could not start sharing.');
-    } finally { setStarting(false); }
+    } catch (e) {
+      for (const c of pending) mark(c,'failed');
+      showToast(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Could not connect. Try again or message without location.');
+    } finally { preparing.current = false; setStarting(false); }
   }
 
   function shareWithContact(contact:TrustedContact) {
@@ -391,7 +460,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   }
 
   function shareWithAll(emergency = false, withoutLocation = false) {
-    const remaining = eligible.filter(c=>!['sent','pending','sms','acknowledged'].includes(statusFor(c)));
+    const remaining = eligible.filter(c=>!['sent','pending','opened','sms','acknowledged'].includes(statusFor(c)));
     const recipients = emergency ? eligible : remaining;
     if (!recipients.length) {
       showToast(eligible.length ? 'Already prepared. Review each contact below before sending again.'
@@ -458,6 +527,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
   function finishSharing() {
     stopWatching();
     setShare(null);
+    setOtherShares(list=>list.filter(s=>s.token!==share?.token));
     setNotifyArrival(false);
     setQueue(null);
     setDelivery({});
@@ -475,6 +545,16 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     }, Math.max(0, share.expiresAt - Date.now()));
     return () => window.clearTimeout(timer);
   }, [share]);
+
+  useEffect(() => {
+    if (!updated || !share || stopping || stopFailed) return;
+    const expired = () => {
+      if (Date.now()-updated.getTime() >= MAX_FIX_AGE) setPaused(true);
+    };
+    const timer = window.setTimeout(expired, Math.max(1, updated.getTime()+MAX_FIX_AGE-Date.now()+1));
+    document.addEventListener('visibilitychange',expired);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange',expired); };
+  },[updated,share,stopping,stopFailed]);
 
   async function handleStopSharing() {
     if (!share || stopping) return;
@@ -535,6 +615,14 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           {updated && !stopping && !stopFailed && <p>Last update {updated.toLocaleTimeString()}</p>}
           {!visible && <button type="button" onClick={() => onNavigate('sos')} className="font-semibold underline">View SOS</button>}
         </div>
+        {paused && !stopFailed && !stopping && <button type="button" disabled={starting}
+          className="min-h-11 shrink-0 px-2 text-xs font-bold text-brand-800 underline"
+          onClick={async()=>{
+            setStarting(true);
+            try { await ensureSession(drill); }
+            catch { showToast('Updates paused. Check GPS and your connection.'); }
+            finally { setStarting(false); }
+          }}>Retry GPS</button>}
         <button type="button" disabled={stopping || starting} onClick={handleStopSharing}
           className="min-h-11 shrink-0 rounded-xl bg-red-600 px-3 text-xs font-bold text-white disabled:opacity-60">
           {stopping ? 'Stopping…' : stopFailed ? 'Retry stop' : drill ? 'End practice' : 'Stop Sharing'}
@@ -579,6 +667,13 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         </p>
       </section>
 
+      {checkFailed && <p className="mb-3 text-sm text-amber-800" role="status">Couldn’t check for earlier links. <button className="underline" onClick={recheck}>Check again</button></p>}
+      {otherShares.filter(s=>s.token!==share?.token && s.expiresAt>Date.now()).map(s=>
+        <div key={s.token} className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 p-3 text-sm text-slate-800">
+          <p>Another {s.drill ? 'practice session' : 'tracking link'} started at {new Date(s.createdAt).toLocaleTimeString()}. It can still show the last location.</p>
+          <button disabled={revoking} type="button" className="min-h-11 font-bold text-red-700 underline"
+            onClick={()=>revoke(s.token)}>Stop earlier link</button>
+        </div>)}
       <section aria-label="Journey options" className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-800">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-[12rem] flex-1">
@@ -610,7 +705,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
             {queue.withoutLocation ? ' No location included.' : ' Ask each person to confirm receipt on their link.'}
           </p>
           {queue.list.map(c=>{
-            const valid = eligible.some(other=>contactKey(other)===contactKey(c));
+            const valid = ready && eligible.some(other=>contactKey(other)===contactKey(c));
             const link = queue.withoutLocation ? '' : share ? contactUrl(share,c) : '';
             const state = statusFor(c);
             const done = !queue.emergency && queue.list.length > 1 && ['sent','sms','acknowledged'].includes(state);
@@ -618,18 +713,27 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
               <div className="min-w-0 flex-1 basis-32"><strong>{c.name}</strong>
                 {valid ? <DeliveryStatus state={state} name={c.name} /> : <p>Contact changed. Start again.</p>}
               </div>
-              {valid && !done && !busy && (!paused || queue.withoutLocation) && <>
+              {valid && !done && !busy && (queue.withoutLocation || (!paused && link)) && <>
                 <a className="inline-flex min-h-11 items-center rounded-xl bg-brand-700 px-3 text-xs font-bold text-white"
                   href={buildWhatsAppUrl(c.phone,link,queue.emergency)} target="_blank" rel="noopener noreferrer"
-                  onClick={()=>{ if (state !== 'acknowledged') mark(c,'pending'); }}>
-                  {state === 'pending' ? 'Reopen' : 'Open'} WhatsApp for {c.name}
+                  onClick={e=>{
+                    if (!queue.withoutLocation && (!navigator.onLine || !updated || Date.now()-updated.getTime()>=MAX_FIX_AGE)) {
+                      e.preventDefault(); setPaused(true); return;
+                    }
+                    if (state !== 'acknowledged') mark(c,'pending');
+                  }}>
+                  {['pending','opened','sent','acknowledged'].includes(state) ? 'Reopen' : 'Open'} WhatsApp for {c.name}
                 </a>
                 {link && <button type="button" className="min-h-11 px-2 text-xs font-semibold text-brand-800 underline"
                   onClick={async()=>{
                     try { await navigator.clipboard.writeText(link); showToast('Link copied. Send it only to ' + c.name + '.'); }
                     catch { showToast('Clipboard access denied. Use the WhatsApp link.'); }
                   }}>Copy link</button>}
-                {state==='pending' && <button type="button" onClick={()=>mark(c,'sent')}
+                {state==='pending' && <button type="button" onClick={()=>mark(c,'opened')}
+                  className="min-h-11 px-2 text-xs font-semibold text-brand-800 underline">WhatsApp opened</button>}
+                {['pending','opened'].includes(state) && <button type="button" onClick={()=>mark(c,'unsent')}
+                  className="min-h-11 px-2 text-xs font-semibold text-red-700 underline">Couldn’t send</button>}
+                {['pending','opened'].includes(state) && <button type="button" onClick={()=>mark(c,'sent')}
                   className="min-h-11 rounded-xl border px-3 text-xs font-semibold text-brand-800">I sent it to {c.name}</button>}
               </>}
             </div>;
@@ -720,13 +824,13 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
                     className="mt-3 w-full py-2.5 rounded-lg bg-brand-700 hover:bg-brand-800 disabled:opacity-60 text-white text-xs font-bold transition flex items-center justify-center gap-1.5"
                   >
                     <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M.057 24l1.687-6.163a11.867 11.867 0 01-1.587-5.945C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 018.413 3.488 11.824 11.824 0 013.48 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 01-5.688-1.448L.057 24zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884a9.82 9.82 0 001.519 5.263l-.999 3.648 3.47-.903z"/></svg>
-                    {statusFor(c) === 'failed' ? 'Try again via WhatsApp' :
+                    {['failed','unsent'].includes(statusFor(c)) ? 'Try again via WhatsApp' :
                       statusFor(c) === 'sent' ? 'Share Again via WhatsApp' : 'Share Location via WhatsApp'}
                   </button>
 
                   {/* Req #5: confirm the message was actually sent before we ever
                       show this contact as "Shared". Opening WhatsApp is not proof. */}
-                  {statusFor(c) === 'pending' && (
+                  {['pending','opened'].includes(statusFor(c)) && (
                     <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
                       <p className="text-[11px] text-amber-800 mb-2">
                         Did you press <b>Send</b> in WhatsApp for {c.name}?

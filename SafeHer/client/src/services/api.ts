@@ -394,11 +394,19 @@ export const api = {
     const res = await fetch(`${API_BASE}/share`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(payload || {})
+      body: JSON.stringify(payload || {}), signal: deadline(15000)
     });
-    const data = await res.json();
-    if (!res.ok || !data.success) throw new Error(data.error || 'Could not start location sharing');
+    const data = await res.json().catch(()=>null);
+    if (!res.ok || !data?.success || !data.token || !data.trackingUrl || !(data.expiresAt > Date.now()))
+      throw Error('Could not confirm a tracking link. Check the connection and try again.');
     return data;
+  },
+
+  async openShares(): Promise<Array<{token:string; createdAt:number; expiresAt:number; drill:boolean}>> {
+    const res = await readRequest(`${API_BASE}/share/active`, {headers:authHeaders(false), signal:deadline(12000)});
+    const data = await res.json();
+    if (!res.ok || !data.success || !Array.isArray(data.sessions)) throw Error('Cannot check active links.');
+    return data.sessions;
   },
 
   async shareReceipts(token:string, signal:AbortSignal): Promise<string[]> {
@@ -413,20 +421,20 @@ export const api = {
   // Owner pushes a GPS fix to an active session. Returns arrival/active state.
   async updateShareLocation(
     token: string,
-    fix: { lat: number; lng: number; accuracy?: number; address?: string; battery?: number },
+    fix: { lat: number; lng: number; timestamp?:number; accuracy?: number; address?: string; battery?: number },
     signal?: AbortSignal
   ): Promise<{ success: boolean; arrived?: boolean; drill?: boolean; notifyOnArrival?: boolean; active?: boolean; status?: string; arrivalStreak?: number; confirmationsNeeded?: number }> {
     const res = await fetch(`${API_BASE}/share/${token}/location`, {
       method: 'POST',
       headers: authHeaders(),
-      signal,
+      signal: deadline(12000,signal),
       body: JSON.stringify(fix)
     });
     // 410 (ended) is an expected, non-throwing outcome for the caller to handle.
     const data = await res.json().catch(() => ({}));
     if (data.status === 'stop_unconfirmed') return { success: false, status: data.status };
     if (res.status === 410) return { success: false, active: false, status: 'ended' };
-    if (!res.ok || !data.success) throw new Error('Location update failed.');
+    if (!res.ok || !data.success || typeof data.active !== 'boolean') throw new Error('Location update failed.');
     return data;
   },
 

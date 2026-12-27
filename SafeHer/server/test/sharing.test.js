@@ -287,3 +287,25 @@ test('recipient acknowledgements require an active live link and the right priva
   const practice=db.createShareSession('other',{drill:true,contactIds:['a']});
   assert.deepEqual(practice.receipts,[]);
 });
+
+test('old or duplicate browser fixes and unknown accuracy cannot trigger arrival', () => {
+  const dest = {lat:13,lng:80}, id = 'measured';
+  const s = db.createShareSession(id,{destination:dest});
+  const update = patch => db.updateShareLocation(s.token,id,{...dest,...patch});
+  const t = Date.now();
+  for (const timestamp of [t-60000,t+60000,NaN]) assert.equal(update({timestamp,accuracy:3}).status,'bad_fix');
+  assert.equal(update({}).arrivalStreak,0);
+  for (let i=0;i<5;i++) assert.equal(update({timestamp:t,accuracy:8}).arrivalStreak,1);
+  assert.equal(update({timestamp:t-1,accuracy:4}).status,'bad_fix');
+  assert.equal(s.active,true);
+});
+
+test('only the owner can recover a list of open links, without coordinates or receipt codes', () => {
+  const id = 'recover-owner';
+  const s = db.createShareSession(id,{contactIds:['friend']});
+  db.updateShareLocation(s.token,id,{lat:13,lng:80});
+  assert.deepEqual(db.openShares('different-owner'),[]);
+  assert.deepEqual(db.openShares(id),[{token:s.token,createdAt:s.createdAt,expiresAt:s.expiresAt,drill:false}]);
+  db.stopShareSession(s.token,id);
+  assert.deepEqual(db.openShares(id),[]);
+});

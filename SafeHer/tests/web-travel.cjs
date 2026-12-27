@@ -84,6 +84,7 @@ async function run() {
   await tab('SOS');
   await page.getByText('Test 1', {exact:true}).first().waitFor();
   await page.getByText('Test 2', {exact:true}).first().waitFor();
+  await sender.setGeolocation({latitude:13.085,longitude:80.211,accuracy:8});
   await btn('Share with All').click();
   const links=page.getByRole('link',{name:/Open WhatsApp for Test/});
   await links.nth(1).waitFor();
@@ -107,6 +108,21 @@ async function run() {
   await recipient.getByText('Sharing ended',{exact:true}).waitFor();
   assert.equal(await recipient.locator('#openMaps').getAttribute('href'),null);
   assert.equal(await recipient.locator('#receiptPanel').isVisible(),false);
+  // A tab restart must leave the owner a way to revoke a lost link.
+  await sender.setGeolocation({latitude:13.085,longitude:80.211,accuracy:8});
+  await btn('Share Location via WhatsApp').click();
+  await page.getByRole('link',{name:/Open WhatsApp for Test/}).waitFor();
+  const open = async () => {
+    const r=await fetch(base+'/api/share/active',{headers:{Authorization:'Bearer '+token}});
+    assert.equal(r.status,200);
+    return (await r.json()).sessions;
+  };
+  assert.equal((await open()).length,1);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await tab('SOS');
+  await btn('Stop earlier link').click();
+  await page.getByText('Tracking link stopped.').waitFor();
+  assert.equal((await open()).length,0);
   const license = await fetch(base+'/map-data');
   assert.ok((await license.text()).includes('Open Database License'));
   for (const file of ['chennai.bin.gz','south-india.json.gz']) {

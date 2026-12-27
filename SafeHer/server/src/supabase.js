@@ -176,7 +176,7 @@ if (supabaseUrl && supabaseKey && !supabaseUrl.includes('placeholder')) {
       console.warn('[SafeHer DB] WARNING: SUPABASE key looks like a PUBLISHABLE key. Writes will be blocked by RLS. Use the SECRET key (sb_secret_...) or the legacy service_role key.');
     }
   } catch (err) {
-    console.warn('[SafeHer DB] Supabase initialization failed, falling back to local memory store:', err.message);
+    console.warn('[SafeHer DB] Supabase initialization failed');
     supabase = null;
   }
 } else {
@@ -780,7 +780,7 @@ export const db = {
   // (possibly updated) session, or null if it does not exist.
   _expireIfDue(session) {
     if (!session) return null;
-    if (session.active && Date.now() > session.expiresAt) {
+    if (session.active && Date.now() >= session.expiresAt) {
       session.active = false;
       session.stoppedReason = 'expired';
       session.endedAt = Date.now();
@@ -791,7 +791,7 @@ export const db = {
 
   // Owner-only location update. Returns { ok, status, session, arrived }.
   // status: 'ok' | 'not_found' | 'forbidden' | 'ended'
-  updateShareLocation(token, ownerId, { lat, lng, accuracy, address, battery } = {}) {
+  updateShareLocation(token, ownerId, { lat, lng, accuracy, address, battery, timestamp } = {}) {
     let session = this._expireIfDue(this.getShareSession(token));
     if (!session) return { ok: false, status: 'not_found' };
     if (session.ownerId && session.ownerId !== ownerId) return { ok: false, status: 'forbidden' };
@@ -801,13 +801,28 @@ export const db = {
         (accuracy != null && (!Number.isFinite(accuracy) || accuracy < 0))) {
       return {ok:false,status:'bad_fix',session};
     }
+    // A browser can repeat a cached reading after reconnecting or retrying.
+    // Don't count the same measurement twice toward arrival. Older clients
+    // without capture time still use server time for compatibility.
+    if (timestamp != null) {
+      if (!Number.isFinite(timestamp) || timestamp > Date.now()+10000 ||
+          Date.now()-timestamp >= 30000 || timestamp < (session.current?.measuredAt ?? 0)) {
+        return {ok:false,status:'bad_fix',session};
+      }
+      if (timestamp === session.current?.measuredAt && session._lastPersistedAt) {
+        return {ok:true,status:'ok',session,arrived:false,arrivalStreak:session.arrivalStreak,
+          drill:session.drill,notifyOnArrival:session.notifyOnArrival};
+      }
+    }
     const firstFix = !session.current;
+    const repeat = timestamp != null && timestamp === session.current?.measuredAt;
     const fix = {
       lat: Number(lat),
       lng: Number(lng),
       accuracy: accuracy != null ? Number(accuracy) : null,
       address: clampStr(address, 300),
       battery: battery != null ? Number(battery) : null,
+      measuredAt:timestamp,
       at: Date.now()
     };
     if (!Number.isFinite(fix.lat) || !Number.isFinite(fix.lng)) {
@@ -826,10 +841,10 @@ export const db = {
     // consecutive accurate fixes inside the radius. Low-accuracy fixes are
     // inconclusive and leave the streak untouched.
     let arrived = false;
-    if (session.destination) {
+    if (session.destination && !repeat) {
       const d = calculateDistanceKm(fix.lat, fix.lng, session.destination.lat, session.destination.lng);
       const withinRadius = d <= SHARE_ARRIVAL_KM;
-      const accurateEnough = fix.accuracy == null || fix.accuracy <= SHARE_ARRIVAL_MAX_ACCURACY_M;
+      const accurateEnough = fix.accuracy > 0 && fix.accuracy <= SHARE_ARRIVAL_MAX_ACCURACY_M;
 
       if (accurateEnough) {
         session.arrivalStreak = withinRadius ? (session.arrivalStreak || 0) + 1 : 0;
@@ -871,6 +886,14 @@ export const db = {
     session.updatedAt = Date.now();
     this._persistShareSession(session, true); // ensure "stopped" is durable
     return { ok: true, status: 'ok', session };
+  },
+
+  // An owner who reloaded the page can still revoke abandoned links.
+  // Never send history, contact data, location or receipt codes here.
+  openShares(ownerId) {
+    return Object.values(memoryStore.shareSessions)
+      .filter(s => s.ownerId === ownerId && s.active && s.expiresAt > Date.now())
+      .map(({token, createdAt, expiresAt, drill}) => ({token, createdAt, expiresAt, drill}));
   },
 
   // Recipient-facing view: only what a trusted contact needs to see. Never

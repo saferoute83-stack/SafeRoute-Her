@@ -2,6 +2,7 @@
     // Token is the last path segment of /t/<token>
     var token = (location.pathname.split('/').filter(Boolean).pop() || '').trim();
     var map, marker, accCircle, haveFix = false;
+    var unavailable = false, polling = false, expires = 0;
     var lastUpdate = 0, ended = false, pollTimer = null, staleTimer = null;
 
     var el = function (id) { return document.getElementById(id); };
@@ -37,6 +38,9 @@
       ended = true;
       el('receiptPanel').hidden = true;
       el('openMaps').removeAttribute('href');
+      el('who').textContent = '';
+      el('dest').textContent = '';
+      el('accuracy').textContent = '—';
       el('destWrap').style.display = 'none';
       if (map) { map.remove(); map = null; }
       if (pollTimer) clearInterval(pollTimer);
@@ -52,7 +56,12 @@
 
     function setStatus(active) {
       if (ended) return;
-      var stale = (Date.now() - lastUpdate) > 30000;
+      if (expires && Date.now() >= expires) {
+        showOverlay('Sharing ended','This link has expired.',false);
+        return;
+      }
+      var stale = unavailable || !navigator.onLine || !lastUpdate || (Date.now() - lastUpdate) >= 30000;
+      el('subtitle').textContent = stale ? 'Waiting for a fresh location' : 'Sharing live location';
       el('statusDot').className = 'dot' + (stale ? ' stale' : '');
       el('statusText').textContent = stale ? 'WAITING…' : 'LIVE';
     }
@@ -78,7 +87,9 @@
     // ---- data ----
     var owner = 'A SafeHer user';
     function applyView(v) {
-      if (ended) return;
+      if (ended || (v.current && v.current.at && v.current.at < lastUpdate)) return;
+      unavailable = false;
+      if (v.expiresAt) expires = v.expiresAt;
       el('subtitle').textContent = 'Sharing live location';
       if (v.ownerName) owner = v.ownerName;
       if (v.drill === true) el('practice').hidden = false;
@@ -86,7 +97,7 @@
       if (v.destination && v.destination.name) { el('destWrap').style.display = ''; el('dest').textContent = v.destination.name; }
       if (v.current && typeof v.current.lat === 'number') {
         if (v.drill === false && /^[a-f0-9]{48}$/.test(code)) el('receiptPanel').hidden = false;
-        lastUpdate = v.updatedAt || Date.now();
+        lastUpdate = v.current.measuredAt || v.current.at || v.updatedAt || 0;
         el('updated').textContent = fmtAgo(lastUpdate);
         el('accuracy').textContent = v.current.accuracy ? ('±' + Math.round(v.current.accuracy) + ' m') : '—';
         el('openMaps').href = 'https://www.google.com/maps/search/?api=1&query=' + v.current.lat + ',' + v.current.lng;
@@ -98,15 +109,21 @@
     }
 
     function poll() {
-      if (ended) return;
-      fetch('/api/share/' + encodeURIComponent(token), { headers: { 'Accept': 'application/json' } })
+      if (ended || polling || document.hidden) return;
+      if (!navigator.onLine) { unavailable = true; setStatus(); return; }
+      polling = true;
+      var controller = new AbortController();
+      var timeout = setTimeout(function(){controller.abort();},10000);
+      fetch('/api/share/' + encodeURIComponent(token), { signal:controller.signal, headers: { 'Accept': 'application/json' } })
         .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
         .then(function (res) {
           if (res.status === 200 && res.body.success) { applyView(res.body); }
           else if (res.status === 410) { showOverlay('Sharing ended', (res.body.ownerName || 'The user') + ' has stopped sharing their live location, or the link expired.', false); }
           else if (res.status === 404) { showOverlay('Link not found', 'This tracking link is invalid or has expired.', true); }
+          else { unavailable = true; setStatus(); }
         })
-        .catch(function () { /* transient network error — keep polling */ });
+        .catch(function () { unavailable = true; setStatus(); })
+        .finally(function () { clearTimeout(timeout); polling = false; });
     }
 
     // ---- boot ----
@@ -116,6 +133,9 @@
       el('map').textContent = 'Map unavailable. Use the location link below.';
     }
     poll();
+    window.addEventListener('online',poll);
+    window.addEventListener('offline',function(){ unavailable = true; setStatus(); });
+    document.addEventListener('visibilitychange',function(){ setStatus(); poll(); });
     pollTimer = setInterval(poll, 5000);
     staleTimer = setInterval(function () {
       el('updated').textContent = fmtAgo(lastUpdate);
@@ -126,7 +146,7 @@
       try {
         var sock = io({ reconnection: true });
         sock.on('connect', function () { sock.emit('join_track', token); });
-        sock.on('track_update', function (p) { if (p && p.token === token && p.current) applyView({ current: p.current, updatedAt: Date.now(), destination: null }); });
+        sock.on('track_update', function (p) { if (p && p.token === token && p.current) applyView({ current: p.current, updatedAt: p.current.at, destination: null }); });
         sock.on('track_ended', function (p) { if (p && p.token === token) showOverlay('Sharing ended', 'The user has stopped sharing their live location.', false); });
       } catch (e) { /* ignore, polling covers it */ }
     }
