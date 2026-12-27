@@ -1,4 +1,5 @@
 // Read-only smoke check for this service. No credentials, user data or messages.
+import { regions } from '../server/src/osm/regions.js';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as pause } from 'node:timers/promises';
 import { strict as assert } from 'node:assert';
@@ -20,6 +21,10 @@ while (true) {
     assert.equal(ready.commit, revision, 'Live commit differs');
     for (const mode of ['walk','two_wheeler','car']) assert.ok(ready.modes.includes(mode),mode+' unavailable');
     assert.equal(ready.status, 'ready');
+    assert.deepEqual(ready.regionalRouting?.regions,Object.keys(regions),'Regional street catalog incomplete');
+    assert.ok(ready.regionalSupport,'Local support index unavailable');
+    assert.equal((await (await request('/api/messaging/config')).json()).realMessagingEnabled,false);
+    assert.equal((await (await request('/api/auth/config')).json()).verificationRequired,false);
     assert.equal(ready.revision, revision.slice(0, 12), 'Live revision differs');
     assert.equal((await (await request('/api/health')).json()).status, 'ok');
     const home = await request('/');

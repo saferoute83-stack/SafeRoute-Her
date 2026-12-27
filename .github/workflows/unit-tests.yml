@@ -32,6 +32,11 @@ jobs:
       - name: Run server unit tests
         working-directory: SafeHer/server
         run: npm test
+      - name: Check packaged map indexes and every regional travel mode
+        working-directory: SafeHer
+        run: |
+          node server/src/osm/prepare.js
+          PREPARED_MAPS=1 node tests/regional-routing.mjs
       - name: Verify isolated sessions, ownership and local API performance
         working-directory: SafeHer
         run: node tests/release-smoke.cjs
