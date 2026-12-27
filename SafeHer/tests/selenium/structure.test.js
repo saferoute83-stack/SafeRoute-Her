@@ -91,7 +91,7 @@ describe('Selenium :: Web screens', function () {
       await open(nav('Admin (Super)'));
     });
     for (const [tab,title] of Object.entries({
-      'User Management':'Registered Users','Announcements':'New announcement','Facilities':'Seed Facilities (fallback list)',
+      'User Management':'Registered Users','Announcements':'New announcement','Facilities':'Seed Facilities',
       'Activity Logs':'Activity & Telemetry','Audit Trail':'Admin Audit Trail'
     })) {
       it('loads '+tab, async () => { await open(button(tab)); await visible(heading(title)); });
