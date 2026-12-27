@@ -1,3 +1,4 @@
+import { preparePlaces } from './place-index.js';
 // Run in the image build, never on a web request. Only the original licensed
 // extracts are published. All derived files live in this immutable image.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -18,5 +19,6 @@ for (const name of Object.keys(regions)) {
   if (!cells.size) throw Error('Missing city support data: ' + name);
   writeFileSync(mapFile('prepared/'+name.toLowerCase()+'.cells'),JSON.stringify([...cells]));
 }
+preparePlaces(catalog);
 packFacilities();
 writeFileSync(mapFile('prepared/catalog.json'), JSON.stringify(catalog));

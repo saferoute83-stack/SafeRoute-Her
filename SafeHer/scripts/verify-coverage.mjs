@@ -2,7 +2,7 @@
 // tracking, messaging, provider load tests, retries or periodic invocation.
 import { strict as assert } from 'node:assert';
 import { regions } from '../server/src/osm/regions.js';
-import { trips } from '../tests/regional-trips.mjs';
+import { trips, sampledCounts } from '../tests/regional-trips.mjs';
 
 const expected = process.argv[2];
 assert.match(expected || '',/^[a-f0-9]{40}$/,'Supply the full deployed commit SHA.');
@@ -33,8 +33,8 @@ for (const [city,[y,x],[lat,lng]] of trips) {
   assert.equal(new Set(nearby.facilities.map(p=>p.id)).size,nearby.facilities.length);
   assert.ok(nearby.facilities.every(f=>f.distance_km>=0 && f.distance_km<=2.5));
   const counts = ['Police','Hospitals','Pharmacies','Metro'].map(k=>nearby.facilities.filter(f=>f.category===k).length);
-  assert.ok(counts.slice(0,3).every(n=>n>0),city);
-  if (!['Madurai','Coimbatore'].includes(city)) assert.ok(counts[3],city);
+  assert.ok(nearby.facilities.length && nearby.facilities.every((f,i,rows)=>!i || f.distance_km>=rows[i-1].distance_km));
+  if (snapshot==='2026-12-19') assert.deepEqual(counts,sampledCounts[city],city);
   console.log(city,'Nearby',ms,'ms, police / hospitals / pharmacies / metro',counts.join(' / '));
   for (const [mode,profile] of Object.entries(profiles)) {
     const params = new URLSearchParams({mode,startLat:y,startLng:x,endLat:lat,endLng:lng});

@@ -1,3 +1,4 @@
+import { indexedPlaces } from './place-index.js';
 import { regionalFacilities } from './regional.js';
 import { parseElements } from './overpass.js';
 import { haversineMeters } from './geo.js';
@@ -10,6 +11,8 @@ const words = s => s.normalize('NFKC').toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/
 export function localPlaces(query,near) {
   const tokens = words(query);
   if (!tokens.length || tokens.length > 10) return [];
+  const matches = indexedPlaces(query,near);
+  if (matches.length) return matches;
   const area = regionalFacilities([near],8000);
   if (!area) return [];
   const found = [];

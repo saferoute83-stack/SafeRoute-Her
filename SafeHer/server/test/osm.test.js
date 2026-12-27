@@ -190,3 +190,19 @@ test('resolveMode: missing pedestrian routing is explicit', () => {
 test('TRAVEL_MODES advertises exactly the three supported modes', () => {
   assert.deepEqual([...TRAVEL_MODES].sort(), ['car', 'two_wheeler', 'walk']);
 });
+
+test('support coverage follows distance rather than vertex density', () => {
+  const facilities = [{category:'Police',lat:13,lng:80.0002}];
+  const straight = [[13,80],[13,80.04]];
+  const dense = [...Array.from({length:60},(_,i)=>[13,80+i*.00001]),straight[1]];
+  const score = polyline=>scoreRoute({polyline,facilities});
+  assert.equal(score(straight).coveragePct,score(dense).coveragePct);
+  assert.ok(score(dense).coveragePct<20 && score(dense).coveragePct>0);
+});
+
+test('equally numerous but distant facilities have less weight', () => {
+  const score = lat=>scoreRoute({polyline:[[13,80],[13,80.02]],facilities:[{lat,lng:80.01,category:'Police'}]});
+  const close = score(13), far = score(13.004);
+  assert.equal(close.policeCount,far.policeCount);
+  assert.ok(close.score>far.score);
+});

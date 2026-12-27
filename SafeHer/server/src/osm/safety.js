@@ -1,10 +1,7 @@
 // Route safety scoring from REAL facility data found along a route's corridor.
 //
-// This is a transparent heuristic, not a guarantee: it rewards proximity to
-// safety infrastructure (police and hospitals weighted highest, then clinics,
-// pharmacies, transit and fuel stops that tend to be staffed/lit/busy). The
-// score is derived only from counts of real OpenStreetMap facilities within the
-// corridor — never from invented numbers.
+// An estimate of mapped support only. It makes no inference about lighting,
+// staffing, personal safety or whether any facility is currently open.
 
 import { pointToPolylineMeters, haversineMeters, polylineLengthMeters } from './geo.js';
 
@@ -72,18 +69,25 @@ export function routeCoveragePct(polyline, inCorridor, radiusM = COVERAGE_RADIUS
   if (!Array.isArray(polyline) || polyline.length === 0 || !inCorridor || inCorridor.length === 0) {
     return 0;
   }
-  const MAX_SAMPLES = 24;
-  const step = Math.max(1, Math.floor(polyline.length / MAX_SAMPLES));
-  let total = 0;
-  let covered = 0;
-  for (let i = 0; i < polyline.length; i += step) {
-    const [lat, lng] = polyline[i];
-    total++;
-    for (const f of inCorridor) {
-      if (haversineMeters(lat, lng, f.lat, f.lng) <= radiusM) { covered++; break; }
+  // Sample by distance, so a densely mapped junction does not outweigh a
+  // long section with sparse geometry. Bound work on intercity requests.
+  const total = polylineLengthMeters(polyline);
+  if (!total) return 0;
+  const samples = Math.min(96, Math.max(1, Math.ceil(total / 125)));
+  let covered = 0, offset = 0, next = 0;
+  for (let i=1; i<polyline.length && next<samples; i++) {
+    const [y,x]=polyline[i-1], [lat,lng]=polyline[i];
+    const segment = haversineMeters(y,x,lat,lng);
+    if (!segment) continue;
+    while (next<samples && (next+.5)*total/samples <= offset+segment) {
+      const t = ((next+.5)*total/samples-offset)/segment;
+      const sy = y + t*(lat-y), sx = x + t*(lng-x);
+      if (inCorridor.some(f => haversineMeters(sy,sx,f.lat,f.lng) <= radiusM)) covered++;
+      next++;
     }
+    offset += segment;
   }
-  return total === 0 ? 0 : Math.round((100 * covered) / total);
+  return Math.round(100*covered/samples);
 }
 
 // Compute the 0-100 safety score and a breakdown for a route.
@@ -100,8 +104,11 @@ export function scoreRoute({ polyline, facilities, corridorM = 500, weights = ge
   const counts = countByCategory(deduped);
 
   let weighted = 0;
-  for (const [cat, n] of Object.entries(counts)) {
-    weighted += (weights[cat] || 0) * n;
+  // Count every mapped location in the UI. For ranking only, a feature
+  // on the edge of the corridor contributes half as much as one on the road.
+  for (const f of deduped) {
+    const proximity = 1 - .5*Math.min(1,f.corridor_distance_m/Math.max(1,corridorM));
+    weighted += (weights[f.category] || 0) * proximity;
   }
 
   // Length in km (floor at 100 m so a degenerate/near-zero route can't blow the

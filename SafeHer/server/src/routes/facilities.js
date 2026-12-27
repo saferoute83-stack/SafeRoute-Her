@@ -7,9 +7,9 @@ const DEFAULT_RADIUS_M = Number(process.env.FACILITIES_RADIUS_M || 2500);
 
 function matchesCategory(fac, category) {
   if (!category || category === 'All') return true;
-  const a = (fac.category || '').toLowerCase().replace(/s$/, '');
-  const b = category.toLowerCase().replace(/[^\w\s]/g, '').trim().replace(/s$/, '');
-  return a === b || a.includes(b) || b.includes(a);
+  const a = (fac.category || '').toLowerCase().replace(/ies$/, 'y').replace(/s$/, '');
+  const b = category.toLowerCase().replace(/[^\w\s]/g, '').trim().replace(/ies$/, 'y').replace(/s$/, '');
+  return !!a && !!b && (a === b || a.includes(b) || b.includes(a));
 }
 
 function matchesSearch(fac, search) {
@@ -32,9 +32,11 @@ async function handleNearby(req, res) {
   try {
     const raw = await facilitiesNearPoint(uLat, uLng, radiusM);
     const facilities = raw
-      .map((f) => ({ ...f, distance_km: Number((haversineMeters(uLat, uLng, f.lat, f.lng) / 1000).toFixed(2)) }))
       .filter((f) => matchesCategory(f, category) && matchesSearch(f, search))
-      .sort((a, b) => a.distance_km - b.distance_km);
+      .map(f => ({ f, metres:haversineMeters(uLat, uLng, f.lat, f.lng) }))
+      .filter(row => row.metres <= radiusM)
+      .sort((a,b) => a.metres - b.metres)
+      .map(({f,metres}) => ({...f, distance_km:Number((metres/1000).toFixed(3))}));
     res.json({ success: true, source: 'openstreetmap', asOf: raw.asOf, degraded: !!raw.partial, count: facilities.length, facilities });
   } catch (err) {
     // Honest degradation — no invented facilities.

@@ -254,7 +254,7 @@ app.use('/api/messaging', messagingRouter);              // capabilities only, n
 
 // Make the derived OSM databases available under the ODbL. No user data.
 app.get('/map-data', (_req, res) => res.sendFile(path.resolve(__dirname, '../public/map-data.html')));
-for (const file of [...streetFiles,'south-india.json.gz']) {
+for (const file of [...streetFiles,'places.json.gz','south-india.json.gz']) {
   app.get('/map-data/' + file, (_req, res) => {
     res.set('Cache-Control', 'public, max-age=86400');
     res.download(path.resolve(__dirname, 'osm/data', file), file);

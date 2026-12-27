@@ -10,9 +10,9 @@ const router = Router();
 
 const CORRIDOR_M = Number(process.env.SAFETY_CORRIDOR_M || 500);
 const SAFETY_DISCLAIMER =
-  'Safety scores are a guide based on the number of nearby police stations, ' +
-  'hospitals, pharmacies, transit and fuel stops along each route (OpenStreetMap ' +
-  'data). They do not guarantee safety — always stay alert and trust your judgment.';
+  'Scores reflect mapped support per kilometre and how much of the route has help nearby. ' +
+  'Closer facilities count more. Ties favour less travel time, then distance. ' +
+  'OpenStreetMap data may be incomplete and cannot guarantee safety.';
 
 const PALETTE = [
   { color: '#059669', glowColor: '#a7f3d0' }, // recommended / green
