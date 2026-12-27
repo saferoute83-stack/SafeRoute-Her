@@ -225,16 +225,25 @@ async function queryElements(query, regional, timeoutMs) {
   return runOverpass(query, 3300);
 }
 
+// Bound memory separately from remote queries. The cache contains public
+// OSM facilities for a padded grid cell, never a user's exact coordinates.
+const localAreas = new TtlCache({ttlMs: 60000, max: 24});
 export async function facilitiesNearPoint(lat, lng, radiusM = 2500) {
-  const local = regionalFacilities([[lat,lng]], radiusM);
-  if (local) {
-    const hits = parseElements(local.elements).filter(f => haversineMeters(lat,lng,f.lat,f.lng) <= radiusM);
-    if (hits.length) return Object.assign(hits, { asOf: local.date });
-  }
-  // Nearby queries need only an approximate centre. Expand by the maximum
-  // rounding offset, then filter locally against the requested circle.
   const y = Number(lat).toFixed(3), x = Number(lng).toFixed(3);
   const key = `pt:${y},${x}:${radiusM}`;
+  const area = await localAreas.wrap(key, () => {
+    const local = regionalFacilities([[Number(y),Number(x)]], radiusM + 80);
+    if (!local) return null;
+    const places = { rows:parseElements(local.elements), date:local.date };
+    // Avoid retaining very large citywide scans.
+    return places.rows.length <= 800 ? places : null;
+  });
+  const local = area ? null : regionalFacilities([[lat,lng]], radiusM);
+  if (area || local) {
+    const rows = area?.rows ?? parseElements(local.elements);
+    const hits = rows.filter(f => haversineMeters(lat,lng,f.lat,f.lng) <= radiusM);
+    if (hits.length) return Object.assign(hits, { asOf: area?.date ?? local.date });
+  }
   if (!pendingAreas.has(key)) {
     const pending = cache.wrap(key, async () => {
       const padded = radiusM + 80;

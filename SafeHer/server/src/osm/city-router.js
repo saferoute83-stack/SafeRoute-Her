@@ -10,6 +10,10 @@ const cache = new TtlCache({ ttlMs:600000, max:60 });
 export function loadCityRouter() {
   if (process.env.CITY_ROUTING === 'false' || worker) return;
   worker = new Worker(new URL('./street-worker.js', import.meta.url), { execArgv: [] });
+  // Production must not advertise readiness between database restore and
+  // the routing worker publishing its coverage. Optional providers may fail.
+  let settled;
+  const started = new Promise(resolve => { settled = resolve; });
   worker.on('message', message => {
     if (message.bounds) {
       date = message.date;
@@ -28,6 +32,7 @@ export function loadCityRouter() {
         }
       }
       worker.postMessage({ locations });
+      settled();
       console.log('[routes] Chennai street graph ready', date.slice(0,10));
       return;
     }
@@ -35,10 +40,12 @@ export function loadCityRouter() {
   });
   worker.on('error', () => console.warn('[routes] Regional graph unavailable'));
   worker.on('exit', () => {
+    settled();
     bounds = worker = undefined;
     for (const resolve of jobs.values()) resolve([]);
   });
   worker.unref();
+  return started;
 }
 
 export function cityCoverage() { return bounds ? { region:'Chennai', asOf:date.slice(0,10) } : null; }

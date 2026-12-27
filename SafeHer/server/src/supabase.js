@@ -1830,166 +1830,97 @@ function deserializeNotification(row) {
 }
 
 // ---------------------------------------------------------------------------
-// Startup hydration. When Supabase is configured, load existing rows into the
-// in-memory store once at boot so user accounts, announcements
-// and notifications SURVIVE restarts and redeployments. Entirely best-effort:
-// every table is independent and wrapped in try/catch, so a missing table or a
-// transient error never stops the server from starting on the in-memory seed.
-// ---------------------------------------------------------------------------
-// PostgREST caps result sets. Load additional pages in a stable order.
+// Reads are independent. Wait for a complete set of critical tables before
+// publishing anything so a failed boot followed by retry cannot resurrect a
+// stopped share. Each page has a deadline and a stable sort key.
 async function loadPages(table, key, filter = q => q) {
   const rows = [];
   while (true) {
     const {data,error} = await filter(supabase.from(table).select('*'))
-      .order(key).range(rows.length,rows.length + 499);
-    if (error || !Array.isArray(data)) return {error: error || Error('Invalid page')};
+      .order(key).range(rows.length,rows.length + 499).abortSignal(AbortSignal.timeout(12000));
+    if (error || !Array.isArray(data)) throw Error('Invalid page');
     rows.push(...data);
-    if (data.length < 500) return {data: rows};
+    if (data.length < 500) return rows;
   }
+}
+
+async function readTable(table, query) {
+  try {
+    const { data, error } = await query.abortSignal(AbortSignal.timeout(12000));
+    if (!error && Array.isArray(data)) return data;
+  } catch { /* omit database details */ }
+  console.warn('[DB Hydrate] Optional table unavailable:', table);
+  return null;
 }
 
 export async function hydrateFromSupabase() {
   if (!supabase) return { hydrated: false, reason: 'no_supabase' };
   const summary = { hydrated: true };
+  const readLog = table => readTable(table, supabase.from(table)
+    .select('*').order('timestamp', { ascending: false }).limit(LOG_MEMORY_MAX));
+  const [users, shares, preferences, notifications, announcements, facilities, activity, audit] =
+    await Promise.all([
+      loadPages('users','id'),
+      loadPages('share_sessions','token', q => q.eq('active',true).gt('expires_at',new Date().toISOString())),
+      loadPages('user_personalization','user_id'),
+      loadPages('notifications','id').catch(() => null),
+      readTable('announcements',supabase.from('announcements').select('*')),
+      readTable('nearby_facilities',supabase.from('nearby_facilities').select('*')),
+      readLog('activity_logs'), readLog('audit_logs')
+    ]);
 
-  // Diagnostic probe. A read of the service-only `users` table distinguishes the
-  // two failure modes that otherwise look identical: an UNAUTHORIZED key (the
-  // gateway rejects it → error, usually code 401/PGRST301 or "Invalid API key"),
-  // vs a key that is simply NOT service-role (RLS USING(false) hides every row →
-  // no error, empty set). A working service key returns the seed rows.
-  try {
-    const probe = await supabase.from('users').select('id', { count: 'exact', head: true });
-    if (probe.error) {
-      console.warn('[DB Probe] users read FAILED — code:', probe.error.code || 'n/a', '| message:', probe.error.message);
-    } else {
-      console.log('[DB Probe] users read OK — rows visible to this key:', probe.count);
-    }
-  } catch (e) {
-    console.warn('[DB Probe] users read threw:', e.message);
+  const restored = {};
+  for (const row of shares) {
+    const session = db._deserializeShareRow(row);
+    if (session?.active && Date.now() < session.expiresAt) restored[session.token] = session;
+  }
+  const personalized = {};
+  for (const row of preferences) {
+    if (row?.user_id) personalized[row.user_id] = mergePersonalization(row.data);
   }
 
-  // Users — includes password_hash so password login works after a restart.
-  try {
-    const { data, error } = await loadPages('users', 'id');
-    if (error) console.warn('[DB Hydrate] users select error:', error.code || '', error.message);
-    if (!error && Array.isArray(data)) {
-      for (const row of data) {
-        const idx = memoryStore.users.findIndex((u) => u.id === row.id);
-        if (idx >= 0) {
-          const existing = memoryStore.users[idx];
-          memoryStore.users[idx] = {
-            ...existing,
-            ...row,
-            // Keep an in-memory hash if the DB row carries none (e.g. a seed row
-            // inserted by the SQL script, which has no password_hash).
-            password_hash: row.password_hash || existing.password_hash
-          };
-        } else {
-          memoryStore.users.push(row);
-        }
-      }
-      summary.users = data.length;
+  // Keep test fixtures out of the production snapshot.
+  if (process.env.NODE_ENV === 'production') {
+    memoryStore.users = users;
+    memoryStore.shareSessions = restored;
+    memoryStore.personalizationByUser = personalized;
+  } else {
+    Object.assign(memoryStore.shareSessions, restored);
+    Object.assign(memoryStore.personalizationByUser, personalized);
+    const byId = new Map(memoryStore.users.map(u => [u.id, u]));
+    for (const row of users) {
+      const old = byId.get(row.id);
+      byId.set(row.id, {...old, ...row, password_hash: row.password_hash || old?.password_hash});
     }
-  } catch (e) { console.warn('[DB Hydrate] users failed:', e.message); }
-
-  // Local test fixtures only. Never seed a production credential.
-  for (const user of memoryStore.users) {
-    const pw = process.env.NODE_ENV !== 'production' && DEMO_CREDENTIALS[(user.email || '').toLowerCase()];
-    if (pw && !user.password_hash) user.password_hash = bcrypt.hashSync(pw, 10);
+    memoryStore.users = [...byId.values()];
+    for (const user of memoryStore.users) {
+      const pw = DEMO_CREDENTIALS[(user.email || '').toLowerCase()];
+      if (pw && !user.password_hash) user.password_hash = bcrypt.hashSync(pw, 10);
+    }
   }
+  summary.users = users.length;
+  summary.shareSessions = Object.keys(restored).length;
+  summary.personalization = preferences.length;
 
-  // Contacts are read on demand for the authenticated owner.
-
-  // Announcements (admin broadcasts).
-  try {
-    const { data, error } = await supabase.from('announcements').select('*');
-    if (!error && Array.isArray(data)) {
-      memoryStore.announcements = data.map(deserializeAnnouncement);
-      summary.announcements = data.length;
+  if (notifications) {
+    const byUser = {};
+    for (const row of notifications) {
+      if (row.user_id) (byUser[row.user_id] ??= []).push(deserializeNotification(row));
     }
-  } catch (e) { console.warn('[DB Hydrate] announcements failed:', e.message); }
-
-  // Notifications (per-user), grouped by owner.
-  try {
-    const { data, error } = await loadPages('notifications', 'id');
-    if (!error && Array.isArray(data)) {
-      const byUser = {};
-      for (const row of data) {
-        const uid = row.user_id;
-        if (!uid) continue;
-        (byUser[uid] = byUser[uid] || []).push(deserializeNotification(row));
-      }
-      memoryStore.notificationsByUser = byUser;
-      summary.notifications = data.length;
-    }
-  } catch (e) { console.warn('[DB Hydrate] notifications failed:', e.message); }
-
-  // Facilities (admin-managed list) — merge by id, DB rows winning.
-  try {
-    const { data, error } = await supabase.from('nearby_facilities').select('*');
-    if (!error && Array.isArray(data) && data.length) {
-      const byId = new Map(memoryStore.facilities.map((f) => [f.id, f]));
-      for (const row of data) byId.set(row.id, { ...byId.get(row.id), ...row });
-      memoryStore.facilities = Array.from(byId.values());
-      summary.facilities = data.length;
-    }
-  } catch (e) { console.warn('[DB Hydrate] facilities failed:', e.message); }
-
-  // Live-share sessions — restore active, unexpired tracking links so a restart
-  // does not silently kill a journey someone is sharing. Ended/expired rows are
-  // skipped (and left for the purge), and anything past its expiry is ignored.
-  try {
-    const nowIso = new Date().toISOString();
-    const { data, error } = await loadPages('share_sessions','token',
-      q => q.eq('active', true).gt('expires_at', nowIso));
-    if (!error && Array.isArray(data)) {
-      let restored = 0;
-      for (const row of data) {
-        const session = db._deserializeShareRow(row);
-        if (session && session.active && Date.now() < session.expiresAt) {
-          memoryStore.shareSessions[session.token] = session;
-          restored++;
-        }
-      }
-      summary.shareSessions = restored;
-    }
-  } catch (e) { console.warn('[DB Hydrate] share sessions failed:', e.message); }
-
-  // Per-user personalization (Phase 5). Each row is one user's whole document;
-  // merged onto current defaults so older rows gain any new fields.
-  try {
-    const { data, error } = await loadPages('user_personalization', 'user_id');
-    if (error) console.warn('[DB Hydrate] personalization select error:', error.code || '', error.message);
-    if (!error && Array.isArray(data)) {
-      for (const row of data) {
-        if (row && row.user_id) {
-          memoryStore.personalizationByUser[row.user_id] = mergePersonalization(row.data);
-        }
-      }
-      summary.personalization = data.length;
-    }
-  } catch (e) { console.warn('[DB Hydrate] personalization failed:', e.message); }
-
-  // Activity logs — restore the recent tail so the admin dashboard is not blank
-  // after a restart. Newest first, bounded to the in-memory cap.
-  try {
-    const { data, error } = await supabase.from('activity_logs')
-      .select('*').order('timestamp', { ascending: false }).limit(LOG_MEMORY_MAX);
-    if (!error && Array.isArray(data)) {
-      memoryStore.activityLogs = data;
-      summary.activityLogs = data.length;
-    }
-  } catch (e) { console.warn('[DB Hydrate] activity logs failed:', e.message); }
-
-  // Audit logs — same treatment; the full trail remains in the database.
-  try {
-    const { data, error } = await supabase.from('audit_logs')
-      .select('*').order('timestamp', { ascending: false }).limit(LOG_MEMORY_MAX);
-    if (!error && Array.isArray(data)) {
-      memoryStore.auditLogs = data;
-      summary.auditLogs = data.length;
-    }
-  } catch (e) { console.warn('[DB Hydrate] audit logs failed:', e.message); }
-
+    memoryStore.notificationsByUser = byUser;
+    summary.notifications = notifications.length;
+  } else console.warn('[DB Hydrate] Notifications unavailable');
+  if (announcements) {
+    memoryStore.announcements = announcements.map(deserializeAnnouncement);
+    summary.announcements = announcements.length;
+  }
+  if (facilities) {
+    const byId = new Map(memoryStore.facilities.map(f => [f.id, f]));
+    for (const row of facilities) byId.set(row.id, { ...byId.get(row.id), ...row });
+    memoryStore.facilities = [...byId.values()];
+    summary.facilities = facilities.length;
+  }
+  if (activity) { memoryStore.activityLogs = activity; summary.activityLogs = activity.length; }
+  if (audit) { memoryStore.auditLogs = audit; summary.auditLogs = audit.length; }
   return summary;
 }

@@ -23,6 +23,24 @@ const PALETTE = [
 function fmtKm(km) { return `${km.toFixed(1)} km`; }
 function fmtMin(min) { return `${min} min${min === 1 ? '' : 's'}`; }
 
+// Local geometry objects live in the bounded, mode-specific graph cache.
+// Reuse only complete scores from the dated extract. Remote failures and
+// previews must not poison the next full comparison. Never cache trip labels.
+const regionalScores = new WeakMap();
+async function scoreCandidate(route, skip, regional) {
+  const unknown = { ...route, score:null, counts:{}, facilitiesAvailable:false, dataComplete:false };
+  if (skip) return unknown;
+  if (regional && regionalScores.has(route)) return regionalScores.get(route);
+  const data = await facilitiesAlongRouteResilient(route.coordinates, CORRIDOR_M).catch(() => null);
+  if (!data) return unknown;
+  const { facilities, ...score } = scoreRoute({
+    polyline:route.coordinates, facilities:data.facilities, corridorM:CORRIDOR_M
+  });
+  const result = { ...route, ...score, asOf:data.asOf, facilitiesAvailable:true, dataComplete:data.complete };
+  if (regional && data.complete && data.asOf) regionalScores.set(route, result);
+  return result;
+}
+
 // GET /api/routes/calculate — real road-network routing + real corridor safety.
 router.get('/calculate', async (req, res) => {
   const { startLat, startLng, endLat, endLng, destName, mode } = req.query;
@@ -71,19 +89,7 @@ router.get('/calculate', async (req, res) => {
   // Let the browser display directions immediately on a slow remote lookup.
   const preview = req.query.preview === '1' && !local.length;
   const skip = preview || req.query.preview === 'directions';
-  const corridorFacilities = skip ? candidates.map(() => null) : await Promise.all(candidates.map((r) =>
-    facilitiesAlongRouteResilient(r.coordinates, CORRIDOR_M).catch(() => null)
-  ));
-
-  // 3. Score each route from real counts (null score when facilities unknown).
-  const scored = candidates.map((r, i) => {
-    const facs = corridorFacilities[i];
-    if (facs === null) {
-      return { ...r, score: null, counts: {}, facilities: [], facilitiesAvailable: false, dataComplete: false };
-    }
-    const s = scoreRoute({ polyline: r.coordinates, facilities: facs.facilities, corridorM: CORRIDOR_M });
-    return { ...r, ...s, asOf:facs.asOf, facilitiesAvailable: true, dataComplete: facs.complete };
-  });
+  const scored = await Promise.all(candidates.map(route => scoreCandidate(route, skip, local.length > 0)));
 
   // Only claim a safety comparison when EVERY route was scored — otherwise the
   // ranking would be unfair. Individual real scores are still returned.

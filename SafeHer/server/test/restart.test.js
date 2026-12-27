@@ -86,3 +86,18 @@ test('a production administrator without an enrolled identity cannot be claimed 
   assert.equal(await db.createPasswordResetToken(email), null);
   await assert.rejects(db.loginWithGoogle({email, google_sub:'unlinked'}), /original method/);
 });
+
+test('failed restore never publishes partial accounts or links, retries replace the snapshot', async () => {
+  const isolated = await import('../src/supabase.js?atomic');
+  fail = 'user_personalization';
+  await assert.rejects(isolated.hydrateFromSupabase());
+  assert.equal((await isolated.db.getUsers()).length,0);
+  fail = '';
+  const r = await isolated.hydrateFromSupabase();
+  assert.equal(r.users,rows.users.length);
+  assert.ok(isolated.db.getAuthUser('unclaimed'));
+  const tmp = rows.users.pop();
+  await isolated.hydrateFromSupabase();
+  assert.ok(!isolated.db.getAuthUser(tmp.id));
+  rows.users.push(tmp);
+});

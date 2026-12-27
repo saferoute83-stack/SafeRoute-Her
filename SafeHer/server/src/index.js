@@ -186,8 +186,7 @@ app.use(['/api', '/t', '/verify-email', '/confirm-email-change', '/reset-passwor
   res.set('Cache-Control', 'private, no-store');
   next();
 });
-loadSupportIndex();
-loadCityRouter();
+
 let ready = !isProd;
 app.use('/api', (req,res,next) => {
   const start = performance.now();
@@ -195,7 +194,7 @@ app.use('/api', (req,res,next) => {
   const area = req.path.split('/')[1];
   res.on('finish', () => {
     const ms = Math.round(performance.now() - start);
-    if (res.statusCode >= 500 || ms > 8000) {
+    if ((res.statusCode >= 500 && (ready || !['/health','/ready'].includes(req.path))) || ms > 8000) {
       // No URLs, tokens, user IDs, addresses or query strings in metrics.
       const group = ['auth','share','contacts','sos','routes','facilities','geo','personalization'].includes(area) ? area : 'other';
       console.warn('[API]',group,res.statusCode,ms,'ms');
@@ -208,6 +207,7 @@ app.use('/api', (req,res,next) => {
 });
 app.get('/api/ready', (_req,res) => res.status(ready ? 200 : 503).json({
   status: ready ? 'ready' : 'starting',
+  commit: /^[a-f0-9]{40}$/.test(process.env.RENDER_GIT_COMMIT || '') ? process.env.RENDER_GIT_COMMIT : undefined,
   revision: process.env.RENDER_GIT_COMMIT?.slice(0,12) || null,
   modes: TRAVEL_MODES.filter(m => resolveMode(m).exact || cityCoverage()),
   regionalRouting: cityCoverage()
@@ -364,21 +364,27 @@ if (purgeTimer.unref) purgeTimer.unref();
 const PORT = process.env.PORT || 5000;
 
 // Expose liveness while warming up, but do not authenticate against partial data.
+let mapsReady;
+let retries = 0;
 async function restore() {
   try {
-    const summary = await hydrateFromSupabase();
+    const [summary, probe] = await Promise.all([
+      hydrateFromSupabase(),
+      isProd && supabase ? supabase.from('account_links').select('user_id',{head:true}).limit(1)
+        .abortSignal(AbortSignal.timeout(12000)) : null,
+      mapsReady
+    ]);
     if (summary.hydrated && ['users','shareSessions','personalization'].every(k => Number.isInteger(summary[k]))) {
       if (isProd) {
-        const probe = await supabase.from('account_links').select('user_id',{head:true}).limit(1);
-        if (probe.error || !process.env.JWT_SECRET?.trim()) throw Error('Configuration incomplete');
+        if (!probe || probe.error || !process.env.JWT_SECRET?.trim() || !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) throw Error('Configuration incomplete');
       }
       ready = true;
-      console.log('[SafeHer DB] Hydrated from Supabase');
+      console.log('[SafeHer DB] Hydrated from Supabase. Startup', Math.round(process.uptime()*1000), 'ms');
     }
   } catch { console.warn('[SafeHer DB] Restore unavailable'); }
   if (!ready) {
     console.warn('[SafeHer DB] Waiting for required data');
-    setTimeout(restore, 10000).unref();
+    setTimeout(restore, Math.min(30000, 1500 * 2 ** retries++)).unref();
   }
 }
 
@@ -389,6 +395,12 @@ function start() {
     console.log(`[SafeHer Backend] Real-time WebSockets initialized.`);
   });
 
+  // Start I/O and bind the port before indexing the local map extract.
+  mapsReady = new Promise(resolve => setImmediate(() => {
+    loadSupportIndex();
+    try { resolve(loadCityRouter()); }
+    catch { console.warn('[routes] Regional graph unavailable'); resolve(); }
+  }));
   void restore();
 }
 
