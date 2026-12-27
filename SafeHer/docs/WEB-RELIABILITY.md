@@ -48,3 +48,17 @@ Use current Chrome and Safari on real devices with the live HTTPS origin. Record
 4. Choose each travel mode. Compare three priorities, inspect overlap notices, select a route, start directions and check spoken maneuvers and progress. Move off route in a safe place. Toggle airplane mode and restore the network. Confirm one successful reroute after consecutive accurate deviations. Cancel and ensure speech stops. Repeat to a mapped endpoint and check arrival.
 5. In a controlled environment only, use practice mode without opening external messaging. Check the separate sharing watch and confirmation on Stop Sharing. Confirm the link cannot reopen. No real emergency or recipient contact is required.
 6. On a slow network, check recovery and the offline banner. Test private browsing after a genuine idle period once. Record gateway wait separately from frontend rendering and avoid repeat uptime traffic.
+
+### Reproducible release checks
+
+From SafeHer, run the two commands below with the full tested Git revision. Use Node 22+ and a trusted HTTPS connection. The first checks the release and disabled messaging gates. The second is a one-time functional sample across the six mapped cities. It makes two readiness reads, six Nearby reads and eighteen route reads. It uses fixed public map points. Do not schedule this against the production service or use personal locations.
+
+```bash
+revision=$(git rev-parse HEAD)
+node scripts/verify-release.mjs "$revision"
+node scripts/verify-coverage.mjs "$revision"
+```
+
+Compare the returned date and counts to the extract being released. Changes in map data may change results. Review fewer paths and missing comparison data individually. Never fill a missing path or Metro count to make a test pass. An identical street layout can legitimately serve multiple priorities. Sample times include network overhead and can differ on other devices. A successful run does not establish whole-city coverage, device accuracy or safe travel.
+
+The December 27, 2026 release check on 60b81ac returned three distinct paths for all 18 samples. Median API latency was 423 ms for routes and 219 ms for Nearby. The slowest samples were 1,448 ms and 347 ms respectively. No Metro stations appeared within the sampled radii in Coimbatore and Madurai. One recorded Node startup took 6.66 seconds versus 9.40 seconds before moving map preparation into the build. Neither time includes the hosting platform's full idle wake-up.

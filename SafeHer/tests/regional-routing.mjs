@@ -1,5 +1,6 @@
 // Exercise the release image's real OSM data with no provider traffic.
 // Run node server/src/osm/prepare.js, then PREPARED_MAPS=1 node tests/regional-routing.mjs
+import { trips as cities } from './regional-trips.mjs';
 import assert from 'node:assert/strict';
 import {cityCoverage,cityRoutes,loadCityRouter} from '../server/src/osm/city-router.js';
 import {loadSupportIndex,supportCoverage} from '../server/src/osm/regional.js';
@@ -8,14 +9,6 @@ import {localPlaces} from '../server/src/osm/local-places.js';
 import {fresh} from '../server/src/osm/regions.js';
 
 globalThis.fetch = async () => { throw Error('Remote calls forbidden'); };
-const cities = [
-  ['Chennai',[13.085,80.211],[13.0827,80.2707]],
-  ['Bengaluru',[12.9716,77.5946],[12.9767,77.5713]],
-  ['Hyderabad',[17.385,78.4867],[17.4126,78.4601]],
-  ['Coimbatore',[11.0168,76.9558],[10.9966,76.9675]],
-  ['Madurai',[9.9252,78.1198],[9.9177,78.1035]],
-  ['Kochi',[9.9816,76.2999],[9.9675,76.2891]]
-];
 assert.equal(fresh('invalid'),false);
 assert.equal(fresh(new Date(Date.now()-91*86400000).toISOString()),false);
 loadSupportIndex();
