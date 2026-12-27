@@ -93,34 +93,55 @@ export function appBaseUrl() {
   return (process.env.APP_BASE_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:10000').replace(/\/+$/, '');
 }
 
+// A transient SMTP failure is worth retrying (temporary 4xx reply, or a
+// connection-level problem). A permanent failure (5xx, bad recipient) is not —
+// retrying it only delays the uniform response and wastes the connection.
+const MAIL_MAX_RETRIES = Math.max(0, Number(process.env.MAIL_MAX_RETRIES || 2));
+function isTransientMailError(err) {
+  const rc = Number(err?.responseCode);
+  if (Number.isFinite(rc) && rc > 0) return rc >= 400 && rc < 500; // 4xx transient, 5xx permanent
+  const CONN = new Set(['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'ECONNRESET', 'EDNS', 'EAI_AGAIN', 'EPIPE']);
+  return CONN.has(err?.code); // no SMTP reply ⇒ only retry known connection errors
+}
+
 // Send an email. Returns { sent: boolean, skipped?: boolean }. Never throws for
 // an unconfigured mailer (the caller's uniform response must not change); a real
-// send error is logged and surfaced as sent:false.
+// send error is logged (code only — never the recipient or body) and surfaced
+// as sent:false. Transient failures are retried a bounded number of times.
 export async function sendMail({ to, subject, text, html }) {
   if (!configured || !transporter) {
     console.warn('[Mailer] Skipped (SMTP not configured):', subject);
     return { sent: false, skipped: true };
   }
-  try {
-    const info = await transporter.sendMail({ from: FROM, to, subject, text, html });
-    if (devInbox) {
-      // Nothing left the server. Capture the link in memory ONLY so the flow can
-      // be verified locally; keep just the last few so this can't grow without
-      // bound. The link/token is deliberately NOT logged — the log records only
-      // that a simulated message was captured, with the recipient masked.
-      const link = extractLink(text);
-      devMessages.push({ to, subject, link, at: new Date().toISOString() });
-      if (devMessages.length > 20) devMessages.shift();
-      console.log(`[Mailer:dev-inbox] captured "${subject}" for ${maskRecipient(to)} (link withheld; use recentDevMail()).`);
-      return { sent: true, simulated: true };
+  let lastErr;
+  for (let attempt = 0; attempt <= MAIL_MAX_RETRIES; attempt++) {
+    try {
+      const info = await transporter.sendMail({ from: FROM, to, subject, text, html });
+      if (devInbox) {
+        // Nothing left the server. Capture the link in memory ONLY so the flow can
+        // be verified locally; keep just the last few so this can't grow without
+        // bound. The link/token is deliberately NOT logged — the log records only
+        // that a simulated message was captured, with the recipient masked.
+        const link = extractLink(text);
+        devMessages.push({ to, subject, link, at: new Date().toISOString() });
+        if (devMessages.length > 20) devMessages.shift();
+        console.log(`[Mailer:dev-inbox] captured "${subject}" for ${maskRecipient(to)} (link withheld; use recentDevMail()).`);
+        return { sent: true, simulated: true };
+      }
+      // Each transactional message has one recipient. SMTP acceptance is not proof of inbox delivery.
+      if (!info?.accepted?.length) return { sent: false, error: 'Delivery unavailable.' };
+      return attempt > 0 ? { sent: true, retries: attempt } : { sent: true };
+    } catch (err) {
+      lastErr = err;
+      if (attempt < MAIL_MAX_RETRIES && isTransientMailError(err)) {
+        await new Promise(r => setTimeout(r, Math.min(2000, 200 * (attempt + 1))));
+        continue; // retry the transient failure
+      }
+      break; // permanent failure, or retries exhausted
     }
-    // Each transactional message has one recipient. SMTP acceptance is not proof of inbox delivery.
-    if (!info?.accepted?.length) return { sent: false, error: 'Delivery unavailable.' };
-    return { sent: true };
-  } catch (err) {
-    console.warn('[Mailer] Send failed:', err.code || 'transport');
-    return { sent: false, error: 'Delivery unavailable.' };
   }
+  console.warn('[Mailer] Send failed:', lastErr?.code || lastErr?.responseCode || 'transport');
+  return { sent: false, error: 'Delivery unavailable.' };
 }
 
 // --- Message builders (plain, link-based; no tracking, no third-party pixels) -
