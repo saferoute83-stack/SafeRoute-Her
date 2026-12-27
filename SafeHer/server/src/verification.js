@@ -3,7 +3,23 @@ import { appBaseUrl, isMailerConfigured, sendMail, verifyEmailEmail } from './ma
 
 // Activate only after receiving a real test link and checking the signed-out flow.
 export const verificationRequired = () => process.env.REQUIRE_EMAIL_VERIFICATION === 'true';
-export const needsVerification = user => verificationRequired() && user.email_verified !== true;
+
+// Lockout protection for existing accounts. Set VERIFICATION_REQUIRED_AFTER to an
+// ISO timestamp (the moment enforcement is switched on); accounts created BEFORE
+// it are grandfathered and never blocked, so only new sign-ups must verify.
+//   - unset / unparseable cutoff  → enforce for every unverified account (back-compat)
+//   - cutoff set, account older    → grandfathered (never locked out)
+//   - cutoff set, age unknown      → grandfathered (fail safe: never lock a user out)
+function enforcedForAccount(user) {
+  const cutoff = Date.parse(process.env.VERIFICATION_REQUIRED_AFTER || '');
+  if (!Number.isFinite(cutoff)) return true;
+  const created = Date.parse(user?.created_at || '');
+  if (!Number.isFinite(created)) return false;
+  return created >= cutoff;
+}
+
+export const needsVerification = user =>
+  verificationRequired() && user?.email_verified !== true && enforcedForAccount(user);
 
 const cooldown = new Map();
 const delay = 60_000;

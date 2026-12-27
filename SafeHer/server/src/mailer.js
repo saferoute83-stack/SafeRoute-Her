@@ -23,6 +23,14 @@ const {
 
 let transporter = null;
 let configured = false;
+let devInbox = false;
+
+// Simulated inbox: a non-production transport that NEVER opens a connection or
+// sends real email. Enable with MAIL_DEV_INBOX=true (ignored in production and
+// whenever real SMTP_* are set). It lets the full register → link → verify flow
+// be exercised end-to-end with the link captured ONLY in this in-memory buffer
+// (retrievable via recentDevMail()); the link/token is never written to logs.
+const devMessages = [];
 
 if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS) {
   const port = Number(SMTP_PORT);
@@ -40,12 +48,42 @@ if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS) {
   } catch (err) {
     console.warn('[Mailer] SMTP configuration failed:', err.message);
   }
+} else if (process.env.MAIL_DEV_INBOX === 'true' && process.env.NODE_ENV !== 'production') {
+  // nodemailer's jsonTransport serialises the message instead of sending it.
+  transporter = nodemailer.createTransport({ jsonTransport: true });
+  configured = true;
+  devInbox = true;
+  console.warn('[Mailer] SIMULATED dev inbox enabled (MAIL_DEV_INBOX) — NO real email is sent; links are kept in memory only (recentDevMail), never logged.');
 } else {
   console.warn('[Mailer] SMTP not configured — auth emails will not be delivered until SMTP_* env vars are set.');
 }
 
 export function isMailerConfigured() {
   return configured;
+}
+
+// True when email is "configured" only via the simulated dev inbox (no real
+// delivery). Callers/UX can use this to say verification is simulated, not real.
+export function isMailerSimulated() {
+  return devInbox;
+}
+
+// The most recent simulated messages (newest last), for local verification and
+// tests. Empty unless the dev inbox is enabled. Never populated in production.
+export function recentDevMail() {
+  return devMessages.slice();
+}
+
+// Pull the link out of a plain-text email body (reset / verify / email-change).
+function extractLink(text) {
+  const m = String(text || '').match(/https?:\/\/\S+/);
+  return m ? m[0] : '';
+}
+
+// Mask a recipient for logs: p***@domain.com (never log a raw address).
+function maskRecipient(email) {
+  const [user, domain] = String(email || '').split('@');
+  return domain ? `${(user || '').slice(0, 1)}***@${domain}` : '***';
 }
 
 const FROM = SMTP_FROM || 'SafeHer Route <no-reply@safeher.local>';
@@ -65,6 +103,17 @@ export async function sendMail({ to, subject, text, html }) {
   }
   try {
     const info = await transporter.sendMail({ from: FROM, to, subject, text, html });
+    if (devInbox) {
+      // Nothing left the server. Capture the link in memory ONLY so the flow can
+      // be verified locally; keep just the last few so this can't grow without
+      // bound. The link/token is deliberately NOT logged — the log records only
+      // that a simulated message was captured, with the recipient masked.
+      const link = extractLink(text);
+      devMessages.push({ to, subject, link, at: new Date().toISOString() });
+      if (devMessages.length > 20) devMessages.shift();
+      console.log(`[Mailer:dev-inbox] captured "${subject}" for ${maskRecipient(to)} (link withheld; use recentDevMail()).`);
+      return { sent: true, simulated: true };
+    }
     // Each transactional message has one recipient. SMTP acceptance is not proof of inbox delivery.
     if (!info?.accepted?.length) return { sent: false, error: 'Delivery unavailable.' };
     return { sent: true };
