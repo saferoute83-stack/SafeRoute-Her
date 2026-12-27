@@ -140,6 +140,8 @@ async function exercise(browser, width, height, dark) {
   await page.getByText(/Step 2 of 3/).waitFor();
   page.on('dialog', d => d.accept());
   await button('End Navigation').click();
+  // This is a new trip. Supply a fresh fixture fix even on slow test machines.
+  await page.context().setGeolocation({latitude:13.08,longitude:80.27,accuracy:8});
   await button('Find Routes').waitFor();
   assert.ok(await mode('Walk').isChecked());
   assert.equal(await dest.inputValue(),'Tower Park');
@@ -175,6 +177,8 @@ async function exercise(browser, width, height, dark) {
   same = false;
   pair = true;
   await button('End Navigation').click();
+  // This is a new trip. Supply a fresh fixture fix even on slow test machines.
+  await page.context().setGeolocation({latitude:13.08,longitude:80.27,accuracy:8});
   await button('Find Routes').click();
   await popup.getByText('Safest and Fastest follow the same path.').waitFor();
   assert.equal(await cards.nth(0).getByText('Same path as Fastest').count(),1);

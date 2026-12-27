@@ -17,7 +17,7 @@ export function PrivacyInfo() {
       </section>
       <section>
         <h3 className="mb-1 font-bold text-slate-900">Maps and search</h3>
-        <p>Allow location access for nearby places or set a starting point manually. Place suggestions send search text and an approximate area to Photon. OpenStreetMap and map providers process the areas you view. Geocoding and routing providers receive locations you select. A support score reflects mapped facilities and cannot guarantee safety. You can change location access in your browser or device settings.</p>
+        <p>Allow location access for nearby places or set a starting point manually. When a search area is available, SafeHer checks its local map index first. If this gives no timely match, Photon can receive the typed text and approximate area. OpenStreetMap and map providers process the areas you view. Geocoding and routing providers receive locations you select. A support score reflects mapped facilities and cannot guarantee safety. You can change location access in your browser or device settings.</p>
         <p className="mt-2">Saving a route stores both endpoints and your travel mode. You can manage saved places, recent searches and completed trips in My routes &amp; places. Search and trip history are optional. Turning either off clears the corresponding history.</p>
       </section>
       <section>

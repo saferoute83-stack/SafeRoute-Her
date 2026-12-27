@@ -69,6 +69,7 @@ jobs:
           server_pid=$!
           trap 'kill "$server_pid" || true' EXIT
           curl --silent --fail --retry 6 --retry-connrefused "$APP" > /dev/null
+          AXE=1 node tests/web-admin.cjs
           node tests/web-account.cjs
           node tests/web-travel.cjs
           node tests/navigation-ui.cjs

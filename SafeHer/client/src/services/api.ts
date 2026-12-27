@@ -792,15 +792,17 @@ export const api = {
 
   // --- Admin API (requires an admin/super_admin token) ---
   admin: {
-    async getMetrics(): Promise<any> {
-      const res = await fetch(`${API_BASE}/admin/metrics`, { headers: authHeaders(false) });
+    async getMetrics(signal?: AbortSignal): Promise<any> {
+      const res = await fetch(`${API_BASE}/admin/metrics`, { headers: authHeaders(false), signal, cache:"no-store" });
       const data = await res.json();
-      return res.ok && data.success ? data.metrics : null;
+      if (!res.ok || !data.success || !data.metrics) throw new Error('Admin data unavailable');
+      return data.metrics;
     },
-    async getUsers(): Promise<any[]> {
-      const res = await fetch(`${API_BASE}/admin/users`, { headers: authHeaders(false) });
+    async getUsers(signal?: AbortSignal): Promise<any[]> {
+      const res = await fetch(`${API_BASE}/admin/users`, { headers: authHeaders(false), signal, cache:"no-store" });
       const data = await res.json();
-      return res.ok && data.success ? data.users : [];
+      if (!res.ok || !data.success || !Array.isArray(data.users)) throw new Error('Admin data unavailable');
+      return data.users;
     },
     async setUserStatus(id: string, status: string) {
       const res = await fetch(`${API_BASE}/admin/users/${id}/status`, {
@@ -824,34 +826,40 @@ export const api = {
       if (!res.ok || !data.success) throw new Error(data.error || 'Could not delete user');
       return data;
     },
-    async getFacilities(): Promise<Facility[]> {
-      const res = await fetch(`${API_BASE}/admin/facilities`, { headers: authHeaders(false) });
+    async getFacilities(signal?: AbortSignal): Promise<Facility[]> {
+      const res = await fetch(`${API_BASE}/admin/facilities`, { headers: authHeaders(false), signal, cache:"no-store" });
       const data = await res.json();
-      return res.ok && data.success ? data.facilities : [];
+      if (!res.ok || !data.success || !Array.isArray(data.facilities)) throw new Error('Admin data unavailable');
+      return data.facilities;
     },
     async deleteFacility(id: string) {
-      await fetch(`${API_BASE}/admin/facilities/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+      const response = await fetch(`${API_BASE}/admin/facilities/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+      if (!response.ok || !(await response.json()).success) throw new Error('Could not remove this facility. Refresh and try again.');
     },
-    async getHealth(): Promise<any> {
-      const res = await fetch(`${API_BASE}/admin/health`, { headers: authHeaders(false) });
+    async getHealth(signal?: AbortSignal): Promise<any> {
+      const res = await fetch(`${API_BASE}/admin/health`, { headers: authHeaders(false), signal, cache:"no-store" });
       const data = await res.json();
-      return res.ok && data.success ? data.health : null;
+      if (!res.ok || !data.success || !data.health) throw new Error('Admin data unavailable');
+      return data.health;
     },
-    async getLogs(): Promise<any[]> {
-      const res = await fetch(`${API_BASE}/admin/logs`, { headers: authHeaders(false) });
+    async getLogs(signal?: AbortSignal): Promise<any[]> {
+      const res = await fetch(`${API_BASE}/admin/logs`, { headers: authHeaders(false), signal, cache:"no-store" });
       const data = await res.json();
-      return res.ok && data.success ? data.logs : [];
+      if (!res.ok || !data.success || !Array.isArray(data.logs)) throw new Error('Admin data unavailable');
+      return data.logs;
     },
-    async getAudit(): Promise<any[]> {
-      const res = await fetch(`${API_BASE}/admin/audit`, { headers: authHeaders(false) });
+    async getAudit(signal?: AbortSignal): Promise<any[]> {
+      const res = await fetch(`${API_BASE}/admin/audit`, { headers: authHeaders(false), signal, cache:"no-store" });
       const data = await res.json();
-      return res.ok && data.success ? data.auditLogs : [];
+      if (!res.ok || !data.success || !Array.isArray(data.auditLogs)) throw new Error('Admin data unavailable');
+      return data.auditLogs;
     },
     // Announcements management
-    async listAnnouncements(): Promise<Announcement[]> {
-      const res = await fetch(`${API_BASE}/admin/announcements`, { headers: authHeaders(false) });
+    async listAnnouncements(signal?: AbortSignal): Promise<Announcement[]> {
+      const res = await fetch(`${API_BASE}/admin/announcements`, { headers: authHeaders(false), signal, cache:"no-store" });
       const data = await res.json();
-      return res.ok && data.success ? data.announcements : [];
+      if (!res.ok || !data.success || !Array.isArray(data.announcements)) throw new Error('Admin data unavailable');
+      return data.announcements;
     },
     async createAnnouncement(payload: { title: string; body: string; severity: string }): Promise<Announcement> {
       const res = await fetch(`${API_BASE}/admin/announcements`, {
