@@ -1,19 +1,30 @@
+import { readFileSync } from 'node:fs';
 import { parentPort } from 'node:worker_threads';
 import { readGraph, streetRoutes } from './streets.js';
+import { loadSupportIndex, supportCells } from './regional.js';
+import { checkHeader, fresh, mapFile, prepared, regions } from './regions.js';
 
-const graph = readGraph();
-const support = new Set();
-parentPort.postMessage({bounds:graph.bounds, date:graph.date});
-parentPort.on('message', ({ id, start, end, mode, locations }) => {
-  if (locations) {
-    for (const [y,x] of locations) {
-      // Nearby support influences candidate generation. The exact corridor
-      // distance and score are recalculated separately for each returned path.
-      for (let i=-2; i<=2; i++) for (let j=-2; j<=2; j++)
-        support.add((Math.floor(y*1000)+i)*100000 + Math.floor(x*1000)+j);
-    }
-    return;
-  }
-  try { parentPort.postMessage({ id, routes:streetRoutes(graph,start,end,mode,support) }); }
-  catch { parentPort.postMessage({ id, routes:[] }); }
+let current;
+if (!prepared) loadSupportIndex();
+
+function load(region) {
+  if (!Object.hasOwn(regions,region)) throw Error('Unknown city');
+  current = undefined;
+  const file = region.toLowerCase()+'.bin';
+  const graph = readGraph(mapFile(prepared ? 'prepared/'+file : file+'.gz'));
+  checkHeader(region, graph);
+  const support = prepared
+    ? new Set(JSON.parse(readFileSync(mapFile('prepared/'+region.toLowerCase()+'.cells'))))
+    : supportCells(graph.bounds);
+  current = {region,graph,support};
+}
+
+parentPort.on('message', ({id,start,end,mode,region,deadline,hasSupport}) => {
+  let routes = [];
+  try {
+    if (Date.now() < deadline && current?.region !== region) load(region);
+    if (Date.now() < deadline && current?.region === region && fresh(current.graph.date))
+      routes = streetRoutes(current.graph,start,end,mode,hasSupport ? current.support : undefined);
+  } catch { console.warn('[routes] Regional search unavailable'); }
+  parentPort.postMessage({id,routes});
 });

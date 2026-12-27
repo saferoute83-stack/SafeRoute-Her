@@ -5,3 +5,4 @@ client/node_modules
 .github
 *.log
 scratch/
+server/src/osm/data/prepared

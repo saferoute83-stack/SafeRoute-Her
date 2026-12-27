@@ -1856,10 +1856,10 @@ function deserializeNotification(row) {
 // Reads are independent. Wait for a complete set of critical tables before
 // publishing anything so a failed boot followed by retry cannot resurrect a
 // stopped share. Each page has a deadline and a stable sort key.
-async function loadPages(table, key, filter = q => q) {
+async function loadPages(table, key, filter = q => q, columns = '*') {
   const rows = [];
   while (true) {
-    const {data,error} = await filter(supabase.from(table).select('*'))
+    const {data,error} = await filter(supabase.from(table).select(columns))
       .order(key).range(rows.length,rows.length + 499).abortSignal(AbortSignal.timeout(12000));
     if (error || !Array.isArray(data)) throw Error('Invalid page');
     rows.push(...data);
@@ -1885,7 +1885,7 @@ export async function hydrateFromSupabase() {
     await Promise.all([
       loadPages('users','id'),
       loadPages('share_sessions','token', q => q.eq('active',true).gt('expires_at',new Date().toISOString())),
-      loadPages('user_personalization','user_id'),
+      loadPages('user_personalization','user_id',undefined,'user_id,data'),
       loadPages('notifications','id').catch(() => null),
       readTable('announcements',supabase.from('announcements').select('*')),
       readTable('nearby_facilities',supabase.from('nearby_facilities').select('*')),

@@ -8,7 +8,8 @@ import { haversineMeters } from './geo.js';
 export const modeBits = { walk: 1, two_wheeler: 2, car: 4 };
 
 export function readGraph(file = new URL('./data/chennai.bin.gz', import.meta.url)) {
-  const raw = gunzipSync(readFileSync(file));
+  const bytes = readFileSync(file);
+  const raw = String(file).endsWith('.gz') ? gunzipSync(bytes) : bytes;
   const header = raw.readUInt32LE(0) + 4;
   const meta = JSON.parse(raw.toString('utf8', 4, header));
   const { nodes, turns } = meta;
@@ -20,7 +21,8 @@ export function readGraph(file = new URL('./data/chennai.bin.gz', import.meta.ur
     if (!restrictions.has(from)) restrictions.set(from, []);
     restrictions.get(from).push({at,to,modes,only});
   }
-  return { ...meta, coords, offsets, edges, restrictions };
+  const lngScale = .1112 * Math.cos((meta.bounds[0]+meta.bounds[2])*Math.PI/360);
+  return { ...meta, lngScale, coords, offsets, edges, restrictions };
 }
 
 export function allowedTurn(graph, node, from, to, mode) {
@@ -58,10 +60,10 @@ function pop(queue) {
 }
 
 // Local projection for search only. Final distance uses the actual path.
-const metres = (dy,dx) => Math.sqrt((dy * .1112) ** 2 + (dx * .1083) ** 2);
+const metres = (g,dy,dx) => Math.sqrt((dy * .1112) ** 2 + (dx * g.lngScale) ** 2);
 const point = (g,id) => [g.coords[id*2] / 1e6, g.coords[id*2+1] / 1e6];
 function delta(g,a,b) {
-  return metres(g.coords[a*2]-g.coords[b*2], g.coords[a*2+1]-g.coords[b*2+1]);
+  return metres(g,g.coords[a*2]-g.coords[b*2], g.coords[a*2+1]-g.coords[b*2+1]);
 }
 function nearest(g,[lat,lon],mode) {
   const y = lat*1e6, x = lon*1e6;
@@ -70,7 +72,7 @@ function nearest(g,[lat,lon],mode) {
   for (let i=0; i<g.nodes; i++) {
     const dy = g.coords[2*i]-y;
     if (Math.abs(dy) > 1600) continue;
-    const d = metres(dy,g.coords[2*i+1]-x);
+    const d = metres(g,dy,g.coords[2*i+1]-x);
     if (d > max) continue;
     for (let k=g.offsets[i]; k<g.offsets[i+1]; k++) {
       if (g.edges[3*k+2] & mode) { options.push({id:i,d}); break; }
@@ -128,7 +130,7 @@ function describe(g, path, mode) {
   const coordinates = path.nodes.map(n=>point(g,n));
   const steps = [];
   let length = 0, seconds = 0, lastStreet = '';
-  const heading = (a,b) => Math.atan2((b[1]-a[1])*.974,b[0]-a[0])*180/Math.PI;
+  const heading = (a,b) => Math.atan2((b[1]-a[1])*g.lngScale/.1112,b[0]-a[0])*180/Math.PI;
   for (let i=0; i<path.edges.length; i++) {
     const a = coordinates[i], b = coordinates[i+1];
     const flags = g.edges[path.edges[i]+2];
@@ -161,7 +163,7 @@ export function streetRoutes(g,start,end,modeName,support=new Set()) {
   if (!starts.length || !ends.length || starts[0].id === ends[0].id) return [];
   const used = new Set();
   // If a point is on an isolated path, try the next closest accessible street.
-  for (const [i,j] of [[0,0],[0,1],[1,0],[1,1],[2,2]]) {
+  for (const [i,j] of [[0,0],[0,1],[1,0],[1,1],[2,0],[0,2],[2,2]]) {
     const a=starts[i], b=ends[j];
     if (!a || !b || a.id === b.id) continue;
     const paths = [];

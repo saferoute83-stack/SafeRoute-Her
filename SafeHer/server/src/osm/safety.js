@@ -164,7 +164,9 @@ export function dedupeById(facilities) {
 
 // Pick the safest route (highest score; ties broken by shorter duration).
 export function rankBySafety(scored) {
-  return [...scored].sort((a, b) => (b.score - a.score) || (a.durationMin - b.durationMin));
+  return [...scored].sort((a, b) => (b.score - a.score) ||
+    ((a.durationSec ?? a.durationMin * 60) - (b.durationSec ?? b.durationMin * 60)) ||
+    ((a.distanceKm ?? 0) - (b.distanceKm ?? 0)));
 }
 
 export { haversineMeters };

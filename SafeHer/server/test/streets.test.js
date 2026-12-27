@@ -52,8 +52,15 @@ test('a metro entrance is not a station, and named way/point duplicates count on
   const results=parseElements([
     {type:'node',id:1,lat:13,lon:80,tags:{railway:'subway_entrance'}},
     {type:'node',id:2,lat:13,lon:80,tags:{station:'subway',name:'Main'}},
-    {type:'way',id:3,center:{lat:13.00001,lon:80},tags:{railway:'station',subway:'yes',name:'Main'}},
+    {type:'way',id:3,center:{lat:13.00001,lon:80},tags:{railway:'station',subway:'yes',name:'Main Metro Station'}},
     {type:'node',id:4,lat:13,lon:80,tags:{healthcare:'pharmacy'}}
   ]);
   assert.deepEqual(results.map(r=>r.category),['Metro','Pharmacies']);
+});
+
+test('tied support scores use precise travel times then distance',async()=>{
+  const { rankBySafety } = await import('../src/osm/safety.js');
+  const all = [{score:51,durationSec:629,distanceKm:2},{score:51,durationSec:612,distanceKm:3},
+    {score:51,durationSec:612,distanceKm:2.8}];
+  assert.deepEqual(rankBySafety(all),[all[2],all[1],all[0]]);
 });

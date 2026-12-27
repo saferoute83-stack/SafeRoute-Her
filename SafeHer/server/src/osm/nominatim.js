@@ -5,6 +5,7 @@
 
 import { TtlCache } from './cache.js';
 import { fetchJson } from './http.js';
+import { haversineMeters } from './geo.js';
 import { photonPlaces } from './photonPlaces.js';
 
 const NOMINATIM_URL = (process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org').replace(/\/$/, '');
@@ -79,7 +80,9 @@ export async function reverseGeocode(lat, lng) {
     let p;
     try {
       p = await lookup(`${NOMINATIM_URL}/reverse?${params}`);
-      if (!p?.display_name || !(Math.abs(Number(p.lat)) <= 90 && Math.abs(Number(p.lon)) <= 180))
+      if (!p?.display_name || p.lat == null || p.lon == null ||
+          !(Math.abs(Number(p.lat)) <= 90 && Math.abs(Number(p.lon)) <= 180) ||
+          haversineMeters(lat,lng,Number(p.lat),Number(p.lon)) > 300)
         throw Error('Invalid reverse response');
     } catch {
       return photonPlaces(null,[Number(lat),Number(lng)],1);

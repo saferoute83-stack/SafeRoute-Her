@@ -64,3 +64,10 @@ test('a public provider rate limit pauses both directions without issuing more l
   assert.equal((await api.reverseGeocode(13.08,80.21)).city,'Chennai');
   assert.equal(attempts,1);
 });
+
+test('a distant primary reverse label is discarded in favour of a nearby point',async t=>{
+  t.mock.method(globalThis,'fetch',async href => new URL(href).hostname==='primary.invalid'
+    ? Response.json({display_name:'Far away',lat:'12',lon:'79',address:{city:'Distant'}})
+    : Response.json({features:[point(80.22,13.085)]}));
+  assert.equal((await reverseGeocode(13.085,80.22)).city,'Chennai');
+});

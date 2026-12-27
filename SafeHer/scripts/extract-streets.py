@@ -1,33 +1,68 @@
-"""Read Geofabrik southern India using pyosmium. Keep Chennai road geometry and access rules."""
+"""Stream public street geometry once for all selected regions using pyosmium."""
+from contextlib import ExitStack
 import json
+from pathlib import Path
 import sys
 
 import osmium
 
-bounds = (12.76, 79.99, 13.31, 80.36)
-def local(point):
-    return (point.location.valid() and bounds[0] <= point.lat <= bounds[2]
-            and bounds[1] <= point.lon <= bounds[3])
+regions = json.loads((Path(__file__).resolve().parents[1] / 'server/src/osm/regions.json').read_text())
 
-def write(*record):
-    print(json.dumps(record, ensure_ascii=False, separators=(',', ':')))
+def inside(y, x, box):
+    return box[0] <= y <= box[2] and box[1] <= x <= box[3]
 
-reader = osmium.io.Reader(sys.argv[1], osmium.osm.NOTHING)
-write('header', bounds, reader.header().get('osmosis_replication_timestamp'))
-reader.close()
-source = osmium.FileProcessor(sys.argv[1]).with_locations('sparse_mem_array')
-ways = set()
-for item in source.with_filter(osmium.filter.KeyFilter('highway', 'barrier', 'restriction', 'type')):
-    if item.is_node():
-        if local(item) and ('barrier' in item.tags or item.tags.get('highway') == 'traffic_signals'):
-            write('point', item.id, dict(item.tags))
-    elif item.is_way():
-        if not item.nodes or not local(item.nodes[0]) or 'highway' not in item.tags:
+def extract(source_path, outputs):
+    def write(city, *record):
+        print(json.dumps(record, ensure_ascii=False, separators=(',', ':')), file=outputs[city])
+
+    reader = osmium.io.Reader(source_path, osmium.osm.NOTHING)
+    date = reader.header().get('osmosis_replication_timestamp')
+    reader.close()
+    if not date:
+        raise ValueError('Missing OSM extract timestamp')
+    ways = {}
+    for city in outputs:
+        write(city, 'header', regions[city], date)
+    source = osmium.FileProcessor(source_path).with_locations('sparse_mem_array')
+    for item in source.with_filter(osmium.filter.KeyFilter('highway', 'barrier', 'restriction', 'type')):
+        if item.is_relation():
+            if item.tags.get('type') != 'restriction':
+                continue
+            affected = {ways[m.ref] for m in item.members if m.type == 'w' and m.ref in ways}
+            for city in affected:
+                write(city, 'turn', dict(item.tags), [[m.role, m.type, m.ref] for m in item.members])
             continue
-        if all(local(p) for p in item.nodes):
-            ways.add(item.id)
-            write('street', item.id, dict(item.tags), [
-                [p.ref, round(p.lat*1e6), round(p.lon*1e6)] for p in item.nodes])
-    elif item.is_relation() and item.tags.get('type') == 'restriction':
-        if any(m.type == 'w' and m.ref in ways for m in item.members):
-            write('turn', dict(item.tags), [[m.role, m.type, m.ref] for m in item.members])
+        if item.is_node():
+            if 'barrier' not in item.tags and item.tags.get('highway') != 'traffic_signals':
+                continue
+            first = item
+        elif item.is_way() and item.nodes and 'highway' in item.tags:
+            first = item.nodes[0]
+        else:
+            continue
+        if not first.location.valid():
+            continue
+        y, x = first.lat, first.lon
+        for city in outputs:
+            box = regions[city]
+            if not inside(y, x, box):
+                continue
+            if item.is_node():
+                write(city, 'point', item.id, dict(item.tags))
+            elif all(p.location.valid() and inside(p.lat, p.lon, box) for p in item.nodes):
+                ways[item.id] = city
+                write(city, 'street', item.id, dict(item.tags), [
+                    [p.ref, round(p.lat*1e6), round(p.lon*1e6)] for p in item.nodes])
+            break  # Regions are disjoint.
+
+if __name__ == '__main__':
+    if len(sys.argv) == 2:
+        extract(sys.argv[1], {'Chennai': sys.stdout})
+    else:
+        with ExitStack() as files:
+            requested = sys.argv[3:] or regions
+            outputs = {city: files.enter_context((Path(sys.argv[2]) / (city.lower()+'.ndjson')).open('w'))
+                       for city in requested if city in regions}
+            if len(outputs) != len(requested):
+                raise ValueError('Unknown or duplicate region')
+            extract(sys.argv[1], outputs)

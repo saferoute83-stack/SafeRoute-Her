@@ -34,7 +34,8 @@ import { announcementsRouter, notificationsRouter } from './routes/feed.js';
 import messagingRouter from './routes/messaging.js';
 import { setupSocketIO } from './socket.js';
 import { loadCityRouter, cityCoverage } from './osm/city-router.js';
-import { loadSupportIndex } from './osm/regional.js';
+import { streetFiles } from './osm/regions.js';
+import { loadSupportIndex, supportCoverage } from './osm/regional.js';
 import { db, hydrateFromSupabase, supabase } from './supabase.js';
 
 dotenv.config();
@@ -233,7 +234,7 @@ app.get('/api/ready', async (_req,res) => {
     commit: /^[a-f0-9]{40}$/.test(process.env.RENDER_GIT_COMMIT || '') ? process.env.RENDER_GIT_COMMIT : undefined,
     revision: process.env.RENDER_GIT_COMMIT?.slice(0,12) || null,
     modes: TRAVEL_MODES.filter(m => resolveMode(m).exact || cityCoverage()),
-    regionalRouting: cityCoverage()
+    regionalRouting: cityCoverage(), regionalSupport: supportCoverage()
   });
 });
 app.use('/api/auth', authLimiter, authRouter);
@@ -251,9 +252,9 @@ app.use('/api/sos', authenticate, createSosRouter());    // authenticated
 app.use('/api/share', createShareRouter(io));            // GET public (token), writes authenticated+owner (in-router)
 app.use('/api/messaging', messagingRouter);              // capabilities only, no automated sends
 
-// Make the two derived OSM databases available under the ODbL. No user data.
+// Make the derived OSM databases available under the ODbL. No user data.
 app.get('/map-data', (_req, res) => res.sendFile(path.resolve(__dirname, '../public/map-data.html')));
-for (const file of ['chennai.bin.gz','south-india.json.gz']) {
+for (const file of [...streetFiles,'south-india.json.gz']) {
   app.get('/map-data/' + file, (_req, res) => {
     res.set('Cache-Control', 'public, max-age=86400');
     res.download(path.resolve(__dirname, 'osm/data', file), file);
@@ -430,7 +431,7 @@ function start() {
       console.warn('[routes] Regional graph startup delayed');
       resolve();
     },10000);
-    try { Promise.resolve(loadCityRouter()).then(() => { clearTimeout(timer); resolve(); }); }
+    try { Promise.resolve(loadCityRouter()).catch(() => console.warn('[routes] Regional catalog unavailable')).then(() => { clearTimeout(timer); resolve(); }); }
     catch { clearTimeout(timer); console.warn('[routes] Regional graph unavailable'); resolve(); }
   }));
   void restore();

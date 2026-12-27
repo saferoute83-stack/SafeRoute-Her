@@ -60,7 +60,7 @@ router.get('/calculate', async (req, res) => {
   if (!travel.exact) return res.status(503).json({
     success: false, routingAvailable: false, mode: travel.mode, modeExact: false,
     modeApplied: null, routes: [], regionalRouting: cityCoverage(),
-    error: cityCoverage() ? 'No connected path found in the Chennai street network for these points.' :
+    error: cityCoverage() ? 'No connected local path for these points and travel mode.' :
       'No dedicated router configured for this travel mode.'
   });
 
@@ -163,7 +163,7 @@ router.get('/calculate', async (req, res) => {
   res.json({
     success: true,
     routingAvailable: true,
-    safetyAvailable, scoringPending:preview, regionalRouting:local.length ? cityCoverage() : null,
+    safetyAvailable, scoringPending:preview, regionalRouting:local.length ? cityCoverage(start,end) : null,
     corridorMeters: CORRIDOR_M,
     weights: getWeights(),
     disclaimer: SAFETY_DISCLAIMER,

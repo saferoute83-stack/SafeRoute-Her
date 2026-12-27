@@ -7,7 +7,7 @@ FROM node:22-alpine AS client
 WORKDIR /app/client
 # Install client deps (incl. dev deps: Vite + TypeScript are needed to build).
 COPY client/package*.json ./
-RUN npm install
+RUN npm ci
 COPY client/ ./
 # Same-origin web build (no VITE_API_BASE/VITE_SOCKET_URL needed — the server
 # serves this bundle, so relative "/api" and same-origin sockets are correct).
@@ -22,12 +22,14 @@ WORKDIR /app
 # Server production dependencies only.
 COPY server/package*.json ./server/
 WORKDIR /app/server
-RUN npm install --omit=dev
+RUN npm ci --omit=dev
 
 # App source + the built client. The server resolves ../../client/dist relative
 # to server/src, i.e. /app/client/dist, and serves it with an SPA fallback.
 WORKDIR /app
 COPY server/ ./server/
+RUN node server/src/osm/prepare.js
+ENV PREPARED_MAPS=1
 COPY --from=client /app/client/dist ./client/dist
 
 ENV NODE_ENV=production

@@ -155,4 +155,8 @@ def compile_graph(source, destination):
 
 if __name__ == '__main__':
     root = Path(__file__).resolve().parents[1]
-    compile_graph(sys.stdin, root / 'server/src/osm/data/chennai.bin.gz')
+    city = sys.argv[1].lower() if len(sys.argv) > 1 else 'chennai'
+    regions = json.loads((root / 'server/src/osm/regions.json').read_text())
+    if city not in {name.lower() for name in regions}:
+        raise ValueError('Unknown region')
+    compile_graph(sys.stdin, root / 'server/src/osm/data' / (city+'.bin.gz'))

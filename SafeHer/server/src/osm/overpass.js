@@ -125,8 +125,10 @@ export function parseElements(elements) {
 
     // Merge a named building and its POI, but keep unnamed places distinct.
     const name = (tags.name || tags['name:en'] || '').trim();
-    const identity = category + '/' + name.toLowerCase().replace(/\s+/g, ' ');
-    if (name) {
+    const normalized = name.normalize('NFKC').toLowerCase().replace(/[\p{P}\s]+/gu,' ').trim();
+    const identity = category + '/' + (category === 'Metro'
+      ? normalized.replace(/ (?:metro(?: station)?|subway station)$/, '') : normalized);
+    if (normalized) {
       const points = named.get(identity) || [];
       if (points.some(p => haversineMeters(lat,lng,p[0],p[1]) < (category === 'Metro' ? 160 : 35))) continue;
       points.push([lat,lng]);
