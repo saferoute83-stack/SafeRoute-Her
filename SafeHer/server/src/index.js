@@ -31,6 +31,7 @@ import { createShareRouter } from './routes/share.js';
 import authRouter from './routes/auth.js';
 import { createAdminRouter } from './routes/admin.js';
 import { announcementsRouter, notificationsRouter } from './routes/feed.js';
+import messagingRouter from './routes/messaging.js';
 import { setupSocketIO } from './socket.js';
 import { loadCityRouter, cityCoverage } from './osm/city-router.js';
 import { loadSupportIndex } from './osm/regional.js';
@@ -164,7 +165,9 @@ app.disable('x-powered-by');
 // later response.
 app.use(compression());
 app.use(cors({ origin: corsOrigin }));
-app.use(express.json({ limit: '1mb' }));
+// Keep the exact raw bytes so the messaging webhook can verify Meta's HMAC
+// signature (X-Hub-Signature-256) over the unmodified payload.
+app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
 
 // Rate limiting: a general API limiter plus a stricter limiter for auth routes
 // (brute-force and email-bombing protection). Limits are enforced
@@ -248,6 +251,7 @@ app.use('/api/geo', geoRouter);                          // public read (Nominat
 app.use('/api/live', createLiveRouter(io));              // GET public (share link), writes authenticated (in-router)
 app.use('/api/sos', authenticate, createSosRouter());    // authenticated
 app.use('/api/share', createShareRouter(io));            // GET public (token), writes authenticated+owner (in-router)
+app.use('/api/messaging', messagingRouter);              // webhook/config public, consent/send/status authenticated (in-router); simulated by default
 
 // Make the two derived OSM databases available under the ODbL. No user data.
 app.get('/map-data', (_req, res) => res.sendFile(path.resolve(__dirname, '../public/map-data.html')));
