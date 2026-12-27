@@ -1,6 +1,5 @@
 import { ScreenBoundary } from './components/ScreenBoundary';
 import { OfflineNotice } from './components/TravelStatus';
-import './theme.css';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ScreenType,
@@ -28,7 +27,6 @@ import { BottomNav } from './components/BottomNav';
 const AddContactModal = React.lazy(() => import('./components/AddContactModal').then(m => ({default:m.AddContactModal})));
 const EditProfileModal = React.lazy(() => import('./components/EditProfileModal').then(m => ({default:m.EditProfileModal})));
 
-import { IntroScreen } from './screens/IntroScreen';
 const SOSCenter = React.lazy(() => import('./screens/SOSCenter').then(m => ({default:m.SOSCenter})));
 
 const ContactsScreen = React.lazy(() => import('./screens/ContactsScreen').then(m => ({default:m.ContactsScreen})));
@@ -63,7 +61,6 @@ export const App: React.FC = () => {
     try { return !isAuthenticated && Boolean(localStorage.getItem(SESSION_KEY)); }
     catch { return false; }
   });
-  const [showIntro, setShowIntro] = useState(!isAuthenticated && !sessionExpired);
   const [currentScreen, setCurrentScreen] = useState<ScreenType>(isAuthenticated ? 'home' : 'auth');
   const role: UserRole = sessionUser?.role || 'user';
 
@@ -264,7 +261,6 @@ export const App: React.FC = () => {
     setLocationChoice('auto');
     setSessionUser(null);
     setSessionExpired(expired);
-    setShowIntro(false);
     setCurrentScreen('auth');
     setIsEditProfileModalOpen(false);
     setIsAddContactModalOpen(false);
@@ -387,8 +383,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if ((navigator as any).connection?.saveData || !navigator.onLine) return;
     if (isAuthenticated) void import('./components/LeafletMap').catch(()=>{});
-    else if (showIntro) void import('./screens/AuthScreen').catch(()=>{});
-  }, [isAuthenticated, showIntro]);
+  }, [isAuthenticated]);
 
   // Warm the two next map screens only after login and the first render.
   useEffect(() => {
@@ -464,11 +459,11 @@ export const App: React.FC = () => {
   // Announce screen changes and keep keyboard focus out of the previous tab.
   const main = useRef<HTMLElement>(null);
   useEffect(() => {
-    document.title = 'SafeHer Route · ' + (showIntro ? 'Welcome' : currentScreen === 'auth' ? 'Sign in' :
+    document.title = 'SafeHer Route · ' + (currentScreen === 'auth' ? 'Sign in' :
       currentScreen === 'sos' ? 'SOS' : currentScreen[0].toUpperCase() + currentScreen.slice(1));
     if (!document.querySelector('dialog[open]')) main.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
-  }, [currentScreen, showIntro]);
+  }, [currentScreen]);
 
   return (
     <div className="min-h-screen bg-[#fcfdfd] text-slate-800 font-sans antialiased relative selection:bg-brand-500 selection:text-white">
@@ -476,15 +471,15 @@ export const App: React.FC = () => {
       <SettingsDialog onSaved={openSaved} dialog={settingsDialog} currentScreen={currentScreen} onNavigate={setCurrentScreen} />
 
       {/* Desktop left sidebar (lg+), authenticated app only */}
-      {!showIntro && isAuthenticated && currentScreen !== 'auth' && (
+      {isAuthenticated && currentScreen !== 'auth' && (
         <Sidebar onOpenSettings={openSettings} currentScreen={currentScreen} onNavigate={setCurrentScreen} role={role} />
       )}
 
       {/* Content column — offset for the fixed sidebar on desktop */}
-      <div className={`flex flex-col min-h-screen ${!showIntro && isAuthenticated && currentScreen !== 'auth' ? 'lg:pl-64' : ''}`}>
+      <div className={`flex flex-col min-h-screen ${isAuthenticated && currentScreen !== 'auth' ? 'lg:pl-64' : ''}`}>
 
       {/* Top bar (authenticated app only) */}
-      {!showIntro && isAuthenticated && currentScreen !== 'auth' && (
+      {isAuthenticated && currentScreen !== 'auth' && (
         <Navbar
           currentScreen={currentScreen}
           onNavigate={setCurrentScreen}
@@ -504,7 +499,7 @@ export const App: React.FC = () => {
       <OfflineNotice />
 
       {/* Toast Notification Banner */}
-      {currentScreen !== 'auth' && !showIntro && notificationToast && (
+      {currentScreen !== 'auth' && notificationToast && (
         <div role="status" className="mx-3 my-2 sm:mx-auto bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-3 rounded-xl shadow-2xl border border-slate-700 animate-in fade-in slide-in-from-top-3 duration-200 flex items-center gap-2 max-w-xl">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
           <span>{notificationToast}</span>
@@ -519,10 +514,8 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Dynamic Screen View based on currentScreen */}
-      <main ref={main} id="web-main" tabIndex={-1} className={`flex-1 flex flex-col ${showIntro || currentScreen === 'auth' ? '' : 'pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0'}`}>
-        {!isAuthenticated && showIntro ? (
-          <IntroScreen onGetStarted={() => setShowIntro(false)} />
-        ) : !isAuthenticated || currentScreen === 'auth' ? (
+      <main ref={main} id="web-main" tabIndex={-1} className={`flex-1 flex flex-col ${currentScreen === 'auth' ? '' : 'pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0'}`}>
+        {!isAuthenticated || currentScreen === 'auth' ? (
           <React.Suspense fallback={<p role="status" className="p-6">Loading sign in…</p>}>
           <AuthScreen
             sessionExpired={sessionExpired}
@@ -749,7 +742,7 @@ export const App: React.FC = () => {
       </main>
 
       {/* Mobile bottom tab bar (authenticated app only; hidden on lg+) */}
-      {!showIntro && isAuthenticated && currentScreen !== 'auth' && (
+      {isAuthenticated && currentScreen !== 'auth' && (
         <BottomNav currentScreen={currentScreen} onNavigate={setCurrentScreen} />
       )}
       </div>{/* /content column */}

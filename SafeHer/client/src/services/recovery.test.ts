@@ -9,7 +9,7 @@ test('repeat visits recover gateway errors with bounded attempts and no private 
   const origin='https://site.invalid';
   vm.runInNewContext(readFileSync(new URL('../../public/recover.js',import.meta.url),'utf8'),{
     self:{location:{origin},navigator:{onLine:true},addEventListener:(_,fn)=>{listener=fn;}},
-    Response, setTimeout:fn=>fn(), fetch:async()=>{attempts++;return new Response('ok',{status});}
+    URL, Response, setTimeout:fn=>fn(), fetch:async()=>{attempts++;return new Response('ok',{status});}
   });
   const visit=async(path,method='GET',mode='navigate')=>{
     let answer;
@@ -45,4 +45,24 @@ test('cancellation prevents a second fetch and explicit provider outages do not 
   globalThis.fetch=async()=>{attempts++;return Response.json({error:'No router'},{status:503});};
   assert.equal((await readRequest('/api/routes')).status,503);
   assert.equal(attempts,2);
+});
+
+test('only same-origin hashed scripts and styles get one gateway retry', async () => {
+  let listener, attempts=0;
+  const origin='https://site.invalid';
+  vm.runInNewContext(readFileSync(new URL('../../public/recover.js',import.meta.url),'utf8'),{
+    self:{location:{origin},navigator:{onLine:true},addEventListener:(_,fn)=>{listener=fn;}},
+    URL, Response, setTimeout:fn=>fn(), fetch:async()=>new Response('',{status:++attempts%2 ? 504 : 200})
+  });
+  function request(url,destination='script') {
+    let answer;
+    listener({request:{url,destination,method:'GET',signal:{aborted:false}},respondWith(p){answer=p;}});
+    return answer;
+  }
+  assert.equal(await request('https://other.invalid/assets/App-12345678.js'),undefined);
+  assert.equal(await request(origin+'/assets/App-12345678.js?secret'),undefined);
+  assert.equal(await request(origin+'/api/abc-12345678.js'),undefined);
+  assert.equal((await request(origin+'/assets/App-12345678.js')).status,200);
+  assert.equal((await request(origin+'/assets/index-1xyz56_8.css','style')).status,200);
+  assert.equal(attempts,4);
 });

@@ -140,7 +140,8 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
             </p>
           )}
           {routeStatus.regionalRouting && <p className="mt-2 text-sm text-slate-700">
-            Walking and motorcycle coverage is limited to mapped streets in {routeStatus.regionalRouting.regions?.join(', ') || routeStatus.regionalRouting.region}. Try a nearby street entrance.
+            Walking and motorcycle routes need connected streets in the same supported area. Try a nearby street entrance.{' '}
+            <a href="/map-data" target="_blank" rel="noopener noreferrer" className="underline">View coverage</a>
           </p>}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button

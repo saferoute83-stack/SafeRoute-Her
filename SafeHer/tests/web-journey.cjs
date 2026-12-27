@@ -289,6 +289,9 @@ async function exercise(browser) {
   assert.equal(queries[2].startLat,'13.02');
   assert.equal(queries[1].startLat,'13.02');
   assert.equal(queries[1].destName,'Tower Park');
+  await move(13,80.02,100);
+  await page.getByText(/GPS accuracy is too low/).waitFor();
+  assert.equal(await page.locator('.arrival-check').count(),0);
   const journeyPosted = page.waitForResponse(r=>r.url().endsWith('/api/personalization/journeys'));
   await move(13,80.02);
   await page.getByText('Arrived',{exact:true}).waitFor();

@@ -26,6 +26,7 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
   const generation = useRef(0);
   const requesting = useRef(false);
   const hadConsent = useRef(false);
+  const resumePending = useRef(false);
   const watch = useRef<number | null>(null);
 
   const stop = useCallback(() => {
@@ -44,6 +45,8 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
 
   const locate = useCallback(() => {
     stop();
+    resumePending.current = document.hidden;
+    if (resumePending.current) return;
     const request = generation.current;
     requesting.current = true;
     const geo = navigator.geolocation;
@@ -94,7 +97,9 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
         if (precise && !readFix(position)) return requestFix(false);
         requesting.current = false;
         hadConsent.current = true;
+        if (document.hidden) { resumePending.current = true; return; }
         apply(position);
+        if (typeof geo.watchPosition !== 'function') return;
         watch.current = geo.watchPosition(apply, err => {
           if (generation.current !== request) return;
           if (err.code === 1) fail(1);
@@ -114,8 +119,13 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
   }, [stop]);
 
   useEffect(() => {
-    if (enabled) { if (autoLocate) locate(); }
-    else {
+    resumePending.current = false;
+    if (enabled && autoLocate) {
+      // Suppress the discarded mount under React StrictMode.
+      const timer = window.setTimeout(locate,0);
+      return () => { window.clearTimeout(timer); stop(); };
+    }
+    if (!enabled) {
       hadConsent.current = false;
       setOrigin(null);
       setNotice('');
@@ -151,6 +161,7 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
         if (watch.current === null && !requesting.current && !document.hidden) locate();
       } else {
         hadConsent.current = false;
+        resumePending.current = false;
         stop();
         setOrigin(prev => prev?.source === 'manual' ? prev : null);
         setLocating(false);
@@ -161,13 +172,14 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
       // Pause the foreground map watch while hidden. A deliberately active
       // SOS session owns a separate watch and remains untouched.
       if (document.hidden) {
-        if (watch.current !== null) stop();
+        if (requesting.current) resumePending.current = true;
+        if (watch.current !== null || requesting.current) stop();
         return;
       }
       // Some WebKit versions do not implement the geolocation permission
       // query. Only resume after an actual fix or an explicit grant.
       const granted = permission ? permission.state === 'granted' : hadConsent.current;
-      if (granted && !requesting.current && (watch.current === null ||
+      if ((granted || resumePending.current) && !requesting.current && (watch.current === null ||
           !latestTime.current || Date.now() - latestTime.current >= MAX_FIX_AGE)) locate();
     };
     void navigator.permissions?.query({name:'geolocation'}).then(status => {

@@ -23,6 +23,12 @@ WORKDIR /app
 COPY server/package*.json ./server/
 WORKDIR /app/server
 RUN npm ci --omit=dev
+# Compile public runtime dependencies once in the image. No server start,
+# database access, deployment credentials or user data at build time.
+ENV NODE_COMPILE_CACHE=/app/node-compile-cache
+RUN node --input-type=module -e "import {readFileSync} from 'node:fs'; \
+    const deps=Object.keys(JSON.parse(readFileSync('package.json')).dependencies); \
+    await Promise.all(deps.map(name => import(name)))"
 
 # App source + the built client. The server resolves ../../client/dist relative
 # to server/src, i.e. /app/client/dist, and serves it with an SPA fallback.

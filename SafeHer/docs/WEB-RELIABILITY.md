@@ -49,9 +49,12 @@ Use current Chrome and Safari on real devices with the live HTTPS origin. Record
 5. In a controlled environment only, use practice mode without opening external messaging. Check the separate sharing watch and confirmation on Stop Sharing. Confirm the link cannot reopen. No real emergency or recipient contact is required.
 6. On a slow network, check recovery and the offline banner. Test private browsing after a genuine idle period once. Record gateway wait separately from frontend rendering and avoid repeat uptime traffic.
 
+7. Choose a destination set back from a mapped road. Verify that the navigation distinguishes the road endpoint from arriving at the pin. Confirm that weak GPS at the pin does not finish a journey. Perform the test on foot in a familiar place or as a passenger.
+8. Test a partial street, regional spelling and postcode on each device. Confirm the resulting pin and compare a known local facility with an independent source. Do not place a call or send a message.
+
 ### Reproducible release checks
 
-From SafeHer, run the two commands below with the full tested Git revision. Use Node 22+ and a trusted HTTPS connection. The first checks the release and disabled messaging gates. The second is a one-time functional sample across the six mapped cities. It makes two readiness reads, six Nearby reads and eighteen route reads. It uses fixed public map points. Do not schedule this against the production service or use personal locations.
+From SafeHer, run the two commands below with the full tested Git revision. Use Node 22+ and a trusted HTTPS connection. The first checks the release and disabled messaging gates. The second is a one-time functional sample across the 28 mapped areas. It makes two readiness reads, 28 Nearby reads and 84 route reads. It uses fixed public map points. Do not schedule this against the production service or use personal locations.
 
 ```bash
 revision=$(git rev-parse HEAD)

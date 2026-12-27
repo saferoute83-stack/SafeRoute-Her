@@ -61,37 +61,30 @@ async function photon(query: string, near: Point | undefined, signal: AbortSigna
     .sort((a, b) => b.value - a.value).slice(0,5).map(item => item.place);
 }
 
-// Try dated nearby landmarks when Photon is unavailable or has no match.
-// A separate deadline leaves time for the local fallback inside the field timer.
+// Prefer a same-origin match. An external prefix lookup is only needed
+// outside local coverage, or if the local index is slow or unavailable.
 export async function suggestPlaces(query: string, near: Point | undefined, signal: AbortSignal) {
-  const remote = new AbortController();
-  const stop = () => remote.abort();
   if (signal.aborted) throw new Error('Search cancelled');
-  signal.addEventListener('abort',stop,{once:true});
-  const timer = setTimeout(stop,3500);
-  let failed = false;
-  try {
-    const rows = await photon(query,near,remote.signal);
-    if (rows.length || !near) return rows;
-  } catch (error) {
-    if (signal.aborted || !near) throw error;
-    failed = true;
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener('abort',stop);
-  }
-  if (near && !signal.aborted && query.length <= 120) {
+  if (near && query.length <= 120) {
     const base = (import.meta.env.VITE_API_BASE || '/api').replace(/\/+$/, '');
+    const local = new AbortController();
+    const stop = () => local.abort();
+    signal.addEventListener('abort',stop,{once:true});
+    const timer = setTimeout(stop,850);
     try {
-      const response = await fetch(base+'/geo/suggest',{method:'POST',signal,credentials:'omit',
-        headers:{'Content-Type':'application/json'},
+      const response = await fetch(base+'/geo/suggest',{method:'POST',signal:local.signal,
+        credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({q:query,lat:+near[0].toFixed(2),lng:+near[1].toFixed(2)})});
       if (response.ok) {
         const rows = (await response.json())?.results;
-        if (Array.isArray(rows) && rows.length) return rows as PlaceSuggestion[];
+        if (!signal.aborted && Array.isArray(rows) && rows.length) return rows as PlaceSuggestion[];
       }
-    } catch { /* preserve a valid empty response from the primary provider */ }
+    } catch { /* Try Photon while the query is current. */ }
+    finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort',stop);
+    }
   }
-  if (failed) throw new Error('Place suggestions unavailable');
-  return [];
+  if (signal.aborted) throw new Error('Search cancelled');
+  return photon(query,near,signal);
 }

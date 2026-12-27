@@ -103,6 +103,7 @@ async function exercise(browser, mobile) {
     await page.getByText(/No matching places/).waitFor({ state: 'hidden' });
     await end.fill('local metro');
     await page.getByRole('option',{name:/Local Metro Station/}).waitFor();
+    assert.ok(!queries.some(query=>query.q==='local metro'),'Local results avoid third-party keystrokes');
     await end.fill('closed');
     await page.getByText(/Suggestions unavailable/).waitFor();
   }

@@ -87,8 +87,8 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
   const distance = remaining == null ? activeRoute.distance_km.toFixed(1) + ' km'
     : remaining < 1000 ? remaining + ' m' : formatDistance(remaining);
   const instruction = nav.arrived ? 'You have arrived at your destination.' :
-    nav.offRoute ? nav.notice : step?.text || 'Directions unavailable';
-  const spokenCue = nav.arrived || nav.offRoute ? instruction :
+    nav.offRoute || nav.mappedEndOnly ? nav.notice : step?.text || 'Directions unavailable';
+  const spokenCue = nav.arrived || nav.offRoute || nav.mappedEndOnly ? instruction :
     guiding && step ? (nav.turnDistance ? 'In ' + nav.turnDistance + ', ' : '') + step.text : '';
   const approaching = Boolean(nav.turnDistance);
   useEffect(() => {

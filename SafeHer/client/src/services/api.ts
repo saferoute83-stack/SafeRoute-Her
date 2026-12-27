@@ -114,8 +114,8 @@ const API_BASE = (import.meta.env.VITE_API_BASE || '/api').replace(/\/+$/, '');
 // The signed JWT is saved at login (AuthScreen) under this key. Every call to a
 // protected endpoint must send it as `Authorization: Bearer <token>`, otherwise
 // the server replies 401 and the feature (contacts, SOS, sharing) silently fails.
-export const TOKEN_KEY = 'safeher_token';
-export const SESSION_KEY = 'safeher_user_session';
+import { TOKEN_KEY, SESSION_KEY } from './sessionKeys';
+export { TOKEN_KEY, SESSION_KEY };
 
 export class SessionExpiredError extends Error {
   constructor() { super('Your session expired. Please sign in again.'); }

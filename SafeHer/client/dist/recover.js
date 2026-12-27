@@ -1,11 +1,34 @@
-// Only repeat visits to the public homepage. Never intercept an API call,
+// Only repeat visits to the public homepage and immutable code. Never intercept an API call,
 // tracker, account action or form submission. Nothing is stored or replayed.
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.mode !== 'navigate' || request.method !== 'GET' ||
-      request.url !== self.location.origin + '/') return;
-  event.respondWith(openHome(request));
+  if (request.method !== 'GET' || request.signal.aborted) return;
+  if (request.mode === 'navigate' && request.url === self.location.origin + '/') {
+    event.respondWith(openHome(request));
+    return;
+  }
+  const url = new URL(request.url);
+  if (url.origin === self.location.origin && !url.search &&
+      ['style','script'].includes(request.destination) &&
+      /^\/assets\/[\w-]+-[\w-]{8}\.(js|css)$/.test(url.pathname)) {
+    event.respondWith(openAsset(request));
+  }
 });
+
+// One short retry for a dropped transfer or gateway error. A 404 after
+// deployment goes directly to the screen boundary. Never reload a live trip.
+async function openAsset(request) {
+  let initial;
+  try {
+    initial = await fetch(request);
+    if (![502,503,504].includes(initial.status)) return initial;
+  } catch { /* one retry */ }
+  if (!request.signal.aborted && self.navigator.onLine !== false) {
+    await new Promise(resolve => setTimeout(resolve,350));
+    if (!request.signal.aborted) return fetch(request);
+  }
+  return initial || Response.error();
+}
 
 async function openHome(request) {
   for (const delay of [0, 900, 2500]) {

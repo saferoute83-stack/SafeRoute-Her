@@ -36,8 +36,9 @@ export function useNavigation({route, mode, destination, origin, locationNotice,
     steps: (route.steps ?? []).map(step => ({ ...step, distanceM: step.distance_m }))
   }), [route]);
   const state = useMemo(() => !problem && origin ? computeNavState(path, origin.coords, {
+    requestedDestination: destination?.coords,
     arriveThresholdM: Math.min(30, Math.max(1, 60 - origin.accuracy!))
-  }) : null, [path, problem, origin?.coords]);
+  }) : null, [path, problem, origin?.coords, origin?.accuracy, destination?.coords]);
   const arrived = finished === route || !!state?.arrived;
   const offRoute = !arrived && !!state?.offRoute;
 
@@ -117,10 +118,11 @@ export function useNavigation({route, mode, destination, origin, locationNotice,
     live.distanceToNextManeuverM <= 120 && !/^arriv/i.test(path.steps[current + 1].text);
   const stepIndex = !hasLengths || current < 0 ? 0 : current + (upcoming ? 1 : 0);
   const turnDistance = upcoming ? formatDistance(live!.distanceToNextManeuverM) : '';
-  const notice = arrived ? 'You have arrived at your destination.' : problem || (offRoute ?
+  const mappedEndOnly = !arrived && !!state?.mappedEndOnly;
+  const notice = mappedEndOnly ? 'Mapped route ends here. Check the destination pin for the remaining distance.' : arrived ? 'You have arrived at your destination.' : problem || (offRoute ?
     (reroute === 'loading' ? 'Off route. Recalculating…' : reroute === 'failed' ?
       'Couldn’t recalculate the route.' : 'Off route. Checking your position…') : '');
-  return { live, arrived, offRoute, stepIndex, turnDistance, notice, problem,
+  return { live, arrived, mappedEndOnly, offRoute, stepIndex, turnDistance, notice, problem,
     recalculating: offRoute && reroute === 'loading',
     canRetry: offRoute && reroute === 'failed', recalculate, hasLengths };
 }

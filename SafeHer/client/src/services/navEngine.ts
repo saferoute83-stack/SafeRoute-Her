@@ -37,11 +37,13 @@ export interface NavState {
   nextInstruction: string;        // text of the current/next maneuver
   distanceToNextManeuverM: number;// distance to the next maneuver point
   offRoute: boolean;              // user is further than the threshold from the route
+  mappedEndOnly: boolean;
   arrived: boolean;               // user is within the arrival radius of the destination
 }
 
 export interface NavOptions {
   offRouteThresholdM?: number;    // default 45 m
+  requestedDestination?: LatLng; // may be beyond the endpoint of the mapped road
   arriveThresholdM?: number;      // default 30 m
 }
 
@@ -171,7 +173,9 @@ export function computeNavState(route: NavRoute, pos: LatLng, opts: NavOptions =
 
   const destination = coords.length ? coords[coords.length - 1] : pos;
   const distanceToDestM = haversineMeters(pos[0], pos[1], destination[0], destination[1]);
-  const arrived = coords.length > 0 && distanceToDestM <= arriveThresholdM;
+  const requested = opts.requestedDestination ?? destination;
+  const arrived = coords.length > 0 && haversineMeters(...pos,...requested) <= arriveThresholdM;
+  const mappedEndOnly = !arrived && coords.length > 0 && distanceToDestM <= arriveThresholdM;
 
   // Off-route only when genuinely far from the geometry and not already there.
   const offRoute = !arrived && snap.distanceToRouteM > offRouteThresholdM;
@@ -187,6 +191,7 @@ export function computeNavState(route: NavRoute, pos: LatLng, opts: NavOptions =
     nextInstruction,
     distanceToNextManeuverM: Math.round(distanceToNextManeuverM),
     offRoute,
+    mappedEndOnly,
     arrived
   };
 }

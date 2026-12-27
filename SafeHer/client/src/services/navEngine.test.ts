@@ -119,3 +119,14 @@ test('formatDistance switches from metres to km', () => {
   assert.equal(formatDistance(120), '120 m');
   assert.equal(formatDistance(1500), '1.5 km');
 });
+
+test('finishing the road is distinct from reaching a requested pin', () => {
+  const requestedDestination: LatLng = [13,80.021];
+  const end = computeNavState(ROUTE,COORDS[COORDS.length-1],{requestedDestination});
+  assert.equal(end.arrived,false);
+  assert.equal(end.mappedEndOnly,true);
+  const actual = computeNavState(ROUTE,requestedDestination,{requestedDestination});
+  assert.equal(actual.arrived,true);
+  assert.equal(actual.offRoute,false);
+  assert.equal(actual.mappedEndOnly,false);
+});
