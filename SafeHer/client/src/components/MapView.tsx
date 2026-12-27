@@ -161,9 +161,17 @@ export const MapView: React.FC<MapViewProps> = ({
     const timeout = window.setTimeout(checkTiles, 10000);
     layer.on('tileload', reveal);
     layer.on('load', checkTiles);
+    const reconnect = () => {
+      const tiles = layer.getContainer()?.querySelectorAll('img');
+      if (tiles?.length && Array.from(tiles).every(tile => tile.naturalWidth > 0)) return;
+      didFallback.current = false;
+      layer.redraw();
+    };
+    window.addEventListener('online',reconnect);
     layer.addTo(map);
     return () => {
       clearTimeout(timeout);
+      window.removeEventListener('online',reconnect);
       layer.off('tileload', reveal);
       layer.off('load', checkTiles);
       if (map.hasLayer(layer)) map.removeLayer(layer);

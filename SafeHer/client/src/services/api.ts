@@ -1,3 +1,4 @@
+import { readRequest } from './readRequest';
 import {
   RouteOption,
   TravelMode,
@@ -170,7 +171,7 @@ export const api = {
         (preview ? '&preview=' + preview : '') +
         (destName ? `&destName=${encodeURIComponent(destName)}` : '');
       // Legacy servers ignore unknown parameters and always return driving geometry.
-      const res = await fetch(mode === 'car' ? url : url + '&mode=' + mode, { signal:deadline(preview ? 14000 : 27000, signal) });
+      const res = await readRequest(mode === 'car' ? url : url + '&mode=' + mode, { signal:deadline(preview ? 14000 : 27000, signal) });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.routingAvailable !== false && Array.isArray(data.routes)) {
         if (!data.routes.length) return { ...base, message: 'No routes found. Try another starting point or travel mode.' };
@@ -223,7 +224,7 @@ export const api = {
     try {
       const params = new URLSearchParams({ q: query });
       if (near) { params.set('lat', String(near[0])); params.set('lng', String(near[1])); }
-      const res = await fetch(`${API_BASE}/geo/search?${params.toString()}`, { signal });
+      const res = await readRequest(`${API_BASE}/geo/search?${params.toString()}`, { signal:deadline(9000,signal) });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && Array.isArray(data.results)) return data.results;
     } catch (e) {
@@ -238,7 +239,7 @@ export const api = {
     lng: number
   ): Promise<{ address: string; area: string; city: string } | null> {
     try {
-      const res = await fetch(`${API_BASE}/geo/reverse?lat=${lat}&lng=${lng}`);
+      const res = await readRequest(`${API_BASE}/geo/reverse?lat=${lat}&lng=${lng}`, {signal:deadline(10000)});
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.place) return data.place;
     } catch (e) {
@@ -268,7 +269,7 @@ export const api = {
       if (category && category !== 'All') params.append('category', category);
       if (search) params.append('search', search);
       if (radius) params.append('radius', String(radius));
-      const res = await fetch(`${API_BASE}/facilities?${params.toString()}`, {
+      const res = await readRequest(`${API_BASE}/facilities?${params.toString()}`, {
         signal:deadline(14500,opts.signal)
       });
       const data = await res.json().catch(() => ({}));
@@ -289,7 +290,7 @@ export const api = {
 
   // Contacts (all require authentication)
   async getContacts(): Promise<TrustedContact[]> {
-    const res = await fetch(`${API_BASE}/contacts`, { headers: authHeaders(false) });
+    const res = await readRequest(`${API_BASE}/contacts`, { headers: authHeaders(false), signal:deadline(15000) });
     const data = await res.json();
     if (!res.ok || !data.success || !Array.isArray(data.contacts)) throw new Error('Contacts unavailable.');
     return data.contacts;
@@ -325,7 +326,7 @@ export const api = {
   async getProfile(signal: AbortSignal): Promise<UserProfile> {
     const headers = authHeaders(false);
     if (!headers.Authorization) throw new SessionExpiredError();
-    const res = await fetch(`${API_BASE}/profile`, { headers, signal, cache: 'no-store' });
+    const res = await readRequest(`${API_BASE}/profile`, { headers, signal, cache: 'no-store' });
     if (res.status === 401 || res.status === 403) throw new SessionExpiredError();
     if (!res.ok) throw new Error('Could not load your profile.');
     const data = await res.json();
@@ -627,7 +628,7 @@ export const api = {
 
   async getNotifications(): Promise<{ notifications: AppNotification[]; unread: number }> {
     try {
-      const res = await fetch(`${API_BASE}/notifications`, { headers: authHeaders(false) });
+      const res = await readRequest(`${API_BASE}/notifications`, { headers: authHeaders(false), signal:deadline(15000) });
       if (res.status === 401 || res.status === 403) throw new SessionExpiredError();
       const data = await res.json();
       if (res.ok && data.success) return { notifications: data.notifications, unread: data.unread };
@@ -650,7 +651,7 @@ export const api = {
   personalization: {
     // One-shot snapshot of everything.
     async getAll(): Promise<Personalization> {
-      const res = await fetch(`${API_BASE}/personalization`, { headers: authHeaders(false), signal: deadline(20000) });
+      const res = await readRequest(`${API_BASE}/personalization`, { headers: authHeaders(false), signal: deadline(20000) });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Could not load your data');
       return data.personalization;

@@ -1,3 +1,4 @@
+import { ScreenBoundary } from './components/ScreenBoundary';
 import { OfflineNotice } from './components/TravelStatus';
 import './theme.css';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -24,15 +25,15 @@ import { Navbar } from './components/Navbar';
 import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
 import { BottomNav } from './components/BottomNav';
-import { AddContactModal } from './components/AddContactModal';
-import { EditProfileModal } from './components/EditProfileModal';
+const AddContactModal = React.lazy(() => import('./components/AddContactModal').then(m => ({default:m.AddContactModal})));
+const EditProfileModal = React.lazy(() => import('./components/EditProfileModal').then(m => ({default:m.EditProfileModal})));
 
 import { IntroScreen } from './screens/IntroScreen';
 import { SOSCenter } from './screens/SOSCenter';
 
-import { ContactsScreen } from './screens/ContactsScreen';
+const ContactsScreen = React.lazy(() => import('./screens/ContactsScreen').then(m => ({default:m.ContactsScreen})));
 
-import { AuthScreen } from './screens/AuthScreen';
+const AuthScreen = React.lazy(() => import('./screens/AuthScreen').then(m => ({default:m.AuthScreen})));
 
 import type { Trip } from './components/SavedTrips';
 const AccountDialog = React.lazy(() => import('./components/AccountDialog').then(m => ({ default: m.AccountDialog })));
@@ -359,6 +360,25 @@ export const App: React.FC = () => {
     return () => { cancelled = true; controller.abort(); clearTimeout(timer); };
   }, [isAuthenticated, nearbyLat, nearbyLng, facilitiesAttempt]);
 
+  // Reconnect reads, never replay a write or start a sharing session.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const reconnect = () => {
+      if (!profile && !loadingProfile) setProfileAttempt(n=>n+1);
+      if (contactStatus === 'error') handleRefreshContacts();
+      if (facilitiesDegraded && !facilitiesLoading) retryFacilities();
+      if (!saved) void refreshSaved();
+    };
+    window.addEventListener('online',reconnect);
+    return () => window.removeEventListener('online',reconnect);
+  }, [isAuthenticated, profile, loadingProfile, contactStatus, facilitiesDegraded, facilitiesLoading, saved, refreshSaved]);
+
+  useEffect(() => {
+    if ((navigator as any).connection?.saveData || !navigator.onLine) return;
+    if (isAuthenticated) void import('./components/LeafletMap').catch(()=>{});
+    else if (showIntro) void import('./screens/AuthScreen').catch(()=>{});
+  }, [isAuthenticated, showIntro]);
+
   // Warm the two next map screens only after login and the first render.
   useEffect(() => {
     if (!isAuthenticated || (navigator as any).connection?.saveData) return;
@@ -405,7 +425,9 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!isAuthenticated) { setNotifications([]); setNotifUnread(0); return; }
     refreshNotifications();
-    const id = setInterval(refreshNotifications, 60000);
+    const id = setInterval(() => {
+      if (!document.hidden && navigator.onLine) void refreshNotifications();
+    }, 60000);
     return () => clearInterval(id);
   }, [isAuthenticated]);
 
@@ -490,6 +512,7 @@ export const App: React.FC = () => {
         {!isAuthenticated && showIntro ? (
           <IntroScreen onGetStarted={() => setShowIntro(false)} />
         ) : !isAuthenticated || currentScreen === 'auth' ? (
+          <React.Suspense fallback={<p role="status" className="p-6">Loading sign in…</p>}>
           <AuthScreen
             sessionExpired={sessionExpired}
             onSuccess={(u) => {
@@ -501,6 +524,7 @@ export const App: React.FC = () => {
             }}
             showToast={showToast}
           />
+          </React.Suspense>
         ) : (
           <>
             {locationChoice === 'ask' && !origin && (currentScreen === 'home' || currentScreen === 'facilities') && (
@@ -544,6 +568,7 @@ export const App: React.FC = () => {
               onRefreshContacts={handleRefreshContacts}
               showToast={showToast}
             />
+            <ScreenBoundary key={currentScreen}>
             <React.Suspense fallback={<p role="status" className="p-6 text-center text-slate-700">Loading screen…</p>}>
             {currentScreen === 'home' && (
               <HomeMap onSaved={openSaved}
@@ -702,6 +727,7 @@ export const App: React.FC = () => {
               )
             )}
             </React.Suspense>
+            </ScreenBoundary>
           </>
         )}
       </main>
@@ -712,6 +738,7 @@ export const App: React.FC = () => {
       )}
       </div>{/* /content column */}
 
+      <ScreenBoundary key={[savedView,accountDialog,isAddContactModalOpen,isEditProfileModalOpen].join()}>
       {sessionUser && savedView && (
         <React.Suspense fallback={<p role="status">Loading your routes…</p>}>
           <SavedTrips data={saved} trip={savedView === 'save' ? planned : undefined}
@@ -731,16 +758,17 @@ export const App: React.FC = () => {
             }} />
         </React.Suspense>
       )}
-      <AddContactModal
+      <React.Suspense fallback={<p role="status">Loading editor…</p>}>
+      {isAddContactModalOpen && <AddContactModal
         isOpen={isAddContactModalOpen}
         onClose={() => setIsAddContactModalOpen(false)}
         onSuccess={(contact) => {
           setContacts((prev) => [contact, ...prev]);
           showToast(`Added contact: ${contact.name}`);
         }}
-      />
+      />}
 
-      {profile && (
+      {isEditProfileModalOpen && profile && (
         <EditProfileModal
           onSessionExpired={() => endSession(true)}
           isOpen={isEditProfileModalOpen}
@@ -753,6 +781,8 @@ export const App: React.FC = () => {
         />
       )}
 
+      </React.Suspense>
+      </ScreenBoundary>
     </div>
   );
 };
