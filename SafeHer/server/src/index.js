@@ -166,7 +166,9 @@ app.disable('x-powered-by');
 // later response.
 app.use(compression());
 app.use(cors({ origin: corsOrigin }));
-app.use(express.json({ limit: '1mb' }));
+// Keep the raw bytes so the messaging webhook (when enabled) can verify Meta's
+// HMAC signature over the unmodified payload. Harmless for every other route.
+app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
 
 // Rate limiting: a general API limiter plus a stricter limiter for auth routes
 // (brute-force and email-bombing protection). Limits are enforced
