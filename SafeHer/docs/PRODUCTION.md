@@ -2,6 +2,8 @@
 
 The web service runs the React bundle and Express API together. Android packaging and native permissions are separate. See the [release gates](RELEASE-CHECKLIST.md) and [Android API](ANDROID-API.md).
 
+See [web reliability and sharing](WEB-RELIABILITY.md) for cold starts, release checks, GPS freshness, link recovery and WhatsApp delivery limits.
+
 ## Local setup in Windows Command Prompt
 
 Use Git and Node 22.15 or a newer supported LTS. For an existing clone, start from a clean working tree and keep local changes on your own branch.
@@ -33,6 +35,8 @@ Set these on the server through Render's environment controls. Use isolated cred
 | `GOOGLE_CLIENT_ID` | Google Web client. Register the exact HTTPS origin in Google Cloud. Check External audience and production publication before an unrelated-account test. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` | Use a verified sender and an allowed encrypted port. On free Render, avoid 25, 465 and 587. A provider supporting 2525 with STARTTLS uses secure=false and production requires TLS negotiation. Keep tests on a simulated inbox. |
 | `REQUIRE_EMAIL_VERIFICATION` | Defaults to `false`. Only the exact value `true` requires mailbox verification before password sign-in. See the rollout steps below. |
+| `VERIFICATION_REQUIRED_AFTER` | Optional ISO date and time for a prospective rollout. With enforcement on and a valid cutoff, existing accounts created earlier or missing a date remain eligible. An absent or malformed cutoff puts all unverified accounts in scope. |
+| `MAIL_DEV_INBOX` | Local simulated mail only. Set to `true` with SMTP credentials unset. Production ignores it. Tests can inspect the last 20 messages in process with `recentDevMail()`. Never log or publish these links. |
 | `RESET_TOKEN_TTL_MS`, `VERIFY_TOKEN_TTL_MS`, `EMAIL_CHANGE_TTL_MS` | Defaults are 30 minutes, 24 hours and 30 minutes. Links are single-use. |
 | `OSM_USER_AGENT`, `NOMINATIM_URL`, `OVERPASS_URLS` | Provide operator contact and approved endpoints for submitted geocoding and mapped facilities. Multiple Overpass endpoints are comma-separated. |
 | `OSRM_URL`, `OSRM_PROFILE`, `VALHALLA_URL` | Driving OSRM and an optional HTTPS Valhalla base for pedestrian and motorcycle costing. Confirm access rules and provider usage terms first. |
@@ -49,7 +53,7 @@ Keep the setting off while testing with a simulated inbox. Password registration
 2. With explicit approval for a controlled inbox, confirm receipt of verification and reset messages from the production sender, the correct HTTPS link origin, completion while signed out, and rejection on reuse. Never copy the links into support logs.
 3. Confirm Google Auth Platform shows **External** and **In production**. Check new sign-up with a consenting account outside the project and its tester list. An existing successful sign-in alone does not verify public access. A verified Google response must match both the stored subject and address to resume an existing account.
 4. Coordinate with the Android maintainer before activation. Confirm both clients can handle pending verification and open email links. Notify existing users first. Activation also blocks authenticated requests from unverified accounts, so avoid interrupting active trips or sharing.
-5. After those checks, set `REQUIRE_EMAIL_VERIFICATION=true`, redeploy and confirm `GET /api/auth/config` reports `verificationRequired: true`. Monitor submission failures and completed verifications separately. If delivery fails, set it back to `false` and redeploy to restore the previous sign-in policy. No migration is needed.
+5. After those checks and explicit activation approval, verify the intended cutoff and set `REQUIRE_EMAIL_VERIFICATION=true`, redeploy and confirm `GET /api/auth/config` reports `verificationRequired: true`. Monitor submission failures and completed verifications separately. If delivery fails, set it back to `false` and redeploy to restore the previous sign-in policy. No migration is needed.
 
 ### Sign-in contract for web and Android
 
@@ -71,7 +75,7 @@ Keep the setting off while testing with a simulated inbox. Password registration
 
 1. From a development branch run the [checks](RELEASE-CHECKLIST.md) and verify Actions on the exact commit. Bring in any newer main work and retest before a non-forced merge. Keep native assets out of web changes.
 2. Render should follow `main`, with root `SafeHer`, Dockerfile `./Dockerfile` and health path `/api/health`. Review the linked GitHub installation and auto-deploy events. Compare the full SHA on Render with GitHub. If no deploy appears, confirm that main is still at the tested SHA and that no deploy is building before initiating a single recovery deploy.
-3. Run `node scripts/verify-release.mjs FULL_COMMIT_SHA --wait` in SafeHer. It checks HTTPS readiness, the abbreviated commit, health, CSP and the web bundle for up to seven minutes. Compare the full SHA in the deployment record separately. Verify the public pages and one city-level route without a personal address.
+3. Run `node scripts/verify-release.mjs FULL_COMMIT_SHA --wait` in SafeHer. It checks HTTPS readiness, the full commit, health, required travel modes, security headers, recovery script and the web bundle for up to seven minutes. Compare the full SHA in the deployment record separately. Verify the public pages and one city-level route without a personal address.
 4. A starting service returns 503 until required data and configuration are available. Cold starts can take time. Repeated startup warnings warrant checking the database grants and credentials. Review grouped API failure and latency logs. Use a private operator alert channel for persistent 5xx errors, readiness failures and delivery failures. Never copy link tokens, coordinates, account details or message bodies into incident tickets.
 5. If necessary, roll back to the last compatible tested Render build after reviewing its auth and schema expectations. Keep additive database objects. Avoid returning to versions with production demo sign-in. Prefer a forward patch when the previous version is unsafe. Recheck health, SHA, authenticated ownership and stopped sessions on staging.
 
@@ -81,6 +85,6 @@ The operator must verify administrator ownership through an independent trusted 
 
 ### Optional GitHub deployment path
 
-If Render's GitHub installation cannot reliably start deploys, a repository administrator can choose GitHub Actions as the sole trigger. First disable native automatic deployment to prevent duplicate builds. Store the service-specific deploy hook in the Actions secret `RENDER_DEPLOY_HOOK_URL` and set the repository variable `SAFEHER_DEPLOY_VIA_ACTIONS` to `true`. The main-branch job waits for both unit jobs, checks that main has not moved, requests that SHA and verifies the live revision. A missing or disabled variable leaves this job skipped. To revert, disable the variable before re-enabling the native integration. Never share the hook in chat or issue reports.
+If Render's GitHub installation cannot reliably start deploys, a repository administrator can choose GitHub Actions as the sole trigger. First disable native automatic deployment to prevent duplicate builds. Store the service-specific deploy hook in the Actions secret `RENDER_DEPLOY_HOOK_URL` and set the repository variable `SAFEHER_DEPLOY_VIA_ACTIONS` to `true`. The main-branch job waits for both unit jobs, checks that main has not moved, skips a revision already live, requests that SHA only on the first workflow attempt and verifies the live revision. A re-run checks deployment without resubmitting the hook. A missing or disabled variable leaves this job skipped. To revert, disable the variable before re-enabling the native integration. Never share the hook in chat or issue reports.
 
 See [regional navigation and live links](WEB-ROUTING.md) for the map data refresh schedule, local routing limits and receipt semantics.

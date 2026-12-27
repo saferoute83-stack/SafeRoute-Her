@@ -192,9 +192,10 @@ app.use('/api', (req,res,next) => {
   const start = performance.now();
   // Capture the group before Express strips the mounted route prefix.
   const area = req.path.split('/')[1];
+  const startupCheck = !ready && ['health','ready'].includes(area);
   res.on('finish', () => {
     const ms = Math.round(performance.now() - start);
-    if ((res.statusCode >= 500 && (ready || !['/health','/ready'].includes(req.path))) || ms > 8000) {
+    if ((res.statusCode >= 500 && !startupCheck) || ms > 8000) {
       // No URLs, tokens, user IDs, addresses or query strings in metrics.
       const group = ['auth','share','contacts','sos','routes','facilities','geo','personalization'].includes(area) ? area : 'other';
       console.warn('[API]',group,res.statusCode,ms,'ms');
@@ -205,13 +206,35 @@ app.use('/api', (req,res,next) => {
   }
   next();
 });
-app.get('/api/ready', (_req,res) => res.status(ready ? 200 : 503).json({
-  status: ready ? 'ready' : 'starting',
-  commit: /^[a-f0-9]{40}$/.test(process.env.RENDER_GIT_COMMIT || '') ? process.env.RENDER_GIT_COMMIT : undefined,
-  revision: process.env.RENDER_GIT_COMMIT?.slice(0,12) || null,
-  modes: TRAVEL_MODES.filter(m => resolveMode(m).exact || cityCoverage()),
-  regionalRouting: cityCoverage()
-}));
+// /health stays cheap for Render. A release check additionally verifies
+// read access to private storage. Coalesce concurrent probes and bound load.
+let lastCheck = 0, storageReady = false, checking;
+async function checkStorage() {
+  if (!isProd) return true;
+  if (Date.now() - lastCheck < (storageReady ? 30000 : 3000)) return storageReady;
+  if (checking) return checking;
+  checking = (async () => {
+    try {
+      const result = await supabase.from('share_sessions').select('active',{head:true})
+        .limit(1).abortSignal(AbortSignal.timeout(3500));
+      storageReady = !result.error;
+    } catch { storageReady = false; }
+    finally { lastCheck = Date.now(); }
+    return storageReady;
+  })();
+  try { return await checking; } finally { checking = undefined; }
+}
+app.get('/api/ready', async (_req,res) => {
+  const healthy = ready && await checkStorage();
+  if (!healthy) res.set('Retry-After','5');
+  res.status(healthy ? 200 : 503).json({
+    status: healthy ? 'ready' : ready ? 'degraded' : 'starting',
+    commit: /^[a-f0-9]{40}$/.test(process.env.RENDER_GIT_COMMIT || '') ? process.env.RENDER_GIT_COMMIT : undefined,
+    revision: process.env.RENDER_GIT_COMMIT?.slice(0,12) || null,
+    modes: TRAVEL_MODES.filter(m => resolveMode(m).exact || cityCoverage()),
+    regionalRouting: cityCoverage()
+  });
+});
 app.use('/api/auth', authLimiter, authRouter);
 app.use('/api/admin', requireAdmin, createAdminRouter(io));        // admin only
 app.use('/api/announcements', announcementsRouter);      // published feed (authenticated)
@@ -378,6 +401,9 @@ async function restore() {
       if (isProd) {
         if (!probe || probe.error || !process.env.JWT_SECRET?.trim() || !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) throw Error('Configuration incomplete');
       }
+      // This restore just read share_sessions, so a second probe can wait.
+      lastCheck = Date.now();
+      storageReady = true;
       ready = true;
       console.log('[SafeHer DB] Hydrated from Supabase. Startup', Math.round(process.uptime()*1000), 'ms');
     }
@@ -398,8 +424,12 @@ function start() {
   // Start I/O and bind the port before indexing the local map extract.
   mapsReady = new Promise(resolve => setImmediate(() => {
     loadSupportIndex();
-    try { resolve(loadCityRouter()); }
-    catch { console.warn('[routes] Regional graph unavailable'); resolve(); }
+    const timer = setTimeout(() => {
+      console.warn('[routes] Regional graph startup delayed');
+      resolve();
+    },10000);
+    try { Promise.resolve(loadCityRouter()).then(() => { clearTimeout(timer); resolve(); }); }
+    catch { clearTimeout(timer); console.warn('[routes] Regional graph unavailable'); resolve(); }
   }));
   void restore();
 }

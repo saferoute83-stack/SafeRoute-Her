@@ -14,12 +14,19 @@ async function request(path) {
 const deadline = Date.now() + (process.argv.includes('--wait') ? 420000 : 0);
 while (true) {
   try {
-    const ready = await (await request('/api/ready')).json();
+    const result = await request('/api/ready');
+    assert.match(result.headers.get('cache-control') || '',/no-store/);
+    const ready = await result.json();
+    assert.equal(ready.commit, revision, 'Live commit differs');
+    for (const mode of ['walk','two_wheeler','car']) assert.ok(ready.modes.includes(mode),mode+' unavailable');
     assert.equal(ready.status, 'ready');
     assert.equal(ready.revision, revision.slice(0, 12), 'Live revision differs');
     assert.equal((await (await request('/api/health')).json()).status, 'ok');
     const home = await request('/');
-    assert.ok(home.headers.has('content-security-policy'));
+    assert.match(home.headers.get('content-security-policy') || '',/object-src 'none'/);
+    assert.equal(home.headers.get('x-content-type-options'),'nosniff');
+    assert.ok(home.headers.has('strict-transport-security'));
+    assert.match((await request('/recover.js')).headers.get('content-type'),/javascript/);
     const entry = (await home.text()).match(/src="(\/assets\/index-[\w-]+\.js)"/)?.[1];
     assert.ok(entry, 'No web entry point');
     assert.match((await request(entry)).headers.get('content-type'), /javascript/);
