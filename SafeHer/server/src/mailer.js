@@ -28,8 +28,8 @@ let devInbox = false;
 // Simulated inbox: a non-production transport that NEVER opens a connection or
 // sends real email. Enable with MAIL_DEV_INBOX=true (ignored in production and
 // whenever real SMTP_* are set). It lets the full register → link → verify flow
-// be exercised end-to-end with the link captured in memory / the server log —
-// so verification can be confirmed before real SMTP is configured and approved.
+// be exercised end-to-end with the link captured ONLY in this in-memory buffer
+// (retrievable via recentDevMail()); the link/token is never written to logs.
 const devMessages = [];
 
 if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS) {
@@ -53,7 +53,7 @@ if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS) {
   transporter = nodemailer.createTransport({ jsonTransport: true });
   configured = true;
   devInbox = true;
-  console.warn('[Mailer] SIMULATED dev inbox enabled (MAIL_DEV_INBOX) — NO real email is sent; links are logged.');
+  console.warn('[Mailer] SIMULATED dev inbox enabled (MAIL_DEV_INBOX) — NO real email is sent; links are kept in memory only (recentDevMail), never logged.');
 } else {
   console.warn('[Mailer] SMTP not configured — auth emails will not be delivered until SMTP_* env vars are set.');
 }
@@ -80,6 +80,12 @@ function extractLink(text) {
   return m ? m[0] : '';
 }
 
+// Mask a recipient for logs: p***@domain.com (never log a raw address).
+function maskRecipient(email) {
+  const [user, domain] = String(email || '').split('@');
+  return domain ? `${(user || '').slice(0, 1)}***@${domain}` : '***';
+}
+
 const FROM = SMTP_FROM || 'SafeHer Route <no-reply@safeher.local>';
 
 // Base URL for links in emails (no trailing slash).
@@ -98,12 +104,14 @@ export async function sendMail({ to, subject, text, html }) {
   try {
     const info = await transporter.sendMail({ from: FROM, to, subject, text, html });
     if (devInbox) {
-      // Nothing left the server. Capture the link so the flow can be verified
-      // locally; keep only the last few so this can't grow without bound.
+      // Nothing left the server. Capture the link in memory ONLY so the flow can
+      // be verified locally; keep just the last few so this can't grow without
+      // bound. The link/token is deliberately NOT logged — the log records only
+      // that a simulated message was captured, with the recipient masked.
       const link = extractLink(text);
       devMessages.push({ to, subject, link, at: new Date().toISOString() });
       if (devMessages.length > 20) devMessages.shift();
-      console.log(`[Mailer:dev-inbox] ${subject} -> ${to}${link ? `  link: ${link}` : ''}`);
+      console.log(`[Mailer:dev-inbox] captured "${subject}" for ${maskRecipient(to)} (link withheld; use recentDevMail()).`);
       return { sent: true, simulated: true };
     }
     // Each transactional message has one recipient. SMTP acceptance is not proof of inbox delivery.
