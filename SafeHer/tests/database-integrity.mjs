@@ -13,14 +13,24 @@ try {
   await db.exec(migration);
   await db.exec(migration);
   await db.exec(readFileSync(new URL('../server/migrations/20261219101445_validate_account_ownership.sql',import.meta.url),'utf8'));
+  const messaging = readFileSync(new URL('../docs/migrations/messaging.sql',import.meta.url),'utf8');
+  await db.exec(messaging);
+  await db.exec(messaging);
   const scalar = async sql => Object.values((await db.query(sql)).rows[0])[0];
   assert.equal(await scalar("select has_function_privilege('anon','public.safeher_delete_account(text)','execute')"),false);
   assert.equal(await scalar("select has_table_privilege('authenticated','public.account_links','SELECT')"),false);
+  for (const name of ['message_consent','message_deliveries']) {
+    for(const role of ['anon','authenticated']) {
+      assert.equal(await scalar(`select has_table_privilege('${role}','public.${name}','SELECT,INSERT,UPDATE,DELETE')`),false);
+    }
+  }
   await db.exec(`set role service_role;
     insert into users(id,full_name,email) values ('a','Owner','a@example.invalid'),('b','Other','b@example.invalid');
     insert into profiles(id,full_name,email) values ('a','Owner','a@example.invalid');
     update users set email='new@example.invalid' where id='a';
     insert into trusted_contacts(id,user_id,name,phone) values ('test','a','Other','000000000');
+    insert into message_consent(user_id,contact_id) values ('a','test');
+    insert into message_deliveries(user_id,contact_id,session_id,idempotency_key) values ('a','test','s1','unique');
     insert into user_personalization(user_id,data) values ('a','{}');
     insert into sos_events(id,lat,lng,user_id) values ('event',0,0,'a'),('kept',1,1,'b');
     insert into account_links values ('a','reset','fixture','new@example.invalid',0,now()+interval '1 hour');
@@ -32,7 +42,7 @@ try {
   await db.exec("begin; select safeher_delete_account('a'); rollback;");
   assert.equal(await scalar("select count(*)::int from account_links"),1);
   assert.equal(await scalar("select safeher_delete_account('a')"),true);
-  for (const name of ['trusted_contacts','profiles','account_links','share_sessions','user_personalization'])
+  for (const name of ['message_consent','message_deliveries','trusted_contacts','profiles','account_links','share_sessions','user_personalization'])
     assert.equal(await scalar('select count(*)::int from '+name),0,name);
   assert.equal(await scalar("select user_id from sos_events"),'b');
   assert.equal(await scalar("select id from users"),'b');
