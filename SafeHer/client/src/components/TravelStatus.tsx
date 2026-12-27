@@ -27,6 +27,7 @@ export function GpsStatus({ origin }: { origin: Origin | null }) {
   const time = origin.timestamp ? new Date(origin.timestamp) : null;
   return <span className="inline-flex flex-wrap gap-x-1 tabular-nums">
     <span>{origin.accuracy && origin.accuracy > 0 ? 'GPS ±' + Math.ceil(origin.accuracy) + ' m' : 'GPS accuracy unknown'}</span>
+    {origin.accuracy && origin.accuracy > 45 ? <span>· Approximate location</span> : null}
     {time && Number.isFinite(time.valueOf()) && (
       <span>· Updated <time dateTime={time.toISOString()}>{time.toLocaleTimeString()}</time></span>
     )}

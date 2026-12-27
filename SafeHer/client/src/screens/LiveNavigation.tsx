@@ -31,7 +31,7 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
   const [voice, setVoice] = useState(false);
   const nav = useNavigation({ route: activeRoute, mode, origin, locationNotice, destination, onReroute });
   useEffect(() => { if (nav.arrived) onArrival(); }, [nav.arrived]);
-  const userPosition = origin?.coords ?? activeRoute.coordinates[0];
+  const userPosition = origin?.coords;
   const positionLabel = origin?.source === 'device' ? (nav.problem ? 'Last device location' : 'Device location') : 'Selected starting point';
   useEffect(() => { setPreview(null); stepsDialog.current?.close(); }, [activeRoute]);
   const [departure] = useState(() => Date.now());
@@ -194,7 +194,8 @@ export const LiveNavigation: React.FC<LiveNavigationProps> = ({
 
       <div className="relative z-0 min-h-[180px] flex-1">
         <div className="absolute inset-0">
-          <LeafletMap center={userPosition} zoom={16} userPosition={userPosition}
+          <LeafletMap center={userPosition ?? activeRoute.coordinates[0]} zoom={16} userPosition={userPosition}
+            accuracy={origin?.accuracy} followDevice={nav.live} onLocate={userPosition ? undefined : onLocate}
             userLabel={positionLabel} routeCoordinates={activeRoute.coordinates}
             routeColor={routeView.color} markers={navMarkers} className="h-full w-full" />
         </div>

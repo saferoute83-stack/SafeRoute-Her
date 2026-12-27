@@ -338,25 +338,36 @@ export const App: React.FC = () => {
 
   // Home and SOS share one lookup per area. Avoid requests for the overview
   // or GPS jitter and discard responses for a previously selected position.
-  const nearbyLat = userPosition?.[0].toFixed(3);
-  const nearbyLng = userPosition?.[1].toFixed(3);
+  // Send the measured point (not the centre of a rounded 100 m grid).
+  // Only move the query centre for meaningful movement or a new manual pin.
+  const [nearby, setNearby] = useState<Point>();
+  useEffect(() => {
+    setNearby(previous => {
+      if (!userPosition || !previous || origin?.source === 'manual') return userPosition;
+      const dy = userPosition[0] - previous[0];
+      const dx = (userPosition[1] - previous[1]) * Math.cos(previous[0] * Math.PI / 180);
+      return Math.hypot(dx,dy) * 111320 >= 35 ? userPosition : previous;
+    });
+  }, [userPosition, origin?.source]);
+  const nearbyLat = nearby?.[0];
+  const nearbyLng = nearby?.[1];
   useEffect(() => {
     setFacilities([]);
     setFacilityDate(undefined);
     setFacilitiesDegraded(false);
     setFacilitiesLoading(false);
-    if (!isAuthenticated || !nearbyLat || !nearbyLng) return;
+    if (!isAuthenticated || nearbyLat == null || nearbyLng == null) return;
     let cancelled = false;
     const controller = new AbortController();
     setFacilitiesLoading(true);
     const timer = setTimeout(async () => {
-      const result = await api.getFacilities({ lat: Number(nearbyLat), lng: Number(nearbyLng), signal:controller.signal });
+      const result = await api.getFacilities({ lat: nearbyLat, lng: nearbyLng, signal:controller.signal });
       if (cancelled) return;
       setFacilities(result.facilities);
       setFacilityDate(result.asOf);
       setFacilitiesDegraded(!result.available || result.degraded);
       setFacilitiesLoading(false);
-    }, 150);
+    }, 70);
     return () => { cancelled = true; controller.abort(); clearTimeout(timer); };
   }, [isAuthenticated, nearbyLat, nearbyLng, facilitiesAttempt]);
 

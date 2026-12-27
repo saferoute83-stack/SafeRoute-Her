@@ -28,7 +28,7 @@ async function exercise(browser, width, height, mode) {
     }
     const fix = (ok, fail) => setTimeout(() => mode === 'denied'
       ? fail({code: 1, PERMISSION_DENIED: 1})
-      : ok({coords: {latitude: 13.08, longitude: 80.27, accuracy: 15}}), 5);
+      : ok({timestamp:Date.now(),coords: {latitude: 13.08, longitude: 80.27, accuracy: 15}}), 5);
     let id = 0;
     window.activeWatches = new Set();
     Object.defineProperty(navigator, 'geolocation', {value: {

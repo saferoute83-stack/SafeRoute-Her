@@ -28,6 +28,7 @@ export interface MapViewProps {
   onAlternative?: (id: string) => void;
   routeColor?: string;
   routeReplay?: number;
+  followDevice?: boolean;
   showUserPulse?: boolean;
   userPosition?: [number, number];
   fitDestination?: [number, number];
@@ -57,6 +58,7 @@ export const MapView: React.FC<MapViewProps> = ({
   routeCoordinates, alternatives, onAlternative,
   routeColor = '#15803d',
   routeReplay = 0,
+  followDevice = false,
   showUserPulse = true,
   userPosition,
   fitDestination,
@@ -249,6 +251,15 @@ export const MapView: React.FC<MapViewProps> = ({
       return () => { map.off('resize', frameRoute); };
     }
   }, [routeCoordinates, routeColor, routeReplay, alternatives]);
+
+  // Keep the moving marker in view during guidance without fighting a
+  // manual pan on every GPS tick or reframing the route comparison.
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (followDevice && userPosition && map && !map.getBounds().pad(-0.12).contains(userPosition)) {
+      map.panTo(userPosition, {animate:false});
+    }
+  }, [followDevice, userPosition?.[0], userPosition?.[1]]);
 
   // User beacon + facility markers.
   useEffect(() => {

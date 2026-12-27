@@ -1,3 +1,4 @@
+import { MAX_FIX_AGE, readFix } from './services/gps';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './services/api';
 
@@ -58,20 +59,21 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
     if (!geo) { fail(); return; }
 
     let recent: Fix[] = [];
-    const apply = ({ coords, timestamp }: GeolocationPosition) => {
-      const positionTime = timestamp || Date.now();
+    const apply = (position: GeolocationPosition) => {
       if (generation.current !== request) return;
-      const { latitude: lat, longitude: lng, accuracy } = coords;
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      const result = readFix(position);
+      if (!result) {
+        if (recent.length) return;
         setLocating(false);
-        setNotice('GPS returned an invalid position. Try again or choose a point on the map.');
+        setOrigin(prev => prev?.source === 'manual' ? prev : null);
+        setNotice('No fresh GPS fix. Try again or choose a point on the map.');
         return;
       }
+      const {lat,lng,accuracy:metres,timestamp:positionTime} = result;
+      if (recent.length && recent[recent.length - 1].timestamp >= positionTime) return;
       setLocating(false);
       setNotice('');
-      const metres = Number.isFinite(accuracy) ? Math.ceil(accuracy) : undefined;
       const fix: Fix = { coords: [lat, lng], accuracy: metres, timestamp: positionTime };
-      if (recent.length && recent[recent.length - 1].timestamp >= positionTime) return;
       const previousFixes = recent;
       setOrigin(prev => ({ ...fix, source: 'device', previousFixes,
         address:prev?.source === 'device' && prev.coords[0].toFixed(4) === lat.toFixed(4) &&
@@ -84,17 +86,22 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
     const requestFix = (precise: boolean) => {
       geo.getCurrentPosition(position => {
         if (generation.current !== request) return;
+        if (precise && !readFix(position)) return requestFix(false);
         apply(position);
         watch.current = geo.watchPosition(apply, err => {
           if (generation.current !== request) return;
           if (err.code === 1) fail(1);
-          else { recent = []; setNotice('Location updates paused. Showing your last device location.'); }
-        }, { enableHighAccuracy: precise, maximumAge: 5000 });
+          else {
+            recent = [];
+            setOrigin(prev => prev?.source === 'manual' ? prev : null);
+            setNotice('Location updates paused. Check GPS and try again.');
+          }
+        }, { enableHighAccuracy: true, maximumAge: 5000 });
       }, err => {
         if (generation.current !== request) return;
         if (precise && err.code !== 1) requestFix(false);
         else fail(err.code);
-      }, { enableHighAccuracy: precise, maximumAge: 10000, timeout: precise ? 6000 : 5000 });
+      }, { enableHighAccuracy: precise, maximumAge: precise ? 5000 : 0, timeout: precise ? 6000 : 5000 });
     };
     requestFix(true);
   }, [stop]);
@@ -109,10 +116,63 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
     return stop;
   }, [enabled, autoLocate, locate, stop]);
 
+  // A watch may go silent after sleep or a permission change. Drop the old
+  // point from routing and Nearby. Only refresh a visible page with consent.
+  const timestamp = origin?.timestamp;
+  const latestTime = useRef(timestamp);
+  latestTime.current = timestamp;
+  useEffect(() => {
+    if (!enabled || !timestamp) return;
+    const expire = () => {
+      if (latestTime.current !== timestamp || Date.now() - timestamp < MAX_FIX_AGE) return;
+      if (!document.hidden) locate();
+      else setNotice('Waiting for a fresh GPS fix.');
+      setOrigin(prev => prev?.timestamp === timestamp ? null : prev);
+    };
+    const timer = window.setTimeout(expire, Math.max(1, timestamp + MAX_FIX_AGE - Date.now() + 1));
+    return () => clearTimeout(timer);
+  }, [enabled, timestamp, locate]);
+
+  useEffect(() => {
+    if (!enabled || !autoLocate) return;
+    let active = true;
+    let permission: PermissionStatus | undefined;
+    const changed = () => {
+      if (!active) return;
+      if (permission?.state === 'granted') {
+        if (watch.current === null && !document.hidden) locate();
+      } else {
+        stop();
+        setOrigin(prev => prev?.source === 'manual' ? prev : null);
+        setLocating(false);
+        setNotice('Location blocked. Allow location in your browser’s site settings, then try again.');
+      }
+    };
+    const resume = () => {
+      if (!document.hidden && permission?.state === 'granted' &&
+          (!latestTime.current || Date.now() - latestTime.current >= MAX_FIX_AGE)) locate();
+    };
+    void navigator.permissions?.query({name:'geolocation'}).then(status => {
+      if (active) { permission = status; permission.addEventListener('change',changed); }
+    }).catch(()=>{ /* explicit Locate me remains available */ });
+    document.addEventListener('visibilitychange',resume);
+    return () => {
+      active = false;
+      permission?.removeEventListener('change',changed);
+      document.removeEventListener('visibilitychange',resume);
+    };
+  }, [enabled, autoLocate, locate, stop]);
+
   // Labels may arrive after a new GPS fix or a pin drag. Only apply the label
   // to the matching point, and avoid repeated requests for minor GPS jitter.
   const lat = origin?.coords[0].toFixed(4);
   const lng = origin?.coords[1].toFixed(4);
+  const [onlineAttempt,retryAddress] = useState(0);
+  useEffect(() => {
+    const retry = () => retryAddress(n => n+1);
+    window.addEventListener('online',retry);
+    return () => window.removeEventListener('online',retry);
+  }, []);
   const needsAddress = !!origin && !origin.address;
   useEffect(() => {
     if (!needsAddress) return;
@@ -125,7 +185,7 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
         prev.coords[1].toFixed(4) === lng ? { ...prev, address } : prev);
     }, 450);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [lat, lng, needsAddress]);
+  }, [lat, lng, needsAddress, onlineAttempt]);
 
   return { origin, notice, locating, locate, selectOrigin };
 }
