@@ -24,10 +24,13 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
   const [notice, setNotice] = useState('');
   const [locating, setLocating] = useState(false);
   const generation = useRef(0);
+  const requesting = useRef(false);
+  const hadConsent = useRef(false);
   const watch = useRef<number | null>(null);
 
   const stop = useCallback(() => {
     generation.current++;
+    requesting.current = false;
     if (watch.current !== null) navigator.geolocation?.clearWatch(watch.current);
     watch.current = null;
   }, []);
@@ -42,11 +45,13 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
   const locate = useCallback(() => {
     stop();
     const request = generation.current;
+    requesting.current = true;
     const geo = navigator.geolocation;
     setLocating(true);
     setNotice('');
     const fail = (code?: number) => {
       if (generation.current !== request) return;
+      if (code === 1) hadConsent.current = false;
       stop();
       setLocating(false);
       setOrigin(prev => prev?.source === 'manual' ? prev : null);
@@ -87,6 +92,8 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
       geo.getCurrentPosition(position => {
         if (generation.current !== request) return;
         if (precise && !readFix(position)) return requestFix(false);
+        requesting.current = false;
+        hadConsent.current = true;
         apply(position);
         watch.current = geo.watchPosition(apply, err => {
           if (generation.current !== request) return;
@@ -109,6 +116,7 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
   useEffect(() => {
     if (enabled) { if (autoLocate) locate(); }
     else {
+      hadConsent.current = false;
       setOrigin(null);
       setNotice('');
       setLocating(false);
@@ -140,8 +148,9 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
     const changed = () => {
       if (!active) return;
       if (permission?.state === 'granted') {
-        if (watch.current === null && !document.hidden) locate();
+        if (watch.current === null && !requesting.current && !document.hidden) locate();
       } else {
+        hadConsent.current = false;
         stop();
         setOrigin(prev => prev?.source === 'manual' ? prev : null);
         setLocating(false);
@@ -149,17 +158,28 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
       }
     };
     const resume = () => {
-      if (!document.hidden && permission?.state === 'granted' &&
-          (!latestTime.current || Date.now() - latestTime.current >= MAX_FIX_AGE)) locate();
+      // Pause the foreground map watch while hidden. A deliberately active
+      // SOS session owns a separate watch and remains untouched.
+      if (document.hidden) {
+        if (watch.current !== null) stop();
+        return;
+      }
+      // Some WebKit versions do not implement the geolocation permission
+      // query. Only resume after an actual fix or an explicit grant.
+      const granted = permission ? permission.state === 'granted' : hadConsent.current;
+      if (granted && !requesting.current && (watch.current === null ||
+          !latestTime.current || Date.now() - latestTime.current >= MAX_FIX_AGE)) locate();
     };
     void navigator.permissions?.query({name:'geolocation'}).then(status => {
       if (active) { permission = status; permission.addEventListener('change',changed); }
     }).catch(()=>{ /* explicit Locate me remains available */ });
     document.addEventListener('visibilitychange',resume);
+    window.addEventListener('pageshow',resume);
     return () => {
       active = false;
       permission?.removeEventListener('change',changed);
       document.removeEventListener('visibilitychange',resume);
+      window.removeEventListener('pageshow',resume);
     };
   }, [enabled, autoLocate, locate, stop]);
 

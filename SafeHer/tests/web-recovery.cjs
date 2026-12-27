@@ -16,6 +16,11 @@ async function run(browser) {
     permission.state = 'denied';
     Object.defineProperty(navigator,'permissions',{value:{query:async()=>permission}});
     let mode = 'denied', watch, counter=0;
+    window.suspend = hidden => {
+      Object.defineProperty(document,'hidden',{value:hidden, configurable:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      return [!!watch,counter];
+    };
     window.change = next => { permission.state=mode=next; permission.dispatchEvent(new Event('change')); };
     window.gps = next => { mode=next; };
     window.move = lat => watch?.({timestamp:Date.now(),coords:{latitude:lat,longitude:80.22229,accuracy:7}});
@@ -74,6 +79,10 @@ async function run(browser) {
   await see(/GPS ±7 m/);
   await see(/Local, Test/);
   assert.equal(facilities.at(-1),13.12349);
+  const [active, count] = await page.evaluate(()=>window.suspend(true));
+  assert.equal(active,false);
+  assert.deepEqual(await page.evaluate(()=>window.suspend(false)), [true,count+1]);
+  assert.deepEqual(await page.evaluate(()=>window.suspend(false)), [true,count+1]);
   await page.evaluate(()=>window.move(13.13));
   await page.waitForResponse(r=>r.url().includes('/api/geo/reverse?lat=13.13'));
   assert.equal(facilities.at(-1),13.13);

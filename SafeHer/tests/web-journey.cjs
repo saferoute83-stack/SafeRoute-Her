@@ -88,7 +88,10 @@ async function exercise(browser) {
     if (path==='/api/routes/calculate') {
       const q = Object.fromEntries(url.searchParams);
       queries.push(q);
-      if (queries.length===2) await rerouteReady.promise;
+      if (queries.length===2) {
+        await rerouteReady.promise;
+        return route.fulfill({status:503,json:{success:false,error:'Route unavailable'}});
+      }
       const waypoints = [[+q.startLat,+q.startLng],...line.slice(1)];
       Object.assign(json,{routes:[{...base,waypoints}],mode:'car',modeExact:true,modeApplied:'driving',routingAvailable:true});
     }
@@ -279,8 +282,11 @@ async function exercise(browser) {
   assert.equal(await page.getByText('Time left',{exact:true}).count(),0);
   await check('rerouting');
   rerouteReady.resolve();
+  await page.getByText(/Couldn’t recalculate/).first().waitFor();
+  await page.evaluate(()=>{dispatchEvent(new Event('online')); dispatchEvent(new Event('online'));});
   await page.getByText('Time left',{exact:true}).waitFor();
-  assert.equal(queries.length,2);
+  assert.equal(queries.length,3);
+  assert.equal(queries[2].startLat,'13.02');
   assert.equal(queries[1].startLat,'13.02');
   assert.equal(queries[1].destName,'Tower Park');
   const journeyPosted = page.waitForResponse(r=>r.url().endsWith('/api/personalization/journeys'));

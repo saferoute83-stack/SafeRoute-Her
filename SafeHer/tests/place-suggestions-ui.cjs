@@ -26,7 +26,7 @@ async function exercise(browser, mobile) {
     if (url.hostname === 'photon.komoot.io') {
       queries.push(Object.fromEntries(url.searchParams));
       const headers = { 'access-control-allow-origin': '*' };
-      if (q === 'closed') return route.fulfill({ status: 503, headers, body: '' });
+      if (q === 'closed' || q === 'local metro') return route.fulfill({ status: 503, headers, body: '' });
       if (q === 'slow') await new Promise(resolve => setTimeout(resolve, 900));
       const park = feature('Tower Park', 'Anna Nagar', 80.2142, 13.0865);
       const features = q === 'none' ? [] : q === 'anna' ? [
@@ -38,6 +38,13 @@ async function exercise(browser, mobile) {
     if (url.origin !== app.origin) return route.abort();
     if (url.pathname === '/api/profile') return route.fulfill({ json: { success: true, profile: { full_name: 'Tester' } } });
     if (url.pathname === '/api/geo/reverse') return route.fulfill({ json: { success: true, place: { city: 'Chennai' } } });
+    if (url.pathname === '/api/geo/suggest') {
+      const payload = route.request().postDataJSON();
+      assert.equal(route.request().method(),'POST');
+      assert.equal(q,null);
+      const results = payload.q === 'local metro' ? [{name:'Local Metro Station',detail:'Metro',coords:[13.1,80.2]}] : [];
+      return route.fulfill({json:{success:true,results}});
+    }
     if (url.pathname === '/api/geo/search') {
       searches.push(q);
       return route.fulfill({ json: { success: true, results: [{ name: q, lat: 13.1, lng: 80.2 }] } });
@@ -94,6 +101,8 @@ async function exercise(browser, mobile) {
     await page.getByText(/No matching places/).waitFor();
     await end.press('Escape');
     await page.getByText(/No matching places/).waitFor({ state: 'hidden' });
+    await end.fill('local metro');
+    await page.getByRole('option',{name:/Local Metro Station/}).waitFor();
     await end.fill('closed');
     await page.getByText(/Suggestions unavailable/).waitFor();
   }

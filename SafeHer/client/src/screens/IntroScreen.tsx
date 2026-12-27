@@ -22,7 +22,7 @@ export const IntroScreen: React.FC<IntroScreenProps> = ({ onGetStarted }) => {
           Safer routes, trusted contacts and emergency support, so you can travel with confidence.
         </p>
       </div>
-      <img src={journey} alt="" width="1536" height="1024" className="intro-scene" />
+      <img fetchPriority="high" src={journey} alt="" width="1536" height="1024" className="intro-scene" />
       <div className="intro-actions">
         <button type="button" onClick={onGetStarted} className="primary-action lg:max-w-[clamp(19rem,24vw,28rem)] lg:py-4 lg:text-[clamp(1rem,1.15vw,1.25rem)]">
           Get Started <ArrowRight size={20} aria-hidden="true" />

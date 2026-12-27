@@ -62,7 +62,7 @@ export type TravelMode = 'car' | 'two_wheeler' | 'walk';
 export interface RouteResult {
   modeUnavailable?: boolean;
   scoringPending?: boolean;
-  regionalRouting?: {region:string; asOf:string} | null;
+  regionalRouting?: {region:string; asOf:string; regions?:string[]} | null;
   routingAvailable: boolean;
   safetyAvailable: boolean;
   corridorMeters: number;

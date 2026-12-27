@@ -52,7 +52,9 @@ export function useNavigation({route, mode, destination, origin, locationNotice,
   }, [route, cancel]);
 
   const recalculate = useCallback(async () => {
-    if (!destination || !origin || !offRoute || pending.current) return;
+    if (!destination || !origin || !offRoute || pending.current || !origin.timestamp ||
+        Date.now() - origin.timestamp >= 30000) return;
+    if (!navigator.onLine) { setReroute('failed'); return; }
     const controller = new AbortController();
     pending.current = controller;
     setReroute('loading');
@@ -65,6 +67,24 @@ export function useNavigation({route, mode, destination, origin, locationNotice,
     setReroute('idle');
     onReroute(result);
   }, [destination, origin, offRoute, mode, onReroute]);
+
+  // Recover one confirmed deviation on reconnect. Never restart a cancelled
+  // trip or replay a share, and ignore another online event while in flight.
+  useEffect(() => {
+    if (!offRoute) return;
+    const reconnect = () => {
+      if (reroute === 'failed' && last.current.misses >= 3) void recalculate();
+    };
+    const offline = () => {
+      if (pending.current) { cancel(); setReroute('failed'); }
+    };
+    window.addEventListener('online',reconnect);
+    window.addEventListener('offline',offline);
+    return () => {
+      window.removeEventListener('online',reconnect);
+      window.removeEventListener('offline',offline);
+    };
+  }, [offRoute,reroute,recalculate,cancel]);
 
   useEffect(() => {
     if (state?.arrived) setFinished(route);

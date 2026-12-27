@@ -29,7 +29,7 @@ const AddContactModal = React.lazy(() => import('./components/AddContactModal').
 const EditProfileModal = React.lazy(() => import('./components/EditProfileModal').then(m => ({default:m.EditProfileModal})));
 
 import { IntroScreen } from './screens/IntroScreen';
-import { SOSCenter } from './screens/SOSCenter';
+const SOSCenter = React.lazy(() => import('./screens/SOSCenter').then(m => ({default:m.SOSCenter})));
 
 const ContactsScreen = React.lazy(() => import('./screens/ContactsScreen').then(m => ({default:m.ContactsScreen})));
 
@@ -557,6 +557,9 @@ export const App: React.FC = () => {
               </div>
             )}
             {/* Keep the watcher and delivery queue alive across page changes. */}
+            <ScreenBoundary>
+            <React.Suspense fallback={currentScreen === 'sos' || isSosModalOpen ?
+              <p role="status" className="p-6">Loading SOS controls. In an emergency call local emergency services directly.</p> : null}>
             <SOSCenter
               key={sessionUser.id}
               visible={currentScreen === 'sos'}
@@ -579,6 +582,8 @@ export const App: React.FC = () => {
               onRefreshContacts={handleRefreshContacts}
               showToast={showToast}
             />
+            </React.Suspense>
+            </ScreenBoundary>
             <ScreenBoundary key={currentScreen}>
             <React.Suspense fallback={<p role="status" className="p-6 text-center text-slate-700">Loading screen…</p>}>
             {currentScreen === 'home' && (

@@ -13,7 +13,7 @@ function text(value: unknown) {
 }
 
 // Photon supports prefix search. Keep Nominatim for explicitly submitted addresses.
-export async function suggestPlaces(query: string, near: Point | undefined, signal: AbortSignal) {
+async function photon(query: string, near: Point | undefined, signal: AbortSignal) {
   const params = new URLSearchParams({ q: query, limit: '8', lang: 'en' });
   if (near) {
     params.set('lat', near[0].toFixed(2));
@@ -50,11 +50,48 @@ export async function suggestPlaces(query: string, near: Point | undefined, sign
   const q = normalize(query);
   const score = (place: PlaceSuggestion, rank: number) => {
     const name = normalize(place.name);
-    const prefix = name === q ? 4 : name.startsWith(q) ? 2 : 0;
+    const words = normalize(place.name + ' ' + place.detail).split(/[\s,./-]+/);
+    const partial = q.split(/[\s,./-]+/).every(part => words.some(w=>w.startsWith(part)));
+    const prefix = name === q ? 4 : name.startsWith(q) ? 2 : partial ? 1 : 0;
     const km = near ? 111 * Math.hypot(place.coords[0] - near[0],
       (place.coords[1] - near[1]) * Math.cos(near[0] * Math.PI / 180)) : 0;
     return prefix - rank * 0.25 - Math.min(4, Math.log1p(km) / 1.6);
   };
   return matches.map((place, index) => ({place, value:score(place, index)}))
     .sort((a, b) => b.value - a.value).slice(0,5).map(item => item.place);
+}
+
+// Try dated nearby landmarks when Photon is unavailable or has no match.
+// A separate deadline leaves time for the local fallback inside the field timer.
+export async function suggestPlaces(query: string, near: Point | undefined, signal: AbortSignal) {
+  const remote = new AbortController();
+  const stop = () => remote.abort();
+  if (signal.aborted) throw new Error('Search cancelled');
+  signal.addEventListener('abort',stop,{once:true});
+  const timer = setTimeout(stop,3500);
+  let failed = false;
+  try {
+    const rows = await photon(query,near,remote.signal);
+    if (rows.length || !near) return rows;
+  } catch (error) {
+    if (signal.aborted || !near) throw error;
+    failed = true;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort',stop);
+  }
+  if (near && !signal.aborted && query.length <= 120) {
+    const base = (import.meta.env.VITE_API_BASE || '/api').replace(/\/+$/, '');
+    try {
+      const response = await fetch(base+'/geo/suggest',{method:'POST',signal,credentials:'omit',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({q:query,lat:+near[0].toFixed(2),lng:+near[1].toFixed(2)})});
+      if (response.ok) {
+        const rows = (await response.json())?.results;
+        if (Array.isArray(rows) && rows.length) return rows as PlaceSuggestion[];
+      }
+    } catch { /* preserve a valid empty response from the primary provider */ }
+  }
+  if (failed) throw new Error('Place suggestions unavailable');
+  return [];
 }

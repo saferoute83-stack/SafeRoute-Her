@@ -140,7 +140,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
             </p>
           )}
           {routeStatus.regionalRouting && <p className="mt-2 text-sm text-slate-700">
-            Walking and motorcycle coverage is limited to mapped streets in Chennai. Try a nearby street entrance.
+            Walking and motorcycle coverage is limited to mapped streets in {routeStatus.regionalRouting.regions?.join(', ') || routeStatus.regionalRouting.region}. Try a nearby street entrance.
           </p>}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
@@ -206,7 +206,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
         <p className="mb-4 text-sm text-amber-800">Nearby counts are estimates based on samples along the route.</p>
       )}
       {routeStatus.regionalRouting && <p className="mb-3 text-xs text-slate-600">
-        Chennai streets · <a href="/map-data" target="_blank" rel="noopener noreferrer" className="underline">© OpenStreetMap contributors</a> · {routeStatus.regionalRouting.asOf} · Estimated times without live traffic.
+        {routeStatus.regionalRouting.region} streets · <a href="/map-data" target="_blank" rel="noopener noreferrer" className="underline">© OpenStreetMap contributors</a> · {routeStatus.regionalRouting.asOf} · Estimated times without live traffic.
       </p>}
       <p className="mb-3 text-sm text-slate-600">
         {paths.length === 1 ? 'One route found for this trip' :
