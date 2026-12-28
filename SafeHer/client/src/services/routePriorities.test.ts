@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { RouteOption, RouteResult } from '../types';
-import { compareRoutes, navigationRoute } from './routePriorities.ts';
+import { compareRoutes, finishScoring, navigationRoute } from './routePriorities.ts';
 
 function result(support: number, fastest: number, shortest: number): RouteResult {
   return {
@@ -64,4 +64,18 @@ test('single path and incomplete data cannot recommend a safest route', () => {
   assert.equal(single.winners.support,undefined);
   assert.equal(single.notice,'Fastest and Shortest follow the same path.');
   assert.equal(navigationRoute(input,'support')?.priority,'fastest');
+});
+
+test('late support data cannot change a preview to different streets of the same length', () => {
+  const preview = { ...result(0,1,2), scoringPending:true, safetyAvailable:false };
+  const scored = result(0,1,2);
+  assert.equal(finishScoring(preview,scored),scored);
+  scored.routes[1].coordinates[1] = [13.023,80.014];
+  for (const next of [scored, { ...result(0,1,2), mode:'walk' as const },
+    { ...result(0,1,2), routes:[] }, { ...result(0,1,2), scoringPending:true }]) {
+    const kept = finishScoring(preview,next);
+    assert.equal(kept.routes,preview.routes);
+    assert.equal(kept.scoringPending,false);
+    assert.equal(compareRoutes(kept).winners.support,undefined);
+  }
 });

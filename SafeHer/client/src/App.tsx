@@ -16,7 +16,7 @@ import {
 } from './types';
 import { api, clearStoredSession, getAuthToken, SESSION_KEY, TOKEN_KEY, SessionExpiredError } from './services/api';
 import { coordinates, useDeviceLocation, type Point } from './useDeviceLocation';
-import { navigationRoute } from './services/routePriorities';
+import { finishScoring, navigationRoute } from './services/routePriorities';
 import type { RouteStop } from './services/placeSuggestions';
 import { primeNativeGeolocation } from './services/nativeGeo';
 
@@ -152,10 +152,15 @@ export const App: React.FC = () => {
     setManualOrigin(...args);
   };
 
-  const locateStart = () => {
-    clearTrip();
+  // All explicit GPS actions need permission and visibility listeners.
+  // Switching from a manual preview to live guidance must keep the trip.
+  const enableGps = () => {
     if (locationChoice !== 'auto') setLocationChoice('auto');
     else locate();
+  };
+  const locateStart = () => {
+    clearTrip();
+    enableGps();
   };
 
   const runRouting = async (name: string, coords: Point, start: Point, travelMode: TravelMode, signal: AbortSignal) => {
@@ -174,9 +179,8 @@ export const App: React.FC = () => {
     if (result.scoringPending) {
       void api.calculateRoutes(start, coords, name, travelMode, signal).then(scored => {
         if (signal.aborted) return;
-        setRouteStatus(previous => previous.scoringPending && scored.routes.length === result.routes.length &&
-          scored.routes.every((r,i) => r.id === result.routes[i].id && r.distance_km === result.routes[i].distance_km)
-          ? {...scored, loading:false} : {...previous,scoringPending:false});
+        setRouteStatus(previous => previous.routes === result.routes
+          ? { ...finishScoring(result, scored), loading: false } : previous);
       });
     }
   };
@@ -488,7 +492,7 @@ export const App: React.FC = () => {
           onOpenSos={() => setIsSosModalOpen(true)}
           currentAddress={locating ? 'Locating…' : currentAddress}
           deviceLocation={origin?.source === 'device' && !notice}
-          onDetectGps={currentScreen === 'home' || currentScreen === 'facilities' ? locateStart : locate}
+          onDetectGps={currentScreen === 'home' || currentScreen === 'facilities' ? locateStart : enableGps}
           notifications={notifications}
           unreadCount={notifUnread}
           onMarkNotificationRead={handleMarkNotificationRead}
@@ -625,7 +629,7 @@ export const App: React.FC = () => {
                 onNavigate={setCurrentScreen}
                 activeRoute={activeRoute || routes[0]}
                 origin={origin}
-                onLocate={locate}
+                onLocate={enableGps}
                 locationNotice={notice}
                 destination={searchedDestination}
                 onReroute={result => {

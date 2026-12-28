@@ -10,6 +10,19 @@ export function samePath(a: RouteOption, b: RouteOption) {
     a.coordinates.every(([y, x], i) => y === b.coordinates[i][0] && x === b.coordinates[i][1]));
 }
 
+// A second response can reuse a route ID and rounded distance for a
+// different path. Never move a preview onto another street under a user.
+export function finishScoring(preview: RouteResult, scored: RouteResult): RouteResult {
+  if (!preview.scoringPending) return preview;
+  const matches = scored.routingAvailable && !scored.scoringPending &&
+    scored.mode === preview.mode && scored.routes.length === preview.routes.length &&
+    scored.routes.every((route, index) => {
+      const shown = preview.routes[index];
+      return route.id === shown.id && route.distance_km === shown.distance_km && samePath(route, shown);
+    });
+  return matches ? scored : { ...preview, scoringPending: false, safetyAvailable: false };
+}
+
 function minimum(routes: RouteOption[], metric: (r: RouteOption) => number) {
   return routes.reduce<RouteOption | undefined>((best, r) =>
     !best || metric(r) < metric(best) ? r : best, undefined);

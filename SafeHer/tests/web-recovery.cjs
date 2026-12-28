@@ -52,6 +52,13 @@ async function run(browser) {
       json.contacts=['a','b','c'].map(id=>({id,name:'Person '+id,phone:id==='b'?'+12025550111':'+12025550112',is_active:true}));
     }
     if(p==='/api/geo/reverse')json.place={area:'Local',city:'Test'};
+    if(p==='/api/geo/search')json.results=[{name:'Library',lat:13.14,lng:80.23}];
+    if(p==='/api/routes/calculate')Object.assign(json,{
+      routingAvailable:true,safetyAvailable:false,
+      routes:[{id:'manual',name:'Route',distanceKm:2,durationMin:5,
+        waypoints:[[13.12349,80.22229],[13.14,80.23]],
+        steps:[{text:'Depart',distance:'2 km'},{text:'Arrive',distance:'0 m'}]}]
+    });
     if(p==='/api/facilities')facilities.push(+u.searchParams.get('lat'));
     if(p==='/api/share'){
       if(++creates===1)return route.fulfill({status:502,body:'Waking up'});
@@ -102,6 +109,25 @@ async function run(browser) {
   await page.mouse.move(box.x+124,box.y+94,{steps:8});
   await page.mouse.up();
   await page.locator('.custom-user-marker[title="Selected starting point"]').waitFor();
+  // A manual start stays manual even if OS permission changes.
+  await change('granted');
+  assert.equal((await page.evaluate(()=>window.suspend(false)))[0],false);
+  const dest = page.getByLabel('Destination address or place');
+  await dest.fill('Library');
+  await dest.press('Enter');
+  await button('Start Navigation').click();
+  await page.getByRole('button',{name:/Preview from selected start.*Use GPS/}).click();
+  await see(/GPS ±7 m/);
+  const [running, watches] = await page.evaluate(()=>window.suspend(true));
+  assert.equal(running,false);
+  assert.deepEqual(await page.evaluate(()=>window.suspend(false)),[true,watches+1]);
+  await button('End Navigation').waitFor();
+  await change('denied');
+  await see(/Location blocked/);
+  assert.equal((await page.evaluate(()=>window.suspend(false)))[0],false);
+  page.once('dialog',dialog=>dialog.accept());
+  await button('End Navigation').click();
+  await button('Recenter current location').waitFor();
   await page.evaluate(()=>window.gps('granted'));
   await button('Recenter current location').click();
   await see(/GPS ±7 m/);
