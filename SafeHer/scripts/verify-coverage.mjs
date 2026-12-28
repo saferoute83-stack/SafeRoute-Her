@@ -1,5 +1,6 @@
 // Manual, bounded release check. Public sample coordinates only. No account,
 // tracking, messaging, provider load tests, retries or periodic invocation.
+import { setTimeout as wait } from 'node:timers/promises';
 import { strict as assert } from 'node:assert';
 import { regions } from '../server/src/osm/regions.js';
 import { trips, sampledCounts } from '../tests/regional-trips.mjs';
@@ -7,7 +8,12 @@ import { trips, sampledCounts } from '../tests/regional-trips.mjs';
 const expected = process.argv[2];
 assert.match(expected || '',/^[a-f0-9]{40}$/,'Supply the full deployed commit SHA.');
 const site = 'https://safeher-route.onrender.com';
+let previous = -Infinity;
 async function read(path) {
+  // Space the public sample below the global API limit. Exclude deliberate waits.
+  const delay = previous + 275 - performance.now();
+  if (delay>0) await wait(delay);
+  previous = performance.now();
   const start = performance.now();
   const res = await fetch(site+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
   assert.equal(res.status,200,path.split('?')[0]);
@@ -23,6 +29,7 @@ async function ready() {
   return result.regionalSupport;
 }
 const snapshot = await ready();
+assert.equal(snapshot,'2026-12-27');
 const profiles = {walk:'pedestrian',two_wheeler:'motorcycle',car:'driving'};
 const times = {nearby:[],route:[]};
 for (const [city,[y,x],[lat,lng]] of trips) {
@@ -34,7 +41,7 @@ for (const [city,[y,x],[lat,lng]] of trips) {
   assert.ok(nearby.facilities.every(f=>f.distance_km>=0 && f.distance_km<=2.5));
   const counts = ['Police','Hospitals','Pharmacies','Metro'].map(k=>nearby.facilities.filter(f=>f.category===k).length);
   assert.ok(nearby.facilities.length && nearby.facilities.every((f,i,rows)=>!i || f.distance_km>=rows[i-1].distance_km));
-  if (snapshot==='2026-12-19') assert.deepEqual(counts,sampledCounts[city],city);
+  assert.deepEqual(counts,sampledCounts[city],city);
   console.log(city,'Nearby',ms,'ms, police / hospitals / pharmacies / metro',counts.join(' / '));
   for (const [mode,profile] of Object.entries(profiles)) {
     const params = new URLSearchParams({mode,startLat:y,startLng:x,endLat:lat,endLng:lng});

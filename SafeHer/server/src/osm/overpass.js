@@ -149,7 +149,7 @@ export function parseElements(elements) {
       lng: Number(lng),
       phone,                                   // null when OSM has none (never invented)
       opening_hours: openingHours,
-      is_open_24_7: openingHours ? /24\/7/.test(openingHours) : null, // null = unknown
+      is_open_24_7: openingHours ? openingHours.trim() === '24/7' : null, // null = unknown
       address: addrParts.length ? addrParts.join(', ') : (tags['addr:full'] || null),
       source: 'OpenStreetMap'
     });

@@ -24,6 +24,15 @@ for (const query of ['anna sal','600040','சென்னை','anna nagar metro'
 }
 assert.match(localPlaces('madras anna sal',[13.08,80.21])[0].name,/Anna Salai/i);
 assert.match(localPlaces('police',[13.08,80.21])[0].detail,/^police/);
+for (const [phrase,category] of Object.entries({
+  'மருத்துவமனை':'hospital','காவல் நிலையம்':'police','மருந்தகம்':'pharmacy',
+  'பள்ளி':'school','கல்லூரி':'college','ரயில் நிலையம்':'station','மெட்ரோ':'metro station',
+  'பேருந்து நிறுத்தம்':'bus stop','chennnai hosptial':'hospital','railwy staiton':'station',
+  'pharamcy':'pharmacy','polcie station':'police'
+})) {
+  const hits=indexedPlaces(phrase,[13.08,80.21]);
+  assert.ok(hits.length && hits.every(p=>p.detail.startsWith(category+' · ')),phrase);
+}
 for (const [city,start,end] of cities) {
   const t = performance.now();
   // Exercise the packed index itself, so the separate facility fallback
@@ -34,8 +43,10 @@ for (const [city,start,end] of cities) {
   assert.ok(facilities.asOf && facilities.asOf===supportCoverage());
   assert.equal(new Set(facilities.map(f=>f.id)).size,facilities.length);
   const counts = ['Police','Hospitals','Pharmacies','Metro'].map(k=>facilities.filter(p=>p.category===k).length);
-  assert.ok(facilities.length && counts[0] && counts[1],city);
-  if (facilities.asOf==='2026-12-19') assert.deepEqual(counts,sampledCounts[city],city);
+  assert.ok(facilities.length && counts[1],city);
+  if (cities.slice(0,28).some(([name])=>name===city)) assert.ok(counts[0],city);
+  assert.equal(facilities.asOf,'2026-12-27');
+  assert.deepEqual(counts,sampledCounts[city],city);
   assert.equal(cityCoverage(start,end).region,city);
   const results = {};
   for (const mode of ['walk','two_wheeler','car']) {

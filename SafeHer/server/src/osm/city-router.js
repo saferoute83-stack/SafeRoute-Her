@@ -36,7 +36,7 @@ export async function loadCityRouter() {
     const found = await Promise.allSettled(Object.keys(regions).map(readHeader));
     catalog = found.filter(r => r.status === 'fulfilled').map(r => r.value);
   }
-  if (catalog.length) getWorker();
+  // Avoid competing with startup and account hydration. Start on the first local route.
   console.log('[routes] Regional street catalog ready', cityCoverage()?.regions.length ?? 0);
 }
 

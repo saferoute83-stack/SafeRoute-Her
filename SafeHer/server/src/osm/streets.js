@@ -22,7 +22,8 @@ export function readGraph(file = new URL('./data/chennai.bin.gz', import.meta.ur
     restrictions.get(from).push({at,to,modes,only});
   }
   const lngScale = .1112 * Math.cos((meta.bounds[0]+meta.bounds[2])*Math.PI/360);
-  return { ...meta, lngScale, coords, offsets, edges, restrictions };
+  const graph = { ...meta, lngScale, coords, offsets, edges, restrictions };
+  return { ...graph, grid: streetGrid(graph) };
 }
 
 export function allowedTurn(graph, node, from, to, mode) {
@@ -65,20 +66,48 @@ const point = (g,id) => [g.coords[id*2] / 1e6, g.coords[id*2+1] / 1e6];
 function delta(g,a,b) {
   return metres(g,g.coords[a*2]-g.coords[b*2], g.coords[a*2+1]-g.coords[b*2+1]);
 }
-function nearest(g,[lat,lon],mode) {
+// One compact grid per resident graph. Cell size exceeds the largest snap
+// distance on both axes across these regions. ID + 1 reserves zero for empty.
+const CELL = 4000;
+export function streetGrid(g) {
+  const [s,w,n,e] = g.bounds.map(d=>Math.floor(d*1e6/CELL));
+  const width = e-w+1, height = n-s+1;
+  const head = new Uint32Array(width*height), next = new Uint32Array(g.nodes);
+  const incoming = new Uint8Array(g.nodes);
+  for (let i=0;i<g.nodes;i++) {
+    const row = Math.floor(g.coords[2*i]/CELL)-s;
+    const column = Math.floor(g.coords[2*i+1]/CELL)-w;
+    const bucket = row*width+column;
+    next[i] = head[bucket];
+    head[bucket] = i+1;
+  }
+  for (let k=0;k<g.edges.length;k+=3) incoming[g.edges[k]] |= g.edges[k+2] & 7;
+  return {s,w,width,height,head,next,incoming};
+}
+
+function nearest(g,[lat,lon],mode,destination=false) {
   const y = lat*1e6, x = lon*1e6;
   const options = [];
   const max = mode === modeBits.walk ? 110 : 175;
-  for (let i=0; i<g.nodes; i++) {
-    const dy = g.coords[2*i]-y;
-    if (Math.abs(dy) > 1600) continue;
-    const d = metres(g,dy,g.coords[2*i+1]-x);
-    if (d > max) continue;
-    for (let k=g.offsets[i]; k<g.offsets[i+1]; k++) {
-      if (g.edges[3*k+2] & mode) { options.push({id:i,d}); break; }
+  const {s,w,width,height,head,next,incoming} = g.grid;
+  const row = Math.floor(y/CELL)-s, column = Math.floor(x/CELL)-w;
+  for (let r=Math.max(row-1,0);r<=Math.min(row+1,height-1);r++) {
+    for (let c=Math.max(column-1,0);c<=Math.min(column+1,width-1);c++) {
+      for (let i=head[r*width+c]-1;i>=0;i=next[i]-1) {
+        const d = metres(g,g.coords[2*i]-y,g.coords[2*i+1]-x);
+        if (d>max) continue;
+        // A one-way road can have a reachable end with no outgoing edges.
+        if (destination) {
+          if (incoming[i] & mode) options.push({id:i,d});
+          continue;
+        }
+        for (let k=g.offsets[i]; k<g.offsets[i+1]; k++) {
+          if (g.edges[3*k+2] & mode) { options.push({id:i,d}); break; }
+        }
+      }
     }
   }
-  return options.sort((a,b)=>a.d-b.d).slice(0,6);
+  return options.sort((a,b)=>a.d-b.d || a.id-b.id).slice(0,3);
 }
 
 function time(distance, flags, mode) {
@@ -111,6 +140,7 @@ function search(g, start, end, mode, kind, used, support) {
       if (via[a] >= 0 && !allowedTurn(g,a,g.edges[via[a]+1],g.edges[k+1],mode)) continue;
       const length = Math.max(.1,delta(g,a,b));
       let weight = kind === 'distance' ? length : time(length,flags,mode);
+      if (kind === 'detour' && used.has(k)) weight *= 1.24;
       if (kind === 'support' || kind === 'diverse') {
         const nearby = support.has(Math.floor(g.coords[b*2]/1000)*100000 + Math.floor(g.coords[b*2+1]/1000));
         weight *= 1 + (nearby ? 0 : .45) + (used.has(k) ? (kind === 'diverse' ? 1.8 : .65) : 0);
@@ -159,26 +189,31 @@ function describe(g, path, mode) {
 export function streetRoutes(g,start,end,modeName,support=new Set()) {
   const mode = modeBits[modeName];
   if (!mode) return [];
-  const starts=nearest(g,start,mode), ends=nearest(g,end,mode);
+  const starts=nearest(g,start,mode), ends=nearest(g,end,mode,true);
   if (!starts.length || !ends.length || starts[0].id === ends[0].id) return [];
   const used = new Set();
   // If a point is on an isolated path, try the next closest accessible street.
   for (const [i,j] of [[0,0],[0,1],[1,0],[1,1],[2,0],[0,2],[2,2]]) {
     const a=starts[i], b=ends[j];
     if (!a || !b || a.id === b.id) continue;
-    const paths = [];
-    for (const kind of ['time','distance','support','diverse']) {
-      if (paths.length >= 3) break;
+    const routes = [], seen = new Set();
+    // An excessively long support detour must not occupy the final slot.
+    // Try a gentler reuse penalty when the other searches converge.
+    for (const kind of ['time','distance','support','diverse','detour']) {
+      if (routes.length >= 3) break;
       const path = search(g,a.id,b.id,mode,kind,used,support);
       if (!path) break;
-      if (path.edges.every(k=>used.has(k)) && paths.some(p=>p.edges.length===path.edges.length &&
-          p.edges.every((k,n)=>k===path.edges[n]))) continue;
+      const geometry = path.nodes.join(',');
+      if (seen.has(geometry)) continue;
+      seen.add(geometry);
+      const route = describe(g,path,mode);
+      if (!route.durationSec || !route.distanceKm) continue;
+      if (routes.length && route.durationSec > routes[0].durationSec*1.5 &&
+          route.distanceKm >= routes[0].distanceKm) continue;
       path.edges.forEach(k=>used.add(k));
-      paths.push(path);
+      routes.push(route);
     }
-    if (!paths.length) continue;
-    const routes = paths.map(p=>describe(g,p,mode)).filter(r=>r.durationSec>0 && r.distanceKm>0);
-    return routes.filter((r,i)=>!i || r.durationSec <= routes[0].durationSec*1.5 || r.distanceKm < routes[0].distanceKm);
+    if (routes.length) return routes;
   }
   return [];
 }

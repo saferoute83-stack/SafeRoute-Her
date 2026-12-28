@@ -21,7 +21,12 @@ def extract(source_path, outputs):
     if not date:
         raise ValueError('Missing OSM extract timestamp')
     ways = {}
+    grid = {}
     for city in outputs:
+        s,w,n,e = regions[city]
+        for y in range(int(s*10), int(n*10)+1):
+            for x in range(int(w*10), int(e*10)+1):
+                grid.setdefault((y,x), []).append(city)
         write(city, 'header', regions[city], date)
     source = osmium.FileProcessor(source_path).with_locations('sparse_mem_array')
     for item in source.with_filter(osmium.filter.KeyFilter('highway', 'barrier', 'restriction', 'type')):
@@ -43,7 +48,7 @@ def extract(source_path, outputs):
         if not first.location.valid():
             continue
         y, x = first.lat, first.lon
-        for city in outputs:
+        for city in grid.get((int(y*10),int(x*10)), ()):
             box = regions[city]
             if not inside(y, x, box):
                 continue

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readGraph, streetRoutes, allowedTurn } from '../src/osm/streets.js';
+import { readGraph, streetRoutes, streetGrid, allowedTurn } from '../src/osm/streets.js';
 import { loadSupportIndex, regionalFacilities } from '../src/osm/regional.js';
 import { facilitiesNearPoint, parseElements } from '../src/osm/overpass.js';
 
@@ -63,4 +63,29 @@ test('tied support scores use precise travel times then distance',async()=>{
   const all = [{score:51,durationSec:629,distanceKm:2},{score:51,durationSec:612,distanceKm:3},
     {score:51,durationSec:612,distanceKm:2.8}];
   assert.deepEqual(rankBySafety(all),[all[2],all[1],all[0]]);
+});
+
+test('24/7 labels require unconditional mapped hours',()=>{
+  const rows = parseElements(['24/7','24/7; PH off',null].map((hours,i)=>({
+    type:'node',id:i+1,lat:13,lon:80,tags:{amenity:'pharmacy',opening_hours:hours}
+  })));
+  assert.deepEqual(rows.map(r=>r.is_open_24_7),[true,false,null]);
+});
+
+test('one-way endpoints accept arrivals only in the mapped direction and modes',()=>{
+  // A → B, and C → D in a separate component. No street within snap radius of another.
+  const graph = {nodes:4,bounds:[12.99,79.99,13.02,80.02],lngScale:.108,
+    offsets:[0,1,1,2,2],coords:[13000000,80000000,13000000,80005000,
+      13010000,80000000,13010000,80005000],
+    edges:[1,1,(30<<4)|5,3,2,(30<<4)|7],names:['Test'],restrictions:new Map()};
+  graph.grid = streetGrid(graph);
+  const a=[13,80], b=[13,80.005];
+  for (const mode of ['car','walk']) {
+    const routes=streetRoutes(graph,a,b,mode);
+    assert.equal(routes.length,1);
+    assert.deepEqual(routes[0].coordinates,[a,b]);
+    assert.deepEqual(streetRoutes(graph,b,a,mode),[]);
+    assert.deepEqual(streetRoutes(graph,a,[13.01,80.005],mode),[]);
+  }
+  assert.deepEqual(streetRoutes(graph,a,b,'two_wheeler'),[]);
 });

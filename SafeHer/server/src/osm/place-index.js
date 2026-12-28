@@ -5,6 +5,11 @@ import { fresh, mapFile, prepared, regions } from './regions.js';
 import { haversineMeters } from './geo.js';
 
 const variants = new Map(Object.entries({
+  hosptial:'hospital', hosptal:'hospital', hospial:'hospital', hospitals:'hospital',
+  pharmcy:'pharmacy', pharamcy:'pharmacy', pharmacies:'pharmacy', polcie:'police',
+  railay:'railway', railwy:'railway', staton:'station', staiton:'station', chennnai:'chennai',
+  tirupur:'tiruppur', tutukudi:'thoothukudi', trichur:'thrissur', quilon:'kollam',
+  bellary:'ballari', shimoga:'shivamogga', gulbarga:'kalaburagi', belgaum:'belagavi',
   rd:'road', stn:'station', hosp:'hospital', hospitl:'hospital', centre:'center',
   bangalore:'bengaluru', madras:'chennai', cochin:'kochi', trichy:'tiruchirappalli',
   trivandrum:'thiruvananthapuram', calicut:'kozhikode', mangalore:'mangaluru',
@@ -12,6 +17,19 @@ const variants = new Map(Object.entries({
 }));
 const tokens = value => value.normalize('NFKC').toLowerCase()
   .split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean).map(t=>variants.get(t) || t);
+// Translate only complete category searches. Keep proper names in their
+// original script and preserve postcode / address terms when narrowing.
+const categories = new Map(Object.entries({
+  'மருத்துவமனை':'hospital', 'மருந்தகம்':'pharmacy', 'காவல் நிலையம்':'police',
+  'பள்ளி':'school', 'கல்லூரி':'college', 'ரயில் நிலையம்':'railway station',
+  'மெட்ரோ':'metro', 'மெட்ரோ நிலையம்':'metro', 'பேருந்து நிறுத்தம்':'bus stop',
+  'police station':'police', 'metro station':'metro station', 'shopping mall':'mall'
+}));
+const specificCategories = new Map([
+  ['police','police'], ['hospital','hospital'], ['pharmacy','pharmacy'], ['school','school'],
+  ['college','college'], ['mall','mall'], ['railway station','station'], ['metro','metro station'],
+  ['metro station','metro station'], ['bus stop','bus stop'], ['bus station','bus station']
+]);
 const file = city => mapFile('prepared/'+city.toLowerCase()+'.places');
 function source() {
   return JSON.parse(gunzipSync(readFileSync(mapFile('places.json.gz'))));
@@ -74,7 +92,11 @@ export function indexedPlaces(query,[lat,lng]) {
   const parts = tokens(query);
   const cityWords = tokens(city);
   const filtered = parts.filter(p=>!cityWords.includes(p));
-  const words = filtered.length ? filtered : parts;
+  const phrase = (filtered.length ? filtered : parts).join(' ');
+  const intent = categories.get(phrase) || phrase;
+  const specific = specificCategories.get(intent);
+  // OSM railway and bus stations need not include a category in the name.
+  const words = (specific || intent).split(' ');
   if (!words.length || words.length>10) return [];
   let ids;
   for (const token of words) {
@@ -85,10 +107,6 @@ export function indexedPlaces(query,[lat,lng]) {
   }
   if (!ids) return [];
   const hits = [];
-  const phrase = words.join(' ');
-  const specific = new Map([['police','police'],['police station','police'],['hospital','hospital'],
-    ['pharmacy','pharmacy'],['college','college'],['shopping mall','mall'],['railway station','station'],
-    ['metro','metro station'],['metro station','metro station'],['bus stop','bus stop']]).get(phrase);
   for (const id of ids) {
     const row = JSON.parse(index.records.toString('utf8',id,index.records.indexOf(10,id)));
     const [labels,category,address,y,x] = row;
@@ -98,7 +116,7 @@ export function indexedPlaces(query,[lat,lng]) {
     const distance = haversineMeters(lat,lng,y,x);
     const label = labels.find(l=>tokens(l).join(' ').startsWith(phrase)) || labels[0];
     const normalized = tokens(label).join(' ');
-    const match = normalized===phrase ? 3 : normalized.startsWith(phrase) ? 1 : 0;
+    const match = specific ? 0 : normalized===phrase ? 3 : normalized.startsWith(phrase) ? 1 : 0;
     const detail = [category,address,city,'OSM '+index.date.slice(0,10)].filter(Boolean).join(' · ');
     hits.push({name:label,detail,coords:[y,x],distance,rank:Math.log1p(distance/750)-match,category});
   }
