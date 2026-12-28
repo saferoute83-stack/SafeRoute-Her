@@ -6,3 +6,6 @@ client/node_modules
 *.log
 scratch/
 server/src/osm/data/prepared
+
+server/src/release.mjs
+tests/node_modules

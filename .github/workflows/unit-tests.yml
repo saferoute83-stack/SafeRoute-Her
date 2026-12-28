@@ -63,6 +63,9 @@ jobs:
         run: |
           npm --prefix tests ci --ignore-scripts --no-audit --no-fund
           npm --prefix server ci --ignore-scripts --no-audit --no-fund
+          sh scripts/bundle-server.sh
+          node server/src/osm/prepare.js
+          node tests/release-smoke.cjs --bundle
           export CHROMIUM_PATH="$(command -v google-chrome)"
           export APP=http://127.0.0.1:5221
           python3 -m http.server 5221 --directory client/dist --bind 127.0.0.1 > /tmp/web-ui.log 2>&1 &

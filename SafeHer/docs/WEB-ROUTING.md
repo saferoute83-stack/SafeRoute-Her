@@ -95,7 +95,7 @@ Within one box, longer test trips include Nagercoil toward Kanyakumari, Puducher
 
 ## Provider limits
 
-The production image prepares city files and a facility grid at build time. The process keeps a single worker and only the current city graph. The queue accepts eight jobs. A busy, stale or disconnected graph can return no path. Check regionalRouting.regions and regionalSupport on the readiness endpoint. Dated facility data is a map snapshot. A blank area is not proof that help is absent.
+The production image prepares city files, a facility grid and a place prefix index at build time. Posting lists point to byte offsets in individual UTF-8 records, allowing the server to decode matching places without parsing every address in a city on the first request. The process keeps a single worker and only the current city graph. The queue accepts eight jobs. A busy, stale or disconnected graph can return no path. Check regionalRouting.regions and regionalSupport on the readiness endpoint. Dated facility data is a map snapshot. A blank area is not proof that help is absent.
 
 Use the [OSM tile policy](https://operations.osmfoundation.org/policies/tiles/) and [Nominatim policy](https://operations.osmfoundation.org/policies/nominatim/). Keep visible attribution. Do not prefetch or bulk download public tiles. Use Nominatim only for submitted or reverse lookups, cached and limited to one per second across this instance. [Photon](https://github.com/komoot/photon) supplies prefix matches under fair use. A failed or empty search can fall back to mapped facilities within 8 km of an approximate search centre. This fallback covers indexed names and tagged address components only. Remote providers have no service guarantee. Review capacity and operator terms before scaling. No new hosted routing provider was activated.
 
@@ -103,7 +103,7 @@ Use the [OSM tile policy](https://operations.osmfoundation.org/policies/tiles/) 
 
 | Approach | Trade-offs and deployment constraints |
 | --- | --- |
-| Bounded local OSM extracts | ODbL attribution and database redistribution apply. The 28-region release has about 56 MiB of compressed maps, including places and facilities. Preparation takes about 180 MiB on disk. The route worker holds one graph at a time. Local calculations avoid sending endpoints to an external routing service. |
+| Bounded local OSM extracts | ODbL attribution and database redistribution apply. The 28-region release has about 56 MiB of compressed maps, including places and facilities. Preparation takes about 186 MiB on disk. The route worker holds one graph at a time. Local calculations avoid sending endpoints to an external routing service. |
 | [Valhalla](https://valhalla.github.io/valhalla/) | MIT engine with pedestrian and motorcycle costing. A privately operated regional tiled graph is the preferred expansion to test. Benchmark tile storage, memory, import time and concurrency separately from this small web service. Use an approved HTTPS service and confirm each costing profile. |
 | [OSRM](https://project-osrm.org/) | BSD-licensed engine. Prepare separate datasets per access profile, including a reviewed motorcycle profile. The memory and refresh burden multiplies with profiles. Public demos have limited capacity and no uptime commitment. |
 | [GraphHopper](https://github.com/graphhopper/graphhopper) | Apache 2.0 routing engine. A custom profile, access checks and an adapter would be necessary. Hosted usage has credit limits and requires a key. Verify current plan terms before testing. |

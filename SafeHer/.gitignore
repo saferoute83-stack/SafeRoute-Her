@@ -3,3 +3,6 @@
 # contributors know which variables to set — it contains no secrets.
 !server/.env.example
 server/src/osm/data/prepared/
+
+# Generated entry point for the production container
+server/src/release.mjs

@@ -6,8 +6,10 @@ const {randomUUID} = require('node:crypto');
 const {setTimeout: delay} = require('node:timers/promises');
 const port = Number(process.env.LOCAL_SMOKE_PORT || 5394);
 const base = 'http://127.0.0.1:' + port;
-const child = spawn(process.execPath,[path.resolve(__dirname,'../server/src/index.js')], {
-  env:{ PATH:process.env.PATH, NODE_ENV:'test', PORT:String(port), APP_BASE_URL:base,
+const bundled = process.argv.includes('--bundle');
+const entry = bundled ? 'release.mjs' : 'index.js';
+const child = spawn(process.execPath,[path.resolve(__dirname,'../server/src',entry)], {
+  env:{ PATH:process.env.PATH, PREPARED_MAPS:bundled ? '1' : '0', NODE_ENV:'test', PORT:String(port), APP_BASE_URL:base,
     SUPABASE_URL:'',SUPABASE_ANON_KEY:'',SUPABASE_SERVICE_ROLE_KEY:'',GOOGLE_CLIENT_ID:'',
     SMTP_HOST:'',SMTP_USER:'',SMTP_PASS:'',JWT_SECRET:randomUUID(),RENDER_GIT_COMMIT:'smoke' },
   stdio:'ignore'

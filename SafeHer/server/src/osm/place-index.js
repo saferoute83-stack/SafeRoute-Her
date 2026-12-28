@@ -16,30 +16,49 @@ const file = city => mapFile('prepared/'+city.toLowerCase()+'.places');
 function source() {
   return JSON.parse(gunzipSync(readFileSync(mapFile('places.json.gz'))));
 }
+const rowTokens = ([labels,category,address]) => tokens([...labels,category,address].join(' '));
+
+// Build the posting lists once alongside the graph. IDs are byte offsets into
+// UTF-8 JSON lines, so a request decodes only matching features. JSON escapes
+// newlines in labels. No feature information is derived from visitor queries.
+function pack(rows,date) {
+  const prefixes = new Map();
+  const records = [];
+  let offset = 0;
+  for (const row of rows) {
+    for (const prefix of new Set(rowTokens(row).map(t=>t.slice(0,3)))) {
+      if (prefix.length<3) continue;
+      if (!prefixes.has(prefix)) prefixes.set(prefix,[]);
+      prefixes.get(prefix).push(offset);
+    }
+    const line = JSON.stringify(row)+'\n';
+    records.push(line);
+    offset += Buffer.byteLength(line);
+  }
+  return Buffer.from(JSON.stringify({date,prefixes:[...prefixes]})+'\n'+records.join(''));
+}
+
 export function preparePlaces(catalog) {
   const data = source();
   for (const {region,date} of catalog) {
     const rows = data.regions[region];
     if (!rows?.length || data.date !== date) throw Error('Mismatched search data for '+region);
-    writeFileSync(file(region),JSON.stringify({date,rows}));
+    writeFileSync(file(region),pack(rows,date));
   }
 }
 
 let current;
 function indexFor(city) {
   if (current?.city === city) return current;
-  const data = prepared ? JSON.parse(readFileSync(file(city))) : source();
-  const rows = prepared ? data.rows : data.regions[city];
-  const prefixes = new Map();
-  const keys = rows.map(([labels,category,address],i)=>{
-    const list = tokens([...labels,category,address].join(' '));
-    for (const prefix of new Set(list.map(t=>t.slice(0,3)))) {
-      if (!prefixes.has(prefix)) prefixes.set(prefix,[]);
-      prefixes.get(prefix).push(i);
-    }
-    return list;
-  });
-  current = {city,date:data.date,rows,prefixes,keys};
+  let buffer;
+  if (prepared) buffer = readFileSync(file(city));
+  else {
+    const data = source();
+    buffer = pack(data.regions[city],data.date);
+  }
+  const end = buffer.indexOf(10);
+  const header = JSON.parse(buffer.toString('utf8',0,end));
+  current = {city,date:header.date,prefixes:new Map(header.prefixes),records:buffer.subarray(end+1)};
   return current;
 }
 
@@ -71,10 +90,12 @@ export function indexedPlaces(query,[lat,lng]) {
     ['pharmacy','pharmacy'],['college','college'],['shopping mall','mall'],['railway station','station'],
     ['metro','metro station'],['metro station','metro station'],['bus stop','bus stop']]).get(phrase);
   for (const id of ids) {
-    if (!words.every(w=>index.keys[id].some(k=>k.startsWith(w)))) continue;
-    const [labels,category,address,y,x] = index.rows[id];
-    const distance = haversineMeters(lat,lng,y,x);
+    const row = JSON.parse(index.records.toString('utf8',id,index.records.indexOf(10,id)));
+    const [labels,category,address,y,x] = row;
     if (specific && category!==specific) continue;
+    const keys = rowTokens(row);
+    if (!words.every(w=>keys.some(k=>k.startsWith(w)))) continue;
+    const distance = haversineMeters(lat,lng,y,x);
     const label = labels.find(l=>tokens(l).join(' ').startsWith(phrase)) || labels[0];
     const normalized = tokens(label).join(' ');
     const match = normalized===phrase ? 3 : normalized.startsWith(phrase) ? 1 : 0;

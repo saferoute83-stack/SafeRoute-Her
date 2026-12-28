@@ -52,6 +52,19 @@ Use current Chrome and Safari on real devices with the live HTTPS origin. Record
 7. Choose a destination set back from a mapped road. Verify that the navigation distinguishes the road endpoint from arriving at the pin. Confirm that weak GPS at the pin does not finish a journey. Perform the test on foot in a familiar place or as a passenger.
 8. Test a partial street, regional spelling and postcode on each device. Confirm the resulting pin and compare a known local facility with an independent source. Do not place a call or send a message.
 
+### Test the deployed server entry point
+
+After installing the locked client and server dependencies, run these commands from SafeHer. The bundle is generated locally and is excluded from Git. Socket.IO, native bcrypt and regional workers remain separate so their assets and binary paths continue to resolve. Docker builds from the same script and lockfiles.
+
+```bash
+sh scripts/bundle-server.sh
+node server/src/osm/prepare.js
+PREPARED_MAPS=1 node tests/regional-routing.mjs
+node tests/release-smoke.cjs --bundle
+```
+
+The smoke test starts a separate server with a temporary test identity, in-memory accounts and external delivery disabled. Keep the source entry for local development. If the deployed bundle cannot restore data, roll back the image to the last verified revision and check its readiness and data dates before resuming the rollout.
+
 ### Reproducible release checks
 
 From SafeHer, run the two commands below with the full tested Git revision. Use Node 22+ and a trusted HTTPS connection. The first checks the release and disabled messaging gates. The second is a one-time functional sample across the 28 mapped areas. It makes two readiness reads, 28 Nearby reads and 84 route reads. It uses fixed public map points. Do not schedule this against the production service or use personal locations.

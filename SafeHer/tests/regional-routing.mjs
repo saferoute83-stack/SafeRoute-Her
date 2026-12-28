@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {cityCoverage,cityRoutes,loadCityRouter} from '../server/src/osm/city-router.js';
 import {loadSupportIndex,supportCoverage} from '../server/src/osm/regional.js';
 import {facilitiesNearPoint} from '../server/src/osm/overpass.js';
+import {indexedPlaces} from '../server/src/osm/place-index.js';
 import {localPlaces} from '../server/src/osm/local-places.js';
 import {fresh} from '../server/src/osm/regions.js';
 
@@ -25,6 +26,10 @@ assert.match(localPlaces('madras anna sal',[13.08,80.21])[0].name,/Anna Salai/i)
 assert.match(localPlaces('police',[13.08,80.21])[0].detail,/^police/);
 for (const [city,start,end] of cities) {
   const t = performance.now();
+  // Exercise the packed index itself, so the separate facility fallback
+  // cannot conceal a bad byte offset, stale city or missing prefix file.
+  const hospitals = indexedPlaces('hospital',start);
+  assert.ok(hospitals.length && hospitals.every(p=>p.detail.includes(' · '+city+' · ')),city);
   const facilities = await facilitiesNearPoint(...start);
   assert.ok(facilities.asOf && facilities.asOf===supportCoverage());
   assert.equal(new Set(facilities.map(f=>f.id)).size,facilities.length);
@@ -50,3 +55,5 @@ for (const [city,start,end] of cities) {
   assert.notEqual(results.walk.durationSec,results.car.durationSec);
   console.log(city,facilities.length,'facilities, all modes passed in',Math.round(performance.now()-t),'ms');
 }
+assert.ok(indexedPlaces('சென்னை',[13.08,80.21]).some(p=>p.name==='சென்னை'));
+assert.deepEqual(indexedPlaces('Anna Salai',[51.5,0]),[]);
