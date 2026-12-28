@@ -1571,13 +1571,28 @@ export const db = {
       ...facilityData
     };
     memoryStore.facilities.unshift(newFacility);
-    await mirror('addFacility', (s) => s.from('nearby_facilities').insert(newFacility));
+    const r = await mirror('addFacility', (s) => s.from('nearby_facilities').insert(newFacility));
+    if (!r.ok) {
+      // The optimistic in-memory insert must not be reported as success when the
+      // database rejected it — otherwise the admin sees it saved but it vanishes
+      // on the next restart/hydrate. Roll back and surface an honest failure.
+      memoryStore.facilities = memoryStore.facilities.filter(f => f.id !== newFacility.id);
+      throw Error('Facility could not be saved — the database did not confirm the write.');
+    }
     return newFacility;
   },
 
   async deleteFacility(id) {
-    memoryStore.facilities = memoryStore.facilities.filter(f => f.id !== id);
-    await mirror('deleteFacility', (s) => s.from('nearby_facilities').delete().eq('id', id));
+    const idx = memoryStore.facilities.findIndex(f => f.id === id);
+    const removed = idx >= 0 ? memoryStore.facilities[idx] : null;
+    if (idx >= 0) memoryStore.facilities.splice(idx, 1);
+    const r = await mirror('deleteFacility', (s) => s.from('nearby_facilities').delete().eq('id', id));
+    if (!r.ok) {
+      // Restore so a failed delete is not falsely reported as removed (the row
+      // still persists and would reappear on restart).
+      if (removed) memoryStore.facilities.splice(Math.min(idx, memoryStore.facilities.length), 0, removed);
+      throw Error('Facility could not be removed — the database did not confirm the delete.');
+    }
     return { success: true };
   },
 
