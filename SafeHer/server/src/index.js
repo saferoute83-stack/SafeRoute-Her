@@ -5,6 +5,7 @@ import cors from 'cors';
 import compression from 'compression';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import { installSharingLimits } from './sharing-limits.js';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -161,6 +162,12 @@ app.use(helmet({
 app.disable('x-powered-by');
 
 // Middleware
+// Keep signed-in responses and tracking links out of shared browser/proxy caches.
+app.use(['/api', '/t', '/verify-email', '/confirm-email-change', '/reset-password'], (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
+
 // gzip responses (JSON API payloads and the static bundle) to cut transfer
 // size and API latency on real networks. First in the chain so it wraps every
 // later response.
@@ -175,39 +182,25 @@ app.use(express.json({ limit: '1mb' }));
 const isProd = process.env.NODE_ENV === 'production';
 const GENERAL_MAX = Number(process.env.RATE_LIMIT_MAX || (isProd ? 300 : 1000000));
 const AUTH_MAX = Number(process.env.AUTH_RATE_LIMIT_MAX || (isProd ? 50 : 1000000));
-const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: GENERAL_MAX, standardHeaders: true, legacyHeaders: false });
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: GENERAL_MAX, skip: (_req,res) => res.locals.revoking === true, standardHeaders: true, legacyHeaders: false });
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: AUTH_MAX, standardHeaders: true, legacyHeaders: false, message: { success: false, error: 'Too many attempts. Please try again later.' } });
 
-// Dedicated limiters for individually abuse-prone endpoints (Phase 10). These
-// sit ON TOP of apiLimiter/authLimiter. In dev/CI the cap is effectively off so
-// tests and load checks are not throttled. EMERGENCY limits are deliberately
-// generous so genuine distress use is never blocked — and the client's "call
-// 112/emergency services" action is a device dial, not a backend call, so it is
-// never rate limited here.
+// Keep registration, login and recovery limits separate within the overall auth limit.
 const mkLimiter = (windowMs, prodMax, error) => rateLimit({
   windowMs, max: isProd ? prodMax : 1000000, standardHeaders: true, legacyHeaders: false,
   message: { success: false, error: error || 'Too many requests. Please slow down and try again shortly.' }
 });
 const registerLimiter = mkLimiter(15 * 60 * 1000, 10, 'Too many sign-up attempts. Please try again later.');
-const loginLimiter    = mkLimiter(15 * 60 * 1000, 20, 'Too many login attempts. Please try again later.');
+const loginLimiter = mkLimiter(15 * 60 * 1000, 20, 'Too many login attempts. Please try again later.');
 const recoveryLimiter = mkLimiter(15 * 60 * 1000, 10, 'Too many recovery attempts. Please try again later.');
 const resendLimiter   = mkLimiter(15 * 60 * 1000, 6,  'Too many verification emails requested. Please wait before trying again.');
-const sosLimiter      = mkLimiter(60 * 1000, 60);        // generous: never impede a real emergency
-const shareWriteLimiter = mkLimiter(5 * 60 * 1000, 40);  // creating/stopping live-sharing sessions
-const trackingLimiter = mkLimiter(60 * 1000, 120);       // public recipients poll the tracking link
-
+installSharingLimits(app,isProd);
 app.use('/api', apiLimiter);
 
 // Socket.IO event setup (authenticated room joins)
 setupSocketIO(io);
 
 // API Routes — public auth endpoints are rate-limited; privileged routers require a JWT.
-// Keep signed-in responses and tracking links out of shared browser/proxy caches.
-app.use(['/api', '/t', '/verify-email', '/confirm-email-change', '/reset-password'], (_req, res, next) => {
-  res.set('Cache-Control', 'private, no-store');
-  next();
-});
-
 let ready = !isProd;
 app.use('/api', (req,res,next) => {
   const start = performance.now();
@@ -258,7 +251,7 @@ app.get('/api/ready', async (_req,res) => {
 });
 // Dedicated per-endpoint throttles run before the shared auth limiter.
 app.use('/api/auth/register', registerLimiter);
-app.use('/api/auth/login', loginLimiter);
+app.post(['/api/auth/login','/api/auth/google'], loginLimiter);
 app.use(['/api/auth/forgot-password', '/api/auth/reset-password', '/api/auth/request-email-change', '/api/auth/confirm-email-change'], recoveryLimiter);
 app.use('/api/auth/send-verification', resendLimiter);
 app.use('/api/auth', authLimiter, authRouter);
@@ -271,11 +264,6 @@ app.use('/api/personalization', authenticate, personalizationRouter); // authent
 app.use('/api/facilities', facilitiesRouter);            // public read (live OSM)
 app.use('/api/routes', routesRouter);                    // public read (live OSRM)
 app.use('/api/geo', geoRouter);                          // public read (Nominatim)
-// Public tracking reads (GET) get the generous tracking limiter; owner writes
-// get the stricter create/stop limiter. SOS is throttled generously.
-app.use('/api/live', (req, res, next) => (req.method === 'GET' ? trackingLimiter : shareWriteLimiter)(req, res, next));
-app.use('/api/share', (req, res, next) => (req.method === 'GET' ? trackingLimiter : shareWriteLimiter)(req, res, next));
-app.use('/api/sos', sosLimiter);
 app.use('/api/live', createLiveRouter(io));              // GET public (share link), writes authenticated (in-router)
 app.use('/api/sos', authenticate, createSosRouter());    // authenticated
 app.use('/api/share', createShareRouter(io));            // GET public (token), writes authenticated+owner (in-router)

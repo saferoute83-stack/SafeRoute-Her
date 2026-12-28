@@ -196,16 +196,21 @@ if (supabaseUrl && supabaseKey && !supabaseUrl.includes('placeholder')) {
 async function mirror(label, build) {
   if (!supabase) return { ok: true, skipped: true };
   try {
-    const { error } = await build(supabase);
+    const { data, error } = await build(supabase);
     if (error) {
       console.warn(`[DB] ${label} mirror failed:`, error.code || 'unavailable');
       return { ok: false, error };
     }
-    return { ok: true };
+    return { ok: true, data };
   } catch (e) {
     console.warn(`[DB] ${label} mirror threw:`, e.name);
     return { ok: false, error: e };
   }
+}
+
+function confirmedFacility(result,id) {
+  if (result.skipped) return process.env.NODE_ENV !== 'production';
+  return result.ok && result.data?.id === id;
 }
 
 // In-Memory store as real-time backing store & Supabase fallback
@@ -219,7 +224,7 @@ export const memoryStore = {
   // remain as the legacy/no-identity fallback only.
   profilesByUser: {},
   contactsByUser: {},
-  facilities: [...initialFacilities],
+  facilities: process.env.NODE_ENV === 'production' ? [] : [...initialFacilities],
   supportZones: [...initialSupportZones],
   users: process.env.NODE_ENV === 'production' ? [] : [...initialUsers],
   activityLogs: [...initialActivityLogs],
@@ -1563,36 +1568,23 @@ export const db = {
   // Facility Management
   async addFacility(facilityData) {
     const newFacility = {
-      id: `fac-${Date.now()}`,
-      distance_km: 1.0,
-      is_open_24_7: true,
-      rating: 4.8,
-      created_at: new Date().toISOString(),
-      ...facilityData
+      distance_km: null, is_open_24_7: null, rating: null,
+      ...facilityData,
+      id: 'fac-' + crypto.randomUUID(),
+      created_at: new Date().toISOString()
     };
+    // Commit to the admin list only after the database acknowledges this ID.
+    // A rejected or unconfirmed write must never appear, even during the request.
+    const result = await mirror('addFacility', s => s.from('nearby_facilities').insert(newFacility).select('id').single());
+    if (!confirmedFacility(result,newFacility.id)) throw Error('Facility save was not confirmed.');
     memoryStore.facilities.unshift(newFacility);
-    const r = await mirror('addFacility', (s) => s.from('nearby_facilities').insert(newFacility));
-    if (!r.ok) {
-      // The optimistic in-memory insert must not be reported as success when the
-      // database rejected it — otherwise the admin sees it saved but it vanishes
-      // on the next restart/hydrate. Roll back and surface an honest failure.
-      memoryStore.facilities = memoryStore.facilities.filter(f => f.id !== newFacility.id);
-      throw Error('Facility could not be saved — the database did not confirm the write.');
-    }
     return newFacility;
   },
 
   async deleteFacility(id) {
-    const idx = memoryStore.facilities.findIndex(f => f.id === id);
-    const removed = idx >= 0 ? memoryStore.facilities[idx] : null;
-    if (idx >= 0) memoryStore.facilities.splice(idx, 1);
-    const r = await mirror('deleteFacility', (s) => s.from('nearby_facilities').delete().eq('id', id));
-    if (!r.ok) {
-      // Restore so a failed delete is not falsely reported as removed (the row
-      // still persists and would reappear on restart).
-      if (removed) memoryStore.facilities.splice(Math.min(idx, memoryStore.facilities.length), 0, removed);
-      throw Error('Facility could not be removed — the database did not confirm the delete.');
-    }
+    const result = await mirror('deleteFacility', s => s.from('nearby_facilities').delete().eq('id',id).select('id').single());
+    if (!confirmedFacility(result,id)) throw Error('Facility removal was not confirmed.');
+    memoryStore.facilities = memoryStore.facilities.filter(f => f.id !== id);
     return { success: true };
   },
 
