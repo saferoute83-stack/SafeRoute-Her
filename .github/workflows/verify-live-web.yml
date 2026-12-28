@@ -1,0 +1,56 @@
+name: Verify deployed SafeHer web release
+on:
+  push:
+    branches: [codex/verify-web-live]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      REVISION: 'fb389be871e2023ea7d0b9cfdb33331a10a4d312'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 'fb389be871e2023ea7d0b9cfdb33331a10a4d312'
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Check the exact release, headers and disabled delivery
+        working-directory: SafeHer
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          node scripts/verify-release.mjs "$REVISION"
+      - name: Compare public production assets with a clean build
+        working-directory: SafeHer/client
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,readdirSync} from 'node:fs';
+          const base = 'https://safeher-route.onrender.com';
+          const get = async path => {
+            const res = await fetch(base + path,{redirect:'error',signal:AbortSignal.timeout(30000)});
+            assert.equal(res.status,200,path);
+            return Buffer.from(await res.arrayBuffer());
+          };
+          const html=(await get('/')).toString();
+          const assets = readdirSync('dist/assets');
+          for(const part of ['index','App','LiveNavigation','RouteOptions','HomeMap','NearbyFacilities','AdminDashboard']){
+            const files = assets.filter(name=>name.startsWith(part+'-') && name.endsWith('.js'));
+            assert.equal(files.length,1,part);
+            const file=files[0];
+            if(part==='index') assert.ok(html.includes('/assets/'+file));
+            const data=await get('/assets/'+file);
+            assert.ok(data.equals(readFileSync('dist/assets/'+file)),file);
+            console.log('Matched',part,data.length);
+          }
+          assert.ok((await get('/recover.js')).equals(readFileSync('dist/recover.js')));
+          console.log('Matched recovery worker');
+          JS
+      - name: Verify 28 public Nearby samples and all 84 regional travel cases
+        working-directory: SafeHer
+        run: node scripts/verify-coverage.mjs "$REVISION"
