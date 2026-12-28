@@ -105,6 +105,18 @@ async function exercise(browser) {
     return route.fulfill({json});
   });
   const button = name => page.getByRole('button',{name,exact:typeof name==='string'}).first();
+  async function dismissScrollableDialog(name) {
+    const modal=page.locator('dialog[open]');
+    await modal.locator('[data-dialog-body]').evaluate(el=>{el.scrollTop=el.scrollHeight;});
+    await page.waitForFunction(label=>{
+      const el=document.querySelector('dialog[open] button[aria-label="'+label+'"]');
+      if (!el) return false;
+      const box=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+    },name);
+    await button(name).click();
+    await modal.waitFor({state:'hidden'});
+  }
   const tab = async name => page.getByRole('navigation',{name:'Main'}).getByRole('button',{name,exact:true}).click();
   async function check(name) {
     if (await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth+1)) throw Error('Overflow on '+name);
@@ -173,7 +185,7 @@ async function exercise(browser) {
   await dialog.getByLabel('Save completed journeys').click();
   await page.getByText('Preference saved.').waitFor();
   assert.equal(await dialog.getByLabel('Save completed journeys').isChecked(), true);
-  await button('Close saved trips').click();
+  await dismissScrollableDialog('Close saved trips');
   await tab('Nearby');
   await page.getByText('Nearby Facilities',{exact:true}).waitFor();
   await check('nearby');
@@ -198,7 +210,7 @@ async function exercise(browser) {
   await dialog.getByText('Other devices signed out.',{exact:true}).waitFor();
   assert.deepEqual(sessions,['Bearer demo','Bearer updated-1']);
   assert.equal(await page.evaluate(()=>localStorage.getItem('safeher_token')),'updated-2');
-  await button('Close account dialog').click();
+  await dismissScrollableDialog('Close account dialog');
   await button(/Trusted Contacts/).click();
   await button(/Add Contact/).waitFor();
   await check('contacts');
@@ -255,7 +267,7 @@ async function exercise(browser) {
   assert.equal(saved.favoritePlaces.length,1);
   assert.equal(saved.savedRoutes[0].destination.lng,80.02);
   await check('save-trip');
-  await button('Close saved trips').click();
+  await dismissScrollableDialog('Close saved trips');
   await button('Start Navigation').click();
   await button('End Navigation').waitFor();
   await check('guidance');

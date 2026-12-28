@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Origin } from '../useDeviceLocation';
 import type { RouteOption, RouteResult, TravelMode } from '../types';
 import { api } from '../services/api';
@@ -71,7 +71,9 @@ export function useNavigation({route, mode, destination, origin, locationNotice,
 
   // Recover one confirmed deviation on reconnect. Never restart a cancelled
   // trip or replay a share, and ignore another online event while in flight.
-  useEffect(() => {
+  // Install before paint. A reconnect immediately after the failure notice
+  // appears must see the new state, even before passive effects run.
+  useLayoutEffect(() => {
     if (!offRoute) return;
     const reconnect = () => {
       if (reroute === 'failed' && last.current.misses >= 3) void recalculate();
