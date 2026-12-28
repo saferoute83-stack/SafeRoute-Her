@@ -2,6 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Inter Latin, SIL Open Font License. See /inter-license.txt. */
+@font-face {
+  font-family: 'Inter';
+  font-display: swap;
+  font-weight: 100 900;
+  font-style: normal;
+  src: url('./art/inter-latin.woff2') format('woff2');
+}
+
 @layer base {
   body {
     @apply bg-[#fcfdfd] text-slate-800 font-sans antialiased;

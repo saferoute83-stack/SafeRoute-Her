@@ -214,7 +214,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                         <div className="flex items-center gap-1.5 mb-1 flex-wrap">
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700">{facility.category}</span>
                           {facility.is_open_24_7 === true && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">24/7 OPEN</span>
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">LISTED 24/7</span>
                           )}
                           {isActive && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white">ACTIVE ROUTE</span>
@@ -232,7 +232,7 @@ export const NearbyFacilities: React.FC<NearbyFacilitiesProps> = ({
                     <div className="flex flex-wrap gap-2 items-center justify-between mt-3 pt-3 border-t border-slate-100 text-xs">
                       <div className="flex items-center gap-1.5 text-slate-500">
                         {facility.is_open_24_7 === true ? (
-                          <><span className="w-2 h-2 rounded-full bg-emerald-500"></span><span>Open 24/7</span></>
+                          <><span className="w-2 h-2 rounded-full bg-emerald-500"></span><span>Listed as 24/7</span></>
                         ) : (
                           <span className="text-slate-600">{facility.opening_hours || 'Hours not listed'}</span>
                         )}

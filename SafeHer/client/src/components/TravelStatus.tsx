@@ -15,9 +15,10 @@ export function OfflineNotice() {
     };
   }, []);
   return offline ? (
-    <div role="alert" className="offline-notice flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold">
+    <div role="alert" className="offline-notice flex flex-wrap items-center justify-center gap-2 px-4 py-2 text-xs font-semibold">
       <WifiOff size={16} className="shrink-0" aria-hidden="true" />
-      You’re offline. Reconnect for routes, saves and live sharing.
+      <span>You’re offline. Reconnect for routes, saves and live sharing.</span>
+      <a href="tel:112" className="inline-flex min-h-11 items-center whitespace-nowrap underline">Call 112 in India</a>
     </div>
   ) : null;
 }

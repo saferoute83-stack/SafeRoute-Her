@@ -769,12 +769,17 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
             <button
               type="button"
               onClick={() => shareWithAll(false)}
+              aria-describedby="share-all-help"
               disabled={!ready || !eligible.length || busy}
               className="min-h-11 py-2 px-1 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-800 text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5"
             >
               <Share2 size={15} aria-hidden="true" /> {starting ? 'Preparing…' : 'Share with All'}
             </button>
           </div>
+
+          <p id="share-all-help" className="mb-3 text-xs text-slate-600">
+            Share with All prepares a private link for each contact. Open each WhatsApp chat and tap Send.
+          </p>
 
           {atLimit && (
             <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">

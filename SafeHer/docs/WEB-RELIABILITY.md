@@ -6,6 +6,17 @@ The free Render web service can [sleep after 15 idle minutes](https://render.com
 
 A free static frontend on Render Static Sites or Cloudflare Pages could serve the first page during a backend cold start. Changing origins would require a separate release, client API configuration, OAuth, CORS, Socket.IO, cookie/storage, CSP, deep-link and routing checks. It would leave the SOS and tracking APIs dependent on the sleeping service. For emergency use, require a supervised, consistently available backend and an approved operating budget before promising availability. No hosting or messaging plan was activated.
 
+A returning visitor with an active worker can see the Call 112 link after 1.4 seconds while the bare homepage request is pending. It opens a dialler on compatible devices and requires user action. After an HTML response, the worker offers one fresh page load at a fixed URL. There is no replay of writes. It also retries a failed immutable script or stylesheet once. No browser storage of tracking or account responses is involved. Exercise the gateway path locally with `CHROMIUM_PATH=/path/to/chrome node tests/web-gateway.cjs` after building the client.
+
+| Choice | Availability and cost | Account, privacy and operational impact |
+| --- | --- | --- |
+| Current single Render web service | Existing free tier. Both HTML and APIs can wait on wake-up. | One origin, one deployment, existing cookies, OAuth settings and sockets. Keep for now. |
+| Render Static Site plus current API | Free within limits. Serves the welcome screen and dial link independently. The API can still sleep. | Preferred free split if approved. Remains with one provider but adds a second deploy. Validate allowed origins, sockets, credentials and tracker forwarding. |
+| Cloudflare Pages plus current API | Static assets can load at the edge within free quotas. Private APIs still depend on Render. | Another provider processes request metadata. Review DNS, redirects, API origin, OAuth, storage isolation and cache rules. Never edge-cache private responses. |
+| Netlify static site plus current API | Another free option subject to usage limits and service suspension. Same API dependency. | Requires an additional provider, rewrite rules, origin and security review. Provides no guarantee of emergency availability. |
+
+For any split, leave tracking links and private actions on the trusted server. Verify rollback to the old origin with a controlled account. Reliable time-sensitive service needs an independently verified always-available backend. Obtain approval for infrastructure changes or spending first.
+
 Use one application instance while state is hydrated into memory. Startup reads the required accounts, preferences and unexpired sessions together. Protected HTTP requests return 503 until restore, configuration and map initialization finish or map startup reaches its bounded deadline. Render should check `/api/health`. The separate `/api/ready` release check reports the revision, modes and regional coverage. It coalesces a private table read for up to 30 seconds after success and three after failure. A 503 means starting or degraded. The probe cannot certify writes or third-party availability. Look for grouped 5xx and slow-request warnings, restart loops and the startup duration in application logs. Never paste raw request logs, bearer tokens or tracking links into tickets.
 
 1. Check the tested commit on the development branch, verify all required Actions checks and advance main without a force push. Re-test if main changed.
@@ -38,13 +49,15 @@ The Blueprint requests deployment after CI passes. Check that Render shows **Aft
 
 For rollback, locate the previous successful deploy in Render and compare the SHA and dataset dates. Confirm compatibility with the current schema and active sharing links. Use the service rollback control only for an incident. Verify health, version, ownership isolation and map coverage again. Reconcile main with a tested revert before resuming automatic deployments. No database rollback is required for this release. Use the verification script from the revision being checked.
 
+The server budgets creation, ongoing GPS positions, public polling, acknowledgement and revocation separately. Stop Sharing and cancellation use an independent quota even after the general limit is exhausted. Ownership checks continue to apply. Check this locally with `node --test server/test/sharing-limits.test.js`. Admin facility changes require a returned database ID. The seed list is separate from public OSM Nearby results.
+
 ### Physical phone checklist
 
 Use current Chrome and Safari on real devices with the live HTTPS origin. Record browser version, approximate accuracy range and elapsed times, never a private route, phone number or link. Use a safe public area, a walking tester or a passenger and a controlled account.
 
 1. Sign in with fresh site permissions. Choose manual first. Verify there is no device marker or Nearby request before selection. Tap and drag a pin, then recenter and allow the browser prompt.
 2. Compare the accuracy circle and label with a known public landmark. Try approximate permission, disabled GPS and denial. Restore precise permission. Check that a new device fix replaces the warning and that guidance waits for accuracy within 45 m.
-3. Move at least 35 m. Confirm the marker, Nearby refresh and a plausible street label. Switch tabs and lock the phone for more than 30 seconds. On return, check for a fresh timestamp before guidance resumes. The web app cannot promise background operation.
+3. Move at least 35 m. Confirm the marker, Nearby refresh and a plausible street label. Switch away for a few seconds and repeat after locking the phone for more than 30 seconds. A cached fix from before suspension must not advance the trip. On return, check for a fresh timestamp before guidance resumes. The web app cannot promise background operation.
 4. Choose each travel mode. Compare three priorities, inspect overlap notices, select a route, start directions and check spoken maneuvers and progress. Move off route in a safe place. Toggle airplane mode and restore the network. Confirm one successful reroute after consecutive accurate deviations. Cancel and ensure speech stops. Repeat to a mapped endpoint and check arrival.
 5. In a controlled environment only, use practice mode without opening external messaging. Check the separate sharing watch and confirmation on Stop Sharing. Confirm the link cannot reopen. No real emergency or recipient contact is required.
 6. On a slow network, check recovery and the offline banner. Test private browsing after a genuine idle period once. Record gateway wait separately from frontend rendering and avoid repeat uptime traffic.
@@ -67,7 +80,7 @@ The smoke test starts a separate server with a temporary test identity, in-memor
 
 ### Reproducible release checks
 
-From SafeHer, run the two commands below with the full tested Git revision. Use Node 22+ and a trusted HTTPS connection. The first checks the release and disabled messaging gates. The second is a one-time functional sample across the 28 mapped areas. It makes two readiness reads, 28 Nearby reads and 84 route reads. It uses fixed public map points. Do not schedule this against the production service or use personal locations.
+From SafeHer, run the two commands below with the full tested Git revision. Use Node 22+ and a trusted HTTPS connection. The first checks the release and disabled messaging gates. The second is a one-time functional sample across the 100 mapped areas. It makes two readiness reads, 100 Nearby reads and 300 route reads, paced below the general rate limit. It uses fixed public map points. Do not schedule this against the production service or use personal locations.
 
 ```bash
 revision=$(git rev-parse HEAD)

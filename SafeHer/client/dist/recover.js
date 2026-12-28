@@ -4,7 +4,7 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || request.signal.aborted) return;
   if (request.mode === 'navigate' && request.url === self.location.origin + '/') {
-    event.respondWith(openHome(request));
+    event.respondWith(homeOrHelp(request));
     return;
   }
   const url = new URL(request.url);
@@ -41,12 +41,61 @@ async function openHome(request) {
     } catch { /* connectivity can return during a cold start */ }
     if (self.navigator.onLine === false) break;
   }
-  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
+  return new Response(helpPage(false),{status:503,headers:helpHeaders});
+}
+
+const helpHeaders = {
+  'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+  'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+  'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+};
+function helpPage(waiting) {
+  return `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Reconnect to SafeHer Route</title>
-    <style>body{font:1rem/1.5 system-ui;max-width:27rem;margin:15vh auto;padding:1rem;color:#193729}a{display:inline-block;background:#00664c;color:white;padding:.8rem 1.4rem;border-radius:.8rem}</style>
-    <main><h1>SafeHer Route</h1><p>We couldn’t connect. Check your internet connection and try again in a moment.</p>
-    <p>In an emergency, call local emergency services directly.</p><a href="/">Try again</a></main></html>`,
-    {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
-      'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}});
+    <style>
+      body{font:1rem/1.5 system-ui;max-width:27rem;margin:12vh auto;padding:1rem;color:#193729;background:#f5fcf8}
+      h1{color:#07583d}a{display:inline-block;color:#07583d;font-weight:bold;padding:.85rem}
+      .call{background:#a61929;color:white;border-radius:.8rem}
+      @media(prefers-color-scheme:dark){body{color:#f4faf7;background:#061d19}h1,a{color:#baf6d4}}
+    </style>
+    <main><h1>SafeHer Route</h1>
+    <p>${waiting?'Connecting to SafeHer Route…':'We couldn’t connect. Check your connection and try again.'}</p>
+    <p>In an emergency, call local emergency services directly. In India, dial 112.</p>
+    <a href="tel:112" class="call">Call 112</a> <a href="/">Try again</a>
+    ${waiting?'':'</main></html>'}`;
+}
+
+// A returning visitor can reach the dialler even while the gateway is
+// waiting for a sleeping server. Only this public screen is synthesized.
+// No cached account state, API requests, third-party resources or inline JS.
+async function homeOrHelp(request) {
+  const pending = openHome(request);
+  let timer;
+  const first = await Promise.race([pending,
+    new Promise(resolve => { timer=setTimeout(()=>resolve(null),1400); })]);
+  clearTimeout(timer);
+  if (first) return first;
+  const encoder = new TextEncoder();
+  let dismissed = false;
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(helpPage(true)));
+      void pending.then(response=>{
+        if (response.body) void response.body.cancel().catch(()=>{});
+        if (dismissed) return;
+        // The fixed query bypasses this worker once, even on a slow link.
+        // Never put a user-supplied URL or server content in this document.
+        const ready = response.status === 200 && !response.redirected &&
+          response.headers.get('content-type')?.startsWith('text/html');
+        const tail = ready
+          ? '<a href="/?recovered=1">Continue</a><meta http-equiv="refresh" content="0;url=/?recovered=1">'
+          : '<p role="alert">Still unable to connect. Try again when the network is available.</p>';
+        controller.enqueue(encoder.encode(tail+'</main></html>'));
+        controller.close();
+      });
+    },
+    cancel() { dismissed = true; }
+  });
+  return new Response(stream,{headers:helpHeaders});
 }

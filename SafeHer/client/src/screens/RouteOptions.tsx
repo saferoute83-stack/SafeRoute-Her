@@ -213,7 +213,7 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
         {paths.length === 1 ? 'One route found for this trip' :
           routeStatus.scoringPending ? 'Checking support along each route…' :
           !comparison.winners.support ? 'Support data is incomplete. Compare travel times and distances instead.' :
-          '“Safest” compares access to nearby support. No route is guaranteed safe.'}
+          '“Safest” compares mapped support per kilometre and how much of the route is near help. No route is guaranteed safe.'}
       </p>
       <div className="trip-list" role="group" aria-label="Compare routes">
         {choices.map(({ kind, path }) => {
@@ -305,8 +305,8 @@ export const RouteOptions: React.FC<RouteOptionsProps> = ({
             )}
             {scoreKnown && (
               <div className="mt-3 flex flex-wrap justify-between gap-1 text-xs text-slate-600">
-                {selectedRoute.nearest_police_m != null && <span>Nearest police station {Math.round(selectedRoute.nearest_police_m)} m</span>}
-                {selectedRoute.nearest_hospital_m != null && <span>Nearest hospital {Math.round(selectedRoute.nearest_hospital_m)} m</span>}
+                {selectedRoute.nearest_police_m != null && <span>Nearest police station {Math.round(selectedRoute.nearest_police_m)} m from route</span>}
+                {selectedRoute.nearest_hospital_m != null && <span>Nearest hospital {Math.round(selectedRoute.nearest_hospital_m)} m from route</span>}
               </div>
             )}
           </div>

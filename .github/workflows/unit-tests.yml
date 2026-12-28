@@ -79,6 +79,7 @@ jobs:
           node tests/place-suggestions-ui.cjs
           node tests/web-safety-ui.cjs
           node tests/web-recovery.cjs
+          node tests/web-gateway.cjs
           AXE=1 node tests/web-journey.cjs
           AXE=1 DARK=1 node tests/web-journey.cjs
 

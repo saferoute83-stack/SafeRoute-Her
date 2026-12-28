@@ -27,6 +27,9 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
   const requesting = useRef(false);
   const hadConsent = useRef(false);
   const resumePending = useRef(false);
+  // A position from before suspension is unsafe for a new arrival decision
+  // even if the browser considers that cached fix younger than 30 seconds.
+  const suspendedAt = useRef(0);
   const watch = useRef<number | null>(null);
 
   const stop = useCallback(() => {
@@ -38,6 +41,7 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
 
   const selectOrigin = useCallback((lat: number, lng: number, address?: string) => {
     stop();
+    suspendedAt.current = 0;
     setOrigin({ coords: [lat, lng], source: 'manual', address });
     setNotice('');
     setLocating(false);
@@ -51,7 +55,10 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
     requesting.current = true;
     const geo = navigator.geolocation;
     setLocating(true);
-    setNotice('');
+    const after = suspendedAt.current;
+    setNotice(after ? 'Waiting for a fresh GPS fix.' : '');
+    const fresh = (position: GeolocationPosition) =>
+      position.timestamp < after ? null : readFix(position);
     const fail = (code?: number) => {
       if (generation.current !== request) return;
       if (code === 1) hadConsent.current = false;
@@ -69,7 +76,7 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
     let recent: Fix[] = [];
     const apply = (position: GeolocationPosition) => {
       if (generation.current !== request) return;
-      const result = readFix(position);
+      const result = fresh(position);
       if (!result) {
         if (recent.length) return;
         setLocating(false);
@@ -81,6 +88,7 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
       if (recent.length && recent[recent.length - 1].timestamp >= positionTime) return;
       setLocating(false);
       setNotice('');
+      suspendedAt.current = 0;
       const fix: Fix = { coords: [lat, lng], accuracy: metres, timestamp: positionTime };
       const previousFixes = recent;
       setOrigin(prev => ({ ...fix, source: 'device', previousFixes,
@@ -94,7 +102,7 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
     const requestFix = (precise: boolean) => {
       geo.getCurrentPosition(position => {
         if (generation.current !== request) return;
-        if (precise && !readFix(position)) return requestFix(false);
+        if (precise && !fresh(position)) return requestFix(false);
         requesting.current = false;
         hadConsent.current = true;
         if (document.hidden) { resumePending.current = true; return; }
@@ -127,6 +135,7 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
     }
     if (!enabled) {
       hadConsent.current = false;
+      suspendedAt.current = 0;
       setOrigin(null);
       setNotice('');
       setLocating(false);
@@ -172,6 +181,10 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
       // Pause the foreground map watch while hidden. A deliberately active
       // SOS session owns a separate watch and remains untouched.
       if (document.hidden) {
+        if (watch.current !== null || requesting.current) {
+          suspendedAt.current = Date.now();
+          setNotice('Waiting for a fresh GPS fix.');
+        }
         if (requesting.current) resumePending.current = true;
         if (watch.current !== null || requesting.current) stop();
         return;

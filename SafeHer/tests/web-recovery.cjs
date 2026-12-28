@@ -27,7 +27,7 @@ async function run(browser) {
     Object.defineProperty(navigator,'geolocation',{value:{
       getCurrentPosition(cb,fail) {
         if (['timeout','denied','off'].includes(mode)) return fail({code:{denied:1,off:2,timeout:3}[mode]});
-        cb({timestamp:Date.now()-(mode==='old'?60000:0),
+        cb({timestamp:Date.now()-(mode==='old'?60000:mode==='cached'?5000:0),
           coords:{latitude:13.12349,longitude:80.22229,accuracy:mode==='weak'?500:7}});
       },
       watchPosition(cb){watch=cb;return ++counter;},
@@ -120,7 +120,12 @@ async function run(browser) {
   await see(/GPS ±7 m/);
   const [running, watches] = await page.evaluate(()=>window.suspend(true));
   assert.equal(running,false);
+  // The time is recent enough for the usual age check, but predates the pause.
+  await page.evaluate(()=>window.gps('cached'));
   assert.deepEqual(await page.evaluate(()=>window.suspend(false)),[true,watches+1]);
+  await see(/No fresh GPS fix/);
+  await page.evaluate(()=>{window.gps('granted');window.move(13.12349);});
+  await see(/GPS ±7 m/);
   await button('End Navigation').waitFor();
   await change('denied');
   await see(/Location blocked/);
