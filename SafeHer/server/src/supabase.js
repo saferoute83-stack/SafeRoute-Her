@@ -137,6 +137,10 @@ const shareWrites = new Map();
 const lastShareWrite = new WeakMap();
 const receiptWrites = new Map();
 const tripWrites = new Map();
+const announcementWrites = new Map();
+const missingAnnouncement = () => ({ok:false,status:'not_found',error:'Announcement not found.'});
+const unconfirmedAnnouncement = () => ({ok:false,status:'unconfirmed',
+  error:'The database did not confirm this change. Refresh the list before retrying.'});
 async function queuedWrite(queue, owner, operation) {
   const previous = queue.get(owner) ?? Promise.resolve();
   const write = previous.then(operation, operation);
@@ -208,7 +212,7 @@ async function mirror(label, build) {
   }
 }
 
-function confirmedFacility(result,id) {
+function confirmedRow(result,id) {
   if (result.skipped) return process.env.NODE_ENV !== 'production';
   return result.ok && result.data?.id === id;
 }
@@ -1576,14 +1580,14 @@ export const db = {
     // Commit to the admin list only after the database acknowledges this ID.
     // A rejected or unconfirmed write must never appear, even during the request.
     const result = await mirror('addFacility', s => s.from('nearby_facilities').insert(newFacility).select('id').single());
-    if (!confirmedFacility(result,newFacility.id)) throw Error('Facility save was not confirmed.');
+    if (!confirmedRow(result,newFacility.id)) throw Error('Facility save was not confirmed.');
     memoryStore.facilities.unshift(newFacility);
     return newFacility;
   },
 
   async deleteFacility(id) {
     const result = await mirror('deleteFacility', s => s.from('nearby_facilities').delete().eq('id',id).select('id').single());
-    if (!confirmedFacility(result,id)) throw Error('Facility removal was not confirmed.');
+    if (!confirmedRow(result,id)) throw Error('Facility removal was not confirmed.');
     memoryStore.facilities = memoryStore.facilities.filter(f => f.id !== id);
     return { success: true };
   },
@@ -1689,7 +1693,7 @@ export const db = {
     if (!t || !b) return { ok: false, status: 'bad_input', error: 'Title and body are required.' };
     const sev = ['info', 'warning', 'critical'].includes(severity) ? severity : 'info';
     const ann = {
-      id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: 'ann-' + crypto.randomUUID(),
       title: t.slice(0, 160),
       body: b.slice(0, 4000),
       severity: sev,
@@ -1699,84 +1703,78 @@ export const db = {
       updatedAt: Date.now(),
       publishedAt: null
     };
-    // Commit to the admin list only after the database acknowledges the write,
-    // so a rejected/unconfirmed save never reports false success or vanishes on
-    // the next restart. (In dev / no-Supabase the mirror is a skipped no-op that
-    // counts as ok, so the in-memory flow is unchanged.)
-    const r = await mirror('createAnnouncement', (s) => s.from('announcements').insert(serializeAnnouncement(ann)));
-    if (!r.ok) return { ok: false, status: 'unconfirmed', error: 'Announcement was not saved — the database did not confirm the write.' };
+    const result = await mirror('createAnnouncement', s =>
+      s.from('announcements').insert(serializeAnnouncement(ann)).select('id').single());
+    if (!confirmedRow(result,ann.id)) return unconfirmedAnnouncement();
     memoryStore.announcements.unshift(ann);
     return { ok: true, status: 'ok', announcement: ann };
   },
 
+  // All actions on a given draft share a queue. Keep unconfirmed changes
+  // outside the live list so concurrent reads cannot see a rejected publish.
   async updateAnnouncement(id, { title, body, severity }) {
-    const ann = memoryStore.announcements.find(a => a.id === id);
-    if (!ann) return { ok: false, status: 'not_found', error: 'Announcement not found.' };
-    const prev = { title: ann.title, body: ann.body, severity: ann.severity, updatedAt: ann.updatedAt };
-    if (title != null) ann.title = String(title).trim().slice(0, 160) || ann.title;
-    if (body != null) ann.body = String(body).trim().slice(0, 4000) || ann.body;
-    if (severity != null && ['info', 'warning', 'critical'].includes(severity)) ann.severity = severity;
-    ann.updatedAt = Date.now();
-    const r = await mirror('updateAnnouncement', (s) => s.from('announcements').update(serializeAnnouncement(ann)).eq('id', id));
-    if (!r.ok) { Object.assign(ann, prev); return { ok: false, status: 'unconfirmed', error: 'Update was not saved — the database did not confirm the write.' }; }
-    return { ok: true, status: 'ok', announcement: ann };
+    return queuedWrite(announcementWrites,id,async () => {
+      const current = memoryStore.announcements.find(a => a.id === id);
+      if (!current) return missingAnnouncement();
+      const next = {...current, updatedAt:Date.now()};
+      if (title != null) next.title = String(title).trim().slice(0,160) || current.title;
+      if (body != null) next.body = String(body).trim().slice(0,4000) || current.body;
+      if (['info','warning','critical'].includes(severity)) next.severity = severity;
+      const result = await mirror('updateAnnouncement', s =>
+        s.from('announcements').update({title:next.title,body:next.body,severity:next.severity,
+          updated_at:toIso(next.updatedAt)}).eq('id',id).select('id').single());
+      if (!confirmedRow(result,id)) return unconfirmedAnnouncement();
+      Object.assign(current,next);
+      return { ok:true, status:'ok', announcement:current };
+    });
   },
 
   async deleteAnnouncement(id) {
-    const exists = memoryStore.announcements.some(a => a.id === id);
-    if (!exists) return { ok: false, status: 'ok' };
-    // Delete from the database first; only drop it from memory once confirmed.
-    const r = await mirror('deleteAnnouncement', (s) => s.from('announcements').delete().eq('id', id));
-    if (!r.ok) return { ok: false, status: 'unconfirmed', error: 'Delete was not saved — the database did not confirm the write.' };
-    memoryStore.announcements = memoryStore.announcements.filter(a => a.id !== id);
-    return { ok: true, status: 'ok' };
+    return queuedWrite(announcementWrites,id,async () => {
+      if (!memoryStore.announcements.some(a=>a.id===id)) return missingAnnouncement();
+      const result = await mirror('deleteAnnouncement', s =>
+        s.from('announcements').delete().eq('id',id).select('id').single());
+      if (!confirmedRow(result,id)) return unconfirmedAnnouncement();
+      memoryStore.announcements = memoryStore.announcements.filter(a => a.id !== id);
+      return { ok:true, status:'ok' };
+    });
   },
 
-  // Publish a draft: fan out a notification to every user. Idempotent — a
-  // second publish of an already-published announcement notifies no one again.
   async publishAnnouncement(id) {
-    const ann = memoryStore.announcements.find(a => a.id === id);
-    if (!ann) return { ok: false, status: 'not_found', error: 'Announcement not found.' };
-    if (ann.status === 'published') {
-      return { ok: true, status: 'already_published', announcement: ann, notified: 0 };
-    }
-    ann.status = 'published';
-    ann.publishedAt = Date.now();
-    ann.updatedAt = ann.publishedAt;
+    return queuedWrite(announcementWrites,id,async () => {
+      const ann = memoryStore.announcements.find(a=>a.id===id);
+      if (!ann) return missingAnnouncement();
+      if (ann.status === 'published') {
+        return { ok:true, status:'already_published', announcement:ann, notified:0 };
+      }
+      const now = Date.now();
+      // The draft predicate also prevents a second server from publishing
+      // the same row and creating duplicate inbox items.
+      const result = await mirror('publishAnnouncement', s =>
+        s.from('announcements').update({status:'published',published_at:toIso(now),updated_at:toIso(now)})
+          .eq('id',id).eq('status','draft').select('id').single());
+      if (!confirmedRow(result,id)) return unconfirmedAnnouncement();
+      Object.assign(ann,{status:'published',publishedAt:now,updatedAt:now});
 
-    // Confirm the publish is durable BEFORE fanning out notifications, so we
-    // never tell the admin "published" (and notify users) on a write the
-    // database rejected. Revert to draft on an unconfirmed write so a retry works.
-    const pub = await mirror('publishAnnouncement', (s) => s.from('announcements').update(serializeAnnouncement(ann)).eq('id', ann.id));
-    if (!pub.ok) {
-      ann.status = 'draft'; ann.publishedAt = null; ann.updatedAt = Date.now();
-      return { ok: false, status: 'unconfirmed', error: 'Publish was not saved — the database did not confirm the write.' };
-    }
-
-    let notified = 0;
-    const fanned = [];
-    for (const u of memoryStore.users) {
-      if (!memoryStore.notificationsByUser[u.id]) memoryStore.notificationsByUser[u.id] = [];
-      const notif = {
-        id: `ntf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        userId: u.id,
-        announcementId: ann.id,
-        title: ann.title,
-        body: ann.body,
-        severity: ann.severity,
-        createdAt: Date.now(),
-        read: false
-      };
-      memoryStore.notificationsByUser[u.id].unshift(notif);
-      fanned.push(notif);
-      notified++;
-    }
-    // The publish itself is already confirmed above; the fan-out notifications
-    // are best-effort (the published announcement is the durable source of truth).
-    if (fanned.length) {
-      await mirror('publishAnnouncement:notifications', (s) => s.from('notifications').insert(fanned.map(serializeNotification)));
-    }
-    return { ok: true, status: 'ok', announcement: ann, notified };
+      const items = memoryStore.users.map(user=>({
+        id:'ntf-'+crypto.randomUUID(), userId:user.id, announcementId:id, title:ann.title,
+        body:ann.body, severity:ann.severity, createdAt:now, read:false
+      }));
+      if (items.length) {
+        const saved = await mirror('publishAnnouncement:notifications', s =>
+          s.from('notifications').insert(items.map(serializeNotification)).select('id'));
+        const ids = new Set(Array.isArray(saved.data) ? saved.data.map(row=>row.id) : []);
+        const confirmed = saved.skipped ? process.env.NODE_ENV !== 'production'
+          : saved.ok && items.every(item=>ids.has(item.id));
+        if (!confirmed) {
+          return {ok:true,status:'ok',announcement:ann,notificationsConfirmed:false,notified:0};
+        }
+        for (const item of items) {
+          (memoryStore.notificationsByUser[item.userId] ??= []).unshift(item);
+        }
+      }
+      return {ok:true,status:'ok',announcement:ann,notificationsConfirmed:true,notified:items.length};
+    });
   },
 
   // -------------------------------------------------------------------------

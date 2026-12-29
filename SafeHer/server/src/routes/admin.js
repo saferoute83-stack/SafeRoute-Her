@@ -179,6 +179,10 @@ export function createAdminRouter(io) {
   });
 
   // 4. Announcements ---------------------------------------------------------
+  const announcementError = (res,result) => {
+    const status = result.status === 'unconfirmed' ? 503 : result.status === 'not_found' ? 404 : 400;
+    return res.status(status).json({success:false,error:result.error});
+  };
   router.get('/announcements', async (req, res) => {
     try {
       res.json({ success: true, announcements: await db.listAnnouncements() });
@@ -191,7 +195,7 @@ export function createAdminRouter(io) {
     try {
       const { title, body, severity } = req.body || {};
       const result = await db.createAnnouncement({ title, body, severity }, actorOf(req));
-      if (!result.ok) return res.status(400).json({ success: false, error: result.error });
+      if (!result.ok) return announcementError(res,result);
       await db.addAuditLog({
         admin_id: actorOf(req).id, admin_name: actorOf(req).name,
         action: 'ANNOUNCEMENT_DRAFTED', target: result.announcement.title,
@@ -207,7 +211,7 @@ export function createAdminRouter(io) {
     try {
       const { title, body, severity } = req.body || {};
       const result = await db.updateAnnouncement(req.params.id, { title, body, severity });
-      if (!result.ok) return res.status(404).json({ success: false, error: result.error });
+      if (!result.ok) return announcementError(res,result);
       res.json({ success: true, announcement: result.announcement });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -218,14 +222,12 @@ export function createAdminRouter(io) {
   router.post('/announcements/:id/publish', async (req, res) => {
     try {
       const result = await db.publishAnnouncement(req.params.id);
-      if (!result.ok && result.status === 'not_found') {
-        return res.status(404).json({ success: false, error: result.error });
-      }
+      if (!result.ok) return announcementError(res,result);
       if (result.status === 'ok') {
         await db.addAuditLog({
           admin_id: actorOf(req).id, admin_name: actorOf(req).name,
           action: 'ANNOUNCEMENT_PUBLISHED', target: result.announcement.title,
-          details: `Published announcement — notified ${result.notified} user(s)`
+          details: result.notificationsConfirmed === false ? 'Published, inbox writes unconfirmed' : `Published and created ${result.notified} inbox entries`
         });
         if (io) io.emit('announcement_published', {
           id: result.announcement.id,
@@ -233,7 +235,7 @@ export function createAdminRouter(io) {
           severity: result.announcement.severity
         });
       }
-      res.json({ success: true, announcement: result.announcement, notified: result.notified || 0, status: result.status });
+      res.json({ success: true, announcement: result.announcement, notified: result.notified || 0, notificationsConfirmed:result.notificationsConfirmed, status: result.status });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -242,6 +244,7 @@ export function createAdminRouter(io) {
   router.delete('/announcements/:id', async (req, res) => {
     try {
       const result = await db.deleteAnnouncement(req.params.id);
+      if (!result.ok) return announcementError(res,result);
       await db.addAuditLog({
         admin_id: actorOf(req).id, admin_name: actorOf(req).name,
         action: 'ANNOUNCEMENT_DELETED', target: req.params.id,
