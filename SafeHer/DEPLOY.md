@@ -184,5 +184,5 @@ you actually build and pay for those services (and then say so truthfully).
 | Accounts disappear after a redeploy | Supabase isn't configured — set `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`. |
 | First request after idle is slow | Free Render instance was asleep; upgrade to keep it warm. |
 | Build fails | Check the Render build logs. Ensure you didn't set a custom build command that conflicts with the Dockerfile. |
-| CI passes but no deploy is triggered (every release is manual) | GitHub→Render webhook/App link is the likely cause (often after a repo rename). See [`docs/RENDER-AUTODEPLOY.md`](docs/RENDER-AUTODEPLOY.md) for the full diagnosis, the single-trigger decision, owner steps, verification and rollback. |
-| Email (verify/reset) never arrives on Render | Render's free tier blocks outbound SMTP ports (25/465/587). Use an HTTPS email API instead — set `RESEND_API_KEY` (or `BREVO_API_KEY`). See [`docs/EMAIL-PROVIDERS.md`](docs/EMAIL-PROVIDERS.md). |
+| CI passes but no deploy is triggered (every release is manual) | Compare the main SHA, required checks and Render Events before retrying. See [`docs/RENDER-AUTODEPLOY.md`](docs/RENDER-AUTODEPLOY.md) for the full diagnosis, the single-trigger decision, owner steps, verification and rollback. |
+| Email (verify/reset) never arrives on Render | Render's free tier blocks outbound SMTP ports (25/465/587). Use an HTTPS email API instead — configure one provider key, a verified sender and the HTTPS origin. See [`docs/EMAIL-PROVIDERS.md`](docs/EMAIL-PROVIDERS.md). |
