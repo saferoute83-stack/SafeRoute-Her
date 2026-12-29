@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 // Google verification reads GOOGLE_CLIENT_ID at call time; set it before import
-// so the configured-path tests work. fetch is stubbed per test.
+// so the configured-path tests work. Signed fixtures live in google-web.test.js.
 process.env.GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
 
 const { db } = await import('../src/supabase.js');
-const { verifyGoogleIdToken, isGoogleConfigured } = await import('../src/google-auth.js');
+const { isGoogleConfigured } = await import('../src/google-auth.js');
 
 // Registration now requires a valid date of birth and gender.
 const VALID_DETAILS = { date_of_birth: '1995-06-15', gender: 'woman' };
@@ -67,43 +67,6 @@ test('Google never links by email alone and a bound subject can return', async (
   await assert.rejects(db.loginWithGoogle({...identity,google_sub:'other'}));
   await assert.rejects(db.loginWithGoogle({...identity,email:'other@example.invalid'}));
   await assert.rejects(db.loginWithGoogle({email}));
-});
-
-test('verifyGoogleIdToken rejects a token minted for another app (aud mismatch)', async () => {
-  const realFetch = global.fetch;
-  global.fetch = async () => ({ ok: true, json: async () => ({
-    aud: 'some-other-app.apps.googleusercontent.com',
-    iss: 'https://accounts.google.com',
-    email: 'x@example.com',
-    email_verified: 'true',
-    exp: String(Math.floor(Date.now() / 1000) + 3600)
-  }) });
-  try {
-    await assert.rejects(() => verifyGoogleIdToken('fake-token'), /different application/);
-  } finally {
-    global.fetch = realFetch;
-  }
-});
-
-test('verifyGoogleIdToken accepts a valid token and normalizes the profile', async () => {
-  const realFetch = global.fetch;
-  global.fetch = async () => ({ ok: true, json: async () => ({
-    aud: 'test-client-id.apps.googleusercontent.com',
-    iss: 'https://accounts.google.com',
-    email: 'Valid@Example.com',
-    email_verified: true,
-    name: 'Valid User',
-    sub: 'sub-789',
-    exp: String(Math.floor(Date.now() / 1000) + 3600)
-  }) });
-  try {
-    const profile = await verifyGoogleIdToken('valid-token');
-    assert.equal(profile.email, 'valid@example.com');
-    assert.equal(profile.full_name, 'Valid User');
-    assert.equal(profile.google_sub, 'sub-789');
-  } finally {
-    global.fetch = realFetch;
-  }
 });
 
 test('isGoogleConfigured reflects GOOGLE_CLIENT_ID', () => {
