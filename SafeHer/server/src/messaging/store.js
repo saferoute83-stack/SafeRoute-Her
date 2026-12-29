@@ -149,6 +149,27 @@ export async function cancelSession(userId, sessionId) {
   }
 }
 
+// Remove every messaging record (consent + deliveries) for one owner, for the
+// account-deletion workflow. On Supabase the rows also cascade via the users FK;
+// this is a defensive explicit delete there and the ONLY cleanup for the
+// in-memory fallback, so a deleted account leaves no consent/digest or delivery
+// record behind.
+export async function purgeUser(userId) {
+  if (!userId) return;
+  if (await useDb()) {
+    checked(await supabase.from('message_deliveries').delete().eq('user_id', userId));
+    checked(await supabase.from('message_consent').delete().eq('user_id', userId));
+    return;
+  }
+  for (const [k, r] of mem.consent) if (r.user_id === userId) mem.consent.delete(k);
+  for (const [k, r] of mem.deliveries) {
+    if (r.user_id === userId) {
+      if (r.provider_message_id) mem.byProvider.delete(r.provider_message_id);
+      mem.deliveries.delete(k);
+    }
+  }
+}
+
 // test-only reset
 export function _resetMemory() {
   mem.consent.clear(); mem.deliveries.clear(); mem.byProvider.clear();
