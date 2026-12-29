@@ -7,6 +7,7 @@ import { validatePasswordStrength, passwordsMatch, PASSWORD_POLICY_TEXT } from '
 import {
   sendMail,
   isMailerConfigured,
+  isMailerSimulated,
   appBaseUrl,
   passwordResetEmail,
   emailChangeEmail
@@ -48,6 +49,7 @@ router.get('/config', (req, res) => {
     googleEnabled: isGoogleConfigured(),
     verificationRequired: verificationRequired(),
     emailEnabled: isMailerConfigured(),
+    emailSimulated: isMailerSimulated(),   // true ⇒ links captured in a dev inbox, nothing really sent
     googleClientId: googleClientId(),
     passwordPolicy: PASSWORD_POLICY_TEXT   // so the UI can mirror the backend rule
   });

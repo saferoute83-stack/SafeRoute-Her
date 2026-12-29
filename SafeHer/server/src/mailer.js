@@ -20,19 +20,41 @@ import nodemailer from 'nodemailer';
 const {
   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_SECURE
 } = process.env;
+// HTTPS email APIs (Resend / Brevo). PREFERRED on Render's free tier, which
+// blocks outbound SMTP ports (25/465/587) so nodemailer SMTP cannot deliver
+// there. Keys are read from env only — never in code or git.
+const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
+const BREVO_API_KEY = (process.env.BREVO_API_KEY || '').trim();
+const EMAIL_PROVIDER = (process.env.EMAIL_PROVIDER || '').trim().toLowerCase();
 
-let transporter = null;
+let transporter = null;       // nodemailer transport (smtp / dev-inbox only)
 let configured = false;
 let devInbox = false;
+let transport = 'none';       // 'resend' | 'brevo' | 'smtp' | 'dev-inbox' | 'none'
 
 // Simulated inbox: a non-production transport that NEVER opens a connection or
 // sends real email. Enable with MAIL_DEV_INBOX=true (ignored in production and
-// whenever real SMTP_* are set). It lets the full register → link → verify flow
-// be exercised end-to-end with the link captured ONLY in this in-memory buffer
-// (retrievable via recentDevMail()); the link/token is never written to logs.
+// whenever a real transport is configured). It lets the full register → link →
+// verify flow be exercised end-to-end with the link captured ONLY in this
+// in-memory buffer (retrievable via recentDevMail()); the link is never logged.
 const devMessages = [];
 
-if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS) {
+// Choose the transport. An explicit EMAIL_PROVIDER wins if its key is present;
+// otherwise HTTPS providers are preferred over SMTP (Render-compatible), then
+// the simulated inbox in non-production.
+function pickTransport() {
+  if (EMAIL_PROVIDER === 'resend' && RESEND_API_KEY) return 'resend';
+  if (EMAIL_PROVIDER === 'brevo' && BREVO_API_KEY) return 'brevo';
+  if (EMAIL_PROVIDER === 'smtp' && SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS) return 'smtp';
+  if (RESEND_API_KEY) return 'resend';
+  if (BREVO_API_KEY) return 'brevo';
+  if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS) return 'smtp';
+  if (process.env.MAIL_DEV_INBOX === 'true' && process.env.NODE_ENV !== 'production') return 'dev-inbox';
+  return 'none';
+}
+transport = pickTransport();
+
+if (transport === 'smtp') {
   const port = Number(SMTP_PORT);
   try {
     transporter = nodemailer.createTransport({
@@ -46,20 +68,30 @@ if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS) {
     configured = true;
     console.log('[Mailer] SMTP configured — transactional email is enabled.');
   } catch (err) {
+    transport = 'none';
     console.warn('[Mailer] SMTP configuration failed:', err.message);
   }
-} else if (process.env.MAIL_DEV_INBOX === 'true' && process.env.NODE_ENV !== 'production') {
+} else if (transport === 'resend' || transport === 'brevo') {
+  // HTTPS API transport — no socket is opened until a message is actually sent.
+  configured = true;
+  console.log(`[Mailer] HTTPS email API configured (${transport}) — transactional email is enabled.`);
+} else if (transport === 'dev-inbox') {
   // nodemailer's jsonTransport serialises the message instead of sending it.
   transporter = nodemailer.createTransport({ jsonTransport: true });
   configured = true;
   devInbox = true;
   console.warn('[Mailer] SIMULATED dev inbox enabled (MAIL_DEV_INBOX) — NO real email is sent; links are kept in memory only (recentDevMail), never logged.');
 } else {
-  console.warn('[Mailer] SMTP not configured — auth emails will not be delivered until SMTP_* env vars are set.');
+  console.warn('[Mailer] No email transport configured — auth emails will not be delivered until RESEND_API_KEY, BREVO_API_KEY, or SMTP_* are set.');
 }
 
 export function isMailerConfigured() {
   return configured;
+}
+
+// Which transport is active — for health reporting (never exposes secrets).
+export function mailerTransport() {
+  return transport;
 }
 
 // True when email is "configured" only via the simulated dev inbox (no real
@@ -104,14 +136,72 @@ function isTransientMailError(err) {
   return CONN.has(err?.code) && err?.command !== 'DATA'; // no SMTP reply ⇒ only retry known connection errors
 }
 
+// Build the provider-specific HTTPS request. Returns { url, headers, body }.
+// The API key is placed in a header only — never logged, never in the URL.
+function buildProviderRequest({ to, subject, text, html }) {
+  if (transport === 'resend') {
+    return {
+      url: 'https://api.resend.com/emails',
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: { from: FROM, to: [to], subject, html, text }
+    };
+  }
+  // brevo — sender must be a bare email; pull it out of a "Name <addr>" FROM.
+  const m = /<([^>]+)>/.exec(FROM);
+  const fromEmail = (m ? m[1] : FROM).trim();
+  return {
+    url: 'https://api.brevo.com/v3/smtp/email',
+    headers: { 'api-key': BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
+    body: { sender: { email: fromEmail, name: 'SafeHer Route' }, to: [{ email: to }], subject, htmlContent: html, textContent: text }
+  };
+}
+
+// Send via an HTTPS email API (Resend / Brevo). Retries 429 and 5xx a bounded
+// number of times; logs only the provider name and HTTP status (never the
+// recipient, body, link or key). Returns the same shape as the SMTP path.
+async function httpsSend({ to, subject, text, html }) {
+  const timeoutMs = Math.max(1000, Number(process.env.MAIL_HTTP_TIMEOUT_MS ?? 10000) || 10000);
+  let lastStatus = 0;
+  for (let attempt = 0; attempt <= MAIL_MAX_RETRIES; attempt++) {
+    try {
+      const { url, headers, body } = buildProviderRequest({ to, subject, text, html });
+      const res = await fetch(url, {
+        method: 'POST', headers, body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (res.ok) return attempt > 0 ? { sent: true, retries: attempt } : { sent: true };
+      lastStatus = res.status;
+      const retriable = res.status === 429 || res.status >= 500;
+      if (attempt < MAIL_MAX_RETRIES && retriable) {
+        await new Promise(r => setTimeout(r, Math.min(2000, 200 * (attempt + 1))));
+        continue;
+      }
+      break;
+    } catch (err) {
+      // Network/timeout — no HTTP reply, safe to retry.
+      if (attempt < MAIL_MAX_RETRIES) {
+        await new Promise(r => setTimeout(r, Math.min(2000, 200 * (attempt + 1))));
+        continue;
+      }
+      console.warn(`[Mailer] ${transport} send error:`, err?.name || 'network');
+      return { sent: false, error: 'Delivery unavailable.' };
+    }
+  }
+  console.warn(`[Mailer] ${transport} send failed:`, lastStatus || 'transport');
+  return { sent: false, error: 'Delivery unavailable.' };
+}
+
 // Send an email. Returns { sent: boolean, skipped?: boolean }. Never throws for
 // an unconfigured mailer (the caller's uniform response must not change); a real
 // send error is logged (code only — never the recipient or body) and surfaced
 // as sent:false. Transient failures are retried a bounded number of times.
 export async function sendMail({ to, subject, text, html }) {
-  if (!configured || !transporter) {
-    console.warn('[Mailer] Skipped (SMTP not configured):', subject);
+  if (!configured) {
+    console.warn('[Mailer] Skipped (no transport configured):', subject);
     return { sent: false, skipped: true };
+  }
+  if (transport === 'resend' || transport === 'brevo') {
+    return httpsSend({ to, subject, text, html });
   }
   let lastErr;
   for (let attempt = 0; attempt <= MAIL_MAX_RETRIES; attempt++) {
