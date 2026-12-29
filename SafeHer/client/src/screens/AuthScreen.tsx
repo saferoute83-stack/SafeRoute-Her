@@ -38,6 +38,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
   const [reset, setReset] = useState<'idle' | 'pending' | 'success' | 'error'>('idle');
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [googleClientId, setGoogleClientId] = useState('');
+  const [configState, setConfigState] = useState<'loading'|'ready'|'failed'>('loading');
+  const [googleFailed, setGoogleFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retryConfig = useCallback(() => {
+    setConfigState('loading');
+    setAttempt(number => number+1);
+  }, []);
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
 
   // Persist the issued JWT so future requests can carry it.
@@ -76,27 +83,40 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
 
     api.getAuthConfig().then((cfg) => {
       if (cancelled) return;
+      if (cfg.unavailable) { setConfigState('failed'); return; }
+      setConfigState('ready');
+      setGoogleFailed(false);
       setEmailEnabled(cfg.emailEnabled === true);
       setSimulated(cfg.emailSimulated === true);
       setVerifyFirst(cfg.verificationRequired === true);
-      if (cfg.googleEnabled && cfg.googleClientId) {
-        setGoogleClientId(cfg.googleClientId);
-        setGoogleEnabled(true);
-      }
+      setGoogleClientId(cfg.googleClientId);
+      setGoogleEnabled(cfg.googleEnabled && !!cfg.googleClientId);
     });
 
     return () => { cancelled = true; };
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
-    if (!googleEnabled || !googleClientId) return;
+    if (configState !== 'failed' && !googleFailed) return;
+    window.addEventListener('online',retryConfig);
+    return () => window.removeEventListener('online',retryConfig);
+  }, [configState, googleFailed, retryConfig]);
+
+  useEffect(() => {
+    if (!googleEnabled || !googleClientId || configState !== 'ready' || googleFailed) return;
 
     receiveCredential = handleGoogleCredential;
     let renderedWidth = 0;
+    let timer: number | undefined;
+    const fail = () => {
+      if (!window.google?.accounts?.id) script?.remove();
+      setGoogleFailed(true);
+    };
 
     const renderBtn = () => {
       const host = googleBtnRef.current;
-      if (!window.google?.accounts?.id || !host) return;
+      if (!host) return;
+      if (!window.google?.accounts?.id) { fail(); return; }
       try {
         if (initializedClientId !== googleClientId) {
           window.google.accounts.id.initialize({
@@ -120,14 +140,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
           width: w
         });
         renderedWidth = w;
+        if (host.childElementCount) window.clearTimeout(timer);
       } catch (e) {
-        /* GSI not ready yet */
+        fail();
       }
     };
 
     // Re-render on resize so the width stays correct across breakpoints.
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
     const onResize = () => {
+      if (!window.google?.accounts?.id) return;
       if (resizeTimer) clearTimeout(resizeTimer);
       resizeTimer = setTimeout(renderBtn, 150);
     };
@@ -135,6 +157,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
 
     // Load the GSI library once, then render.
     let script = document.querySelector<HTMLScriptElement>(`script[src="${GSI_SRC}"]`);
+    timer = window.setTimeout(()=>{
+      if (!googleBtnRef.current?.childElementCount) fail();
+    },12000);
     if (window.google?.accounts?.id) {
       renderBtn();
     } else if (script) {
@@ -148,13 +173,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
       document.head.appendChild(script);
     }
 
+    script?.addEventListener('error',fail,{once:true});
     return () => {
+      window.clearTimeout(timer);
+      script?.removeEventListener('error',fail);
       receiveCredential = undefined;
       script?.removeEventListener('load', renderBtn);
       window.removeEventListener('resize', onResize);
       if (resizeTimer) clearTimeout(resizeTimer);
     };
-  }, [googleEnabled, googleClientId, handleGoogleCredential]);
+  }, [googleEnabled, googleClientId, handleGoogleCredential, configState, googleFailed]);
 
   // --- Email + password sign in ---
   const handlePasswordLogin = async (e: React.FormEvent) => {
@@ -290,7 +318,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
                       : simulated ? 'Check the simulated inbox. No external email was sent.'
                       : 'If this email matches an account, check your inbox and spam folder for a reset link.'}
                   </ActionFeedback>}
-                </> : <p className="mt-2">Email resets are currently unavailable. If you signed up with Google, use Google to sign in.</p>}
+                </> : configState !== 'ready' ? <p role="status" className="mt-2">
+                  {configState === 'loading' ? 'Checking email recovery…' : 'Couldn’t load email recovery. Retry sign-in options below.'}
+                </p> : <p className="mt-2">Email resets are currently unavailable. If you signed up with Google, use Google to sign in.</p>}
               </details>
               <button type="submit" disabled={loading || reset === 'pending'} className="primary-action">
                 {loading && !resending ? 'Signing in…' : 'Sign In'}
@@ -314,7 +344,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
               <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">or</span>
               <div className="flex-1 h-px bg-slate-200" />
             </div>
-            {googleEnabled ? (
+            {configState === 'failed' || googleFailed ? (
+              <button type="button" onClick={retryConfig} className="w-full min-h-11 px-3 py-3 rounded-xl border border-slate-200 bg-white text-brand-800 font-semibold">
+                {configState === 'failed' ? 'Retry sign-in options' : 'Retry Google sign-in'}
+              </button>
+            ) : googleEnabled && configState === 'ready' ? (
               // Real Google Identity Services button (server has Google OAuth configured).
               <div ref={googleBtnRef} className="flex justify-center" />
             ) : (
@@ -322,6 +356,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
               // honest when tapped instead of silently doing nothing.
               <button
                 type="button"
+                disabled={configState === 'loading'}
                 onClick={() =>
                   alert(
                     "Google sign-in isn't set up on this server yet. Please sign in with your email and password, or ask the administrator to configure Google OAuth."
@@ -335,7 +370,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
                   <path fill="#FBBC05" d="M5.84 14.11a6.6 6.6 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9l3.66-2.84z" />
                   <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.05l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z" />
                 </svg>
-                <span>Continue with Google</span>
+                <span>{configState === 'loading' ? 'Loading sign-in options…' : 'Continue with Google'}</span>
               </button>
             )}
           </div>
