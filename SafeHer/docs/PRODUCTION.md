@@ -33,10 +33,11 @@ Set these on the server through Render's environment controls. Use isolated cred
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Server-only database access. Use a separate project for staging. Do not put a service key into the browser. |
 | `APP_BASE_URL`, `RENDER_EXTERNAL_URL`, `CORS_ORIGINS` | Canonical HTTPS origin for email and tracking links. The Render origin is the fallback. Allow only required origins. |
 | `GOOGLE_CLIENT_ID` | Google Web client. Register the exact HTTPS origin in Google Cloud. Check External audience and production publication before an unrelated-account test. |
+| `EMAIL_PROVIDER`, `BREVO_API_KEY`, `RESEND_API_KEY` | Select one [email transport](EMAIL-PROVIDERS.md), a verified `SMTP_FROM` and a canonical HTTPS origin. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` | Use a verified sender and an allowed encrypted port. On free Render, avoid 25, 465 and 587. A provider supporting 2525 with STARTTLS uses secure=false and production requires TLS negotiation. Keep tests on a simulated inbox. |
 | `REQUIRE_EMAIL_VERIFICATION` | Defaults to `false`. Only the exact value `true` requires mailbox verification before password sign-in. See the rollout steps below. |
 | `VERIFICATION_REQUIRED_AFTER` | Optional ISO date and time for a prospective rollout. With enforcement on and a valid cutoff, existing accounts created earlier or missing a date remain eligible. An absent or malformed cutoff puts all unverified accounts in scope. |
-| `MAIL_DEV_INBOX` | Local simulated mail only. Set to `true` with SMTP credentials unset. Production ignores it. Tests can inspect the last 20 messages in process with `recentDevMail()`. Never log or publish these links. |
+| `MAIL_DEV_INBOX` | Local simulated mail only. Set to `true` with SMTP credentials unset. Production disables mail when set to true. Tests can inspect the last 20 messages in process with `recentDevMail()`. Never log or publish these links. |
 | `RESET_TOKEN_TTL_MS`, `VERIFY_TOKEN_TTL_MS`, `EMAIL_CHANGE_TTL_MS` | Defaults are 30 minutes, 24 hours and 30 minutes. Links are single-use. |
 | `OSM_USER_AGENT`, `NOMINATIM_URL`, `OVERPASS_URLS` | Provide operator contact and approved endpoints for submitted geocoding and mapped facilities. Multiple Overpass endpoints are comma-separated. |
 | `OSRM_URL`, `OSRM_PROFILE`, `VALHALLA_URL` | Driving OSRM and an optional HTTPS Valhalla base for pedestrian and motorcycle costing. Confirm access rules and provider usage terms first. |
@@ -57,9 +58,9 @@ Keep the setting off while testing with a simulated inbox. Password registration
 
 ### Sign-in contract for web and Android
 
-- With verification enabled, `POST /api/auth/register` creates the password account and requests a link. Without SMTP configuration it returns 503 before creating the account.
+- With verification enabled, `POST /api/auth/register` creates the password account and requests a link. Without a configured mail transport it returns 503 before creating the account.
 - A correct password for an unverified account returns 403 from `POST /api/auth/login`. To request another link, submit the same credentials with `resendVerification: true`. Ordinary sign-in attempts never send mail.
-- Pending registration and resend return 202 on SMTP acceptance, 429 during the one-minute per-account cooldown on each server process, or 503 on submission failure. For pending accounts, check `verificationRequired: true` before generic error handling. Show `message`, keep the user signed out and do not repeat registration. No session or profile accompanies this response. A resend for an already verified user returns a sign-in prompt without a session.
+- Pending registration and resend return 202 on transport acceptance, 429 during the one-minute per-account cooldown on each server process, or 503 on submission failure. For pending accounts, check `verificationRequired: true` before generic error handling. Show `message`, keep the user signed out and do not repeat registration. No session or profile accompanies this response. A resend for an already verified user returns a sign-in prompt without a session.
 - Confirm the latest link through `POST /api/auth/verify-email` and then sign in. A password reset using the current address also proves mailbox access. Both links are single-use and bound to the account version. Protected endpoints reject older unverified sessions with 401 when enforcement is enabled.
 
 ## Database and continuity

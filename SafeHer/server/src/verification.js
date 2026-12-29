@@ -39,8 +39,9 @@ export async function sendVerification(id) {
       const delivery = await sendMail({ to: issued.email, ...verifyEmailEmail(url) });
       void db.addActivityLog({
         level: delivery.sent ? 'INFO' : 'WARN', category: 'AUTH',
-        message: delivery.sent ? 'Verification email accepted by SMTP' : 'Verification email submission failed'
+        message: delivery.simulated ? 'Verification link captured in simulated inbox' : delivery.sent ? 'Verification email accepted by transport' : 'Verification email submission failed'
       }).catch(() => console.warn('[AUTH] Verification audit unavailable'));
+      if (delivery.simulated) return { sent:true, simulated:true, message:'Check the simulated inbox for your verification link.' };
       if (delivery.sent) return { sent: true, message: 'Check your inbox for a verification link. After verifying, sign in here.' };
     }
   } catch {

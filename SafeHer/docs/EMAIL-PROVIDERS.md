@@ -6,27 +6,23 @@ marketing mail and no third-party tracking pixels. All of it is **off by
 default** — with nothing configured, the mailer is a safe no-op and the auth
 endpoints keep their uniform, non-enumerating responses.
 
-## Why an HTTPS email API (not SMTP) on Render
+## Transport selection
 
-**Render's free tier blocks outbound SMTP ports (25, 465, 587).** The classic
-`SMTP_*` + nodemailer path therefore cannot deliver from a free Render service.
-The mailer supports an **HTTPS email API** transport for this reason; it is the
-recommended option in production.
+Render free services block outgoing ports 25, 465 and 587. Prefer HTTPS
+for transactional mail. Use a verified sender in `SMTP_FROM` for either HTTPS
+provider and for production SMTP. Set the canonical HTTPS origin without a path
+in `APP_BASE_URL`. Render's external URL is the fallback.
 
-## Transport selection (automatic)
+1. `MAIL_DEV_INBOX=true` captures messages locally in non-production even if
+   provider keys exist. In production this setting disables sending.
+2. Set `EMAIL_PROVIDER` to `resend`, `brevo` or `smtp` to select exactly one
+   transport. Missing settings or an unknown provider disable it.
+3. With no explicit selection, one HTTPS key takes precedence over SMTP.
+   Two keys require an explicit choice. With no API key, complete SMTP
+   settings select SMTP. Otherwise sending is disabled.
 
-`server/src/mailer.js` picks a transport at startup in this order:
-
-1. Explicit `EMAIL_PROVIDER` (`resend` | `brevo` | `smtp`) **if its key is set**.
-2. Otherwise `RESEND_API_KEY` → Resend, else `BREVO_API_KEY` → Brevo
-   (HTTPS APIs are preferred over SMTP because of the port block).
-3. Otherwise full `SMTP_*` → SMTP (works on hosts that allow SMTP ports).
-4. Otherwise `MAIL_DEV_INBOX=true` in non-production → **simulated inbox**
-   (links captured in memory for tests; nothing is sent; links are never logged).
-5. Otherwise **no transport** (safe no-op).
-
-The active transport is logged once at startup and reported (name withheld) via
-`/api/auth/config` as `emailEnabled` + `emailSimulated`.
+Check `emailEnabled` and `emailSimulated` in `/api/auth/config`.
+These flags describe configuration only.
 
 ## Option 1 — Resend (recommended)
 
@@ -50,18 +46,19 @@ The active transport is logged once at startup and reported (name withheld) via
 ## Option 3 — SMTP (only where ports are open)
 
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`
-(+ optional `SMTP_SECURE=true`). Not usable on Render free tier.
+and choose TLS settings for a provider-supported port. For STARTTLS on 2525 use `SMTP_SECURE=false`. Confirm port availability independently.
 
-## Reliability & privacy built in
+## Reliability and privacy
 
-- **Retry:** transient failures (HTTP 429/5xx for the API path; 4xx SMTP replies
-  and known connection errors for SMTP) are retried a bounded number of times
-  (`MAIL_MAX_RETRIES`, default 2). A permanent 4xx (API) / 5xx (SMTP) is an
-  honest failure — never reported as sent.
-- **No secrets or PII in logs:** the API key travels in a request **header only**
-  (never the URL), and logs record only the provider name + HTTP status, with the
-  recipient masked. Reset/verify **links and tokens are never logged.**
-- **HTTPS timeout:** `MAIL_HTTP_TIMEOUT_MS` (default 10 000 ms).
+- HTTPS submission needs a provider message ID. SMTP needs a recipient
+  acceptance. Neither confirms receipt. For ambiguous results, review provider
+  records before resending.
+- Resend uses one idempotency key per submission across retries. Brevo
+  retries only explicit rate limits. Respect Retry-After within a total
+  HTTPS budget of `MAIL_HTTP_TIMEOUT_MS` (default 10000, range 1000–15000).
+  `MAIL_MAX_RETRIES` defaults to two and is capped at two.
+- Keep credentials in the platform secret store. API keys travel in headers.
+  Do not log recipients, message bodies, response bodies or account links.
 
 ## Turning on mandatory verification (do this LAST)
 

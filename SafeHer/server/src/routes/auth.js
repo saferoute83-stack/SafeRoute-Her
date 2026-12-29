@@ -165,7 +165,7 @@ router.post('/login', async (req, res) => {
 router.post('/forgot-password', async (req, res) => {
   const uniform = {
     success: true,
-    message: 'If this address is registered, check your inbox for a password reset link.'
+    message: isMailerSimulated() ? 'Check the simulated inbox for a reset link.' : 'If this address is registered, check your inbox for a password reset link.'
   };
   try {
     const { email } = req.body || {};
@@ -180,9 +180,8 @@ router.post('/forgot-password', async (req, res) => {
       await db.addActivityLog({
         level: delivery.sent ? 'INFO' : 'WARN',
         category: 'AUTH',
-        message: delivery.sent
-          ? `Password reset email sent: ${maskEmail(issued.email)}`
-          : `Password reset email FAILED to send: ${maskEmail(issued.email)}`
+        message: delivery.simulated ? 'Simulated password reset' : delivery.sent
+          ? 'Password reset accepted by transport' : 'Password reset submission unconfirmed'
       });
     } else {
       // Either no such account, or email isn't configured. Record the attempt
@@ -337,9 +336,9 @@ router.post('/request-email-change', authenticate, async (req, res) => {
       return res.status(502).json({ success: false, error: 'We could not send the confirmation email. Please try again later.' });
     }
     await db.addActivityLog({ level: 'INFO', category: 'AUTH', message: `Email change requested: ${req.user.sub} -> ${maskEmail(issued.email)}` });
-    res.json({ success: true, sent: true, message: 'A confirmation link has been sent to the new address.' });
+    res.json({ success: true, sent: true, message: delivery.simulated ? 'Check the simulated inbox for a confirmation link.' : 'Check the new inbox for a confirmation link.' });
   } catch (err) {
-    console.warn('[AUTH] Email-change request failed:', err.message);
+    console.warn('[AUTH] Email-change request failed.');
     res.status(500).json({ success: false, error: 'Could not start the email change.' });
   }
 });
