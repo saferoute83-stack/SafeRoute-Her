@@ -132,9 +132,13 @@ export const AdminDashboard: React.FC<{ role: UserRole }> = ({ role }) => {
     try {
       const res = await api.admin.publishAnnouncement(ann.id);
       setAnnouncements((prev) => prev.map((a) => (a.id === ann.id ? res.announcement : a)));
+      if (res.notificationsConfirmed === false) {
+        flash('error', 'Published, but we couldn’t confirm the inbox notifications.');
+        return;
+      }
       flash('ok', res.status === 'already_published'
         ? 'Already published — no new notifications sent.'
-        : `Published — notified ${res.notified} user(s).`);
+        : `Published. Created ${res.notified} inbox notifications.`);
     } catch (e: any) { flash('error', e.message); }
   };
 

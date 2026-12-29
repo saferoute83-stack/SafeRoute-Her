@@ -34,6 +34,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
   const [verification, setVerification] = useState<{message: string; sent: boolean} | null>(null);
   const [resending, setResending] = useState(false);
   const [emailEnabled, setEmailEnabled] = useState(false);
+  const [simulated, setSimulated] = useState(false);
   const [reset, setReset] = useState<'idle' | 'pending' | 'success' | 'error'>('idle');
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [googleClientId, setGoogleClientId] = useState('');
@@ -76,6 +77,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
     api.getAuthConfig().then((cfg) => {
       if (cancelled) return;
       setEmailEnabled(cfg.emailEnabled === true);
+      setSimulated(cfg.emailSimulated === true);
       setVerifyFirst(cfg.verificationRequired === true);
       if (cfg.googleEnabled && cfg.googleClientId) {
         setGoogleClientId(cfg.googleClientId);
@@ -231,7 +233,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
           </h2>
           {!signingIn ? (
             <>
-              {verifyFirst && <p className="mb-3 text-sm text-slate-700">Check your inbox after registration to verify your email before signing in.</p>}
+              {verifyFirst && <p className="mb-3 text-sm text-slate-700">Check {simulated ? 'the simulated inbox' : 'your inbox'} after registration to verify your email before signing in.</p>}
               <RegistrationForm loading={loading} onRegister={handleRegister} />
             </>
           ) : (
@@ -285,6 +287,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
                   {reset !== 'idle' && <ActionFeedback kind={reset}>
                     {reset === 'pending' ? 'Requesting a password reset…'
                       : reset === 'error' ? 'Couldn’t request a link. Check your connection and try again.'
+                      : simulated ? 'Check the simulated inbox. No external email was sent.'
                       : 'If this email matches an account, check your inbox and spam folder for a reset link.'}
                   </ActionFeedback>}
                 </> : <p className="mt-2">Email resets are currently unavailable. If you signed up with Google, use Google to sign in.</p>}

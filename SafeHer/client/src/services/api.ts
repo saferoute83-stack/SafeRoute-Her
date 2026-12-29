@@ -461,7 +461,7 @@ export const api = {
 
   // --- Authentication ---
   // Public auth config (whether Google Sign-In is enabled + its client id).
-  async getAuthConfig(): Promise<{ googleEnabled: boolean; googleClientId: string; emailEnabled?: boolean; verificationRequired?: boolean; passwordPolicy?: string }> {
+  async getAuthConfig(): Promise<{ googleEnabled: boolean; googleClientId: string; emailEnabled?: boolean; emailSimulated?: boolean; verificationRequired?: boolean; passwordPolicy?: string }> {
     try {
       const res = await fetch(`${API_BASE}/auth/config`);
       if (res.ok) return await res.json();
@@ -877,16 +877,17 @@ export const api = {
       if (!res.ok || !data.success) throw new Error(data.error || 'Could not update announcement');
       return data.announcement;
     },
-    async publishAnnouncement(id: string): Promise<{ announcement: Announcement; notified: number; status: string }> {
+    async publishAnnouncement(id: string): Promise<{ announcement: Announcement; notified: number; notificationsConfirmed?: boolean; status: string }> {
       const res = await fetch(`${API_BASE}/admin/announcements/${id}/publish`, {
         method: 'POST', headers: authHeaders(false)
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Could not publish announcement');
-      return { announcement: data.announcement, notified: data.notified, status: data.status };
+      return { announcement: data.announcement, notified: data.notified, notificationsConfirmed:data.notificationsConfirmed, status: data.status };
     },
     async deleteAnnouncement(id: string) {
-      await fetch(`${API_BASE}/admin/announcements/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+      const response = await fetch(`${API_BASE}/admin/announcements/${id}`, { method: 'DELETE', headers: authHeaders(false) });
+      if (!response.ok || !(await response.json()).success) throw new Error('Removal was not confirmed. Refresh the list and try again.');
     }
   }
 };

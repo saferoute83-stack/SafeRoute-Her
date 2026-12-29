@@ -33,9 +33,13 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired, o
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [emailEnabled, setEmailEnabled] = useState(false);
+  const [simulated, setSimulated] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   useEffect(() => {
-    if (mode === 'security') api.getAuthConfig().then(cfg => setEmailEnabled(cfg.emailEnabled === true));
+    if (mode === 'security') api.getAuthConfig().then(cfg => {
+      setEmailEnabled(cfg.emailEnabled === true);
+      setSimulated(cfg.emailSimulated === true);
+    });
   }, [mode]);
   const [current, setCurrent] = useState('');
   const details = mode === 'details';
@@ -62,8 +66,8 @@ export function AccountDialog({ mode, account, onClose, onComplete, onExpired, o
         if (getAuthToken() !== token) return;
         if (!response.sent) setError(response.message || 'Email delivery is unavailable right now.');
         else {
-          setLinkSent(true);
-          setNotice('Check your inbox for a confirmation link.');
+          setLinkSent(!simulated);
+          setNotice(simulated ? 'Check the simulated inbox. No external email was sent.' : 'Check your inbox for a confirmation link.');
         }
         return;
       }
