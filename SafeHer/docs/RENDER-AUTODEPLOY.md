@@ -42,3 +42,21 @@ are still valid. Confirm the rollback SHA and readiness, then verify that
 revoked links remain inactive in an isolated fixture. Record the automatic
 deployment setting after rollback and reconcile main before resuming releases.
 Application rollback cannot reverse database changes or recall messages.
+
+## Checking a missed CI event
+
+GitHub can report completed Actions checks with no legacy commit statuses.
+Inspect the check runs for the exact SHA on the main push. [Render accepts
+success, skipped and neutral results](https://render.com/docs/deploys).
+An optional disabled hook should stay skipped in native mode. A successful
+manual build proves that Render could read the revision. It cannot prove
+that a push event or a checks-completed event reached the service.
+
+Use a normal merge commit on main when testing the native integration.
+Confirm that the merge tree equals the tested branch tree and that main has
+not moved. This gives the main push its own SHA and distinguishes its check
+runs from development runs. If Render shows no events, have the owner verify
+the Render GitHub App's access to this repository, including read access to
+checks and commit statuses, and the service's linked Git credential. Record
+the push time, main SHA and completed workflow URLs for a support case.
+Never enable a second trigger as a workaround.

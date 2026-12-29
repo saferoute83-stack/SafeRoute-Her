@@ -58,3 +58,14 @@ wake, process startup and data loading. A process startup measurement alone
 does not establish the cold response time. Keep the current host and cost
 unless the owner approves a change. See [Deployment](RENDER-AUTODEPLOY.md)
 for trigger selection and rollback.
+
+## Backups on the Free plan
+
+[Supabase recommends regular off-site exports for Free projects](https://supabase.com/docs/guides/platform/backups).
+Check the database Backups page for the latest usable restore point and retention.
+When none is available, agree on a private destination, access, encryption,
+retention and export authorization before scheduling an owner-run logical
+backup. Include schema, role definitions and application data. Keep any
+storage objects under a separate backup policy. Test a restore before relying
+on the recovery window. A connected project and passing database queries
+provide no evidence of backup retention.

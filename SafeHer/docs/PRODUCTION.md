@@ -89,3 +89,32 @@ The operator must verify administrator ownership through an independent trusted 
 If Render's GitHub installation cannot reliably start deploys, a repository administrator can choose GitHub Actions as the sole trigger. First disable native automatic deployment to prevent duplicate builds. Store the service-specific deploy hook in the Actions secret `RENDER_DEPLOY_HOOK_URL` and set the repository variable `SAFEHER_DEPLOY_VIA_ACTIONS` to `true`. The main-branch job waits for both unit jobs, checks that main has not moved, skips a revision already live, requests that SHA only on the first workflow attempt and verifies the live revision. A re-run checks deployment without resubmitting the hook. A missing or disabled variable leaves this job skipped. To revert, disable the variable before re-enabling the native integration. Never share the hook in chat or issue reports.
 
 See [regional navigation and live links](WEB-ROUTING.md) for the map data refresh schedule, local routing limits and receipt semantics.
+
+## Google sign-in release checks
+
+Use a Google **Web application** client with the exact site origin in
+Authorized JavaScript origins. Set the same client ID in the server environment.
+The browser uses Google Identity Services. Express verifies the returned ID
+token using Google's published signing keys, the website audience, issuer,
+expiry and verified identity claims. Keep server HTTPS egress available to
+`www.googleapis.com/oauth2/v3/certs`. A temporary signing-key failure returns
+503. Sign-in credentials must never appear in query strings or logs.
+
+Use `node --test server/test/google-web.test.js server/test/verification.test.js`
+for local signed fixtures. To validate public access, the Google project
+owner must check the Audience page for External and In production, then
+use an approved non-tester account in a fresh browser. Verify registration,
+profile completion, logout, repeat sign-in to the same account and no
+unintended account linking. Record pass or fail without account details.
+A rendered Google button and a successful key download cannot establish
+public eligibility.
+
+## Database client contract
+
+The server uses Supabase's PostgREST client for tables and RPCs. Supply
+`SUPABASE_URL` and the server-only service key. Opaque keys travel only in the
+API key header. Legacy service-role JWTs require both API key and bearer headers.
+The database client rejects redirects and bounds requests to 12 seconds.
+Do not copy service credentials into public client configuration. Use
+`node --test server/test/storage-client.test.js` to exercise both key formats
+with synthetic requests. This release needs no schema or grants update.
