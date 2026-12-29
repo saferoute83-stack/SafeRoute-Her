@@ -1699,28 +1699,37 @@ export const db = {
       updatedAt: Date.now(),
       publishedAt: null
     };
+    // Commit to the admin list only after the database acknowledges the write,
+    // so a rejected/unconfirmed save never reports false success or vanishes on
+    // the next restart. (In dev / no-Supabase the mirror is a skipped no-op that
+    // counts as ok, so the in-memory flow is unchanged.)
+    const r = await mirror('createAnnouncement', (s) => s.from('announcements').insert(serializeAnnouncement(ann)));
+    if (!r.ok) return { ok: false, status: 'unconfirmed', error: 'Announcement was not saved — the database did not confirm the write.' };
     memoryStore.announcements.unshift(ann);
-    await mirror('createAnnouncement', (s) => s.from('announcements').insert(serializeAnnouncement(ann)));
     return { ok: true, status: 'ok', announcement: ann };
   },
 
   async updateAnnouncement(id, { title, body, severity }) {
     const ann = memoryStore.announcements.find(a => a.id === id);
     if (!ann) return { ok: false, status: 'not_found', error: 'Announcement not found.' };
+    const prev = { title: ann.title, body: ann.body, severity: ann.severity, updatedAt: ann.updatedAt };
     if (title != null) ann.title = String(title).trim().slice(0, 160) || ann.title;
     if (body != null) ann.body = String(body).trim().slice(0, 4000) || ann.body;
     if (severity != null && ['info', 'warning', 'critical'].includes(severity)) ann.severity = severity;
     ann.updatedAt = Date.now();
-    await mirror('updateAnnouncement', (s) => s.from('announcements').update(serializeAnnouncement(ann)).eq('id', id));
+    const r = await mirror('updateAnnouncement', (s) => s.from('announcements').update(serializeAnnouncement(ann)).eq('id', id));
+    if (!r.ok) { Object.assign(ann, prev); return { ok: false, status: 'unconfirmed', error: 'Update was not saved — the database did not confirm the write.' }; }
     return { ok: true, status: 'ok', announcement: ann };
   },
 
   async deleteAnnouncement(id) {
-    const before = memoryStore.announcements.length;
+    const exists = memoryStore.announcements.some(a => a.id === id);
+    if (!exists) return { ok: false, status: 'ok' };
+    // Delete from the database first; only drop it from memory once confirmed.
+    const r = await mirror('deleteAnnouncement', (s) => s.from('announcements').delete().eq('id', id));
+    if (!r.ok) return { ok: false, status: 'unconfirmed', error: 'Delete was not saved — the database did not confirm the write.' };
     memoryStore.announcements = memoryStore.announcements.filter(a => a.id !== id);
-    const removed = before !== memoryStore.announcements.length;
-    if (removed) await mirror('deleteAnnouncement', (s) => s.from('announcements').delete().eq('id', id));
-    return { ok: removed, status: 'ok' };
+    return { ok: true, status: 'ok' };
   },
 
   // Publish a draft: fan out a notification to every user. Idempotent — a
@@ -1734,6 +1743,15 @@ export const db = {
     ann.status = 'published';
     ann.publishedAt = Date.now();
     ann.updatedAt = ann.publishedAt;
+
+    // Confirm the publish is durable BEFORE fanning out notifications, so we
+    // never tell the admin "published" (and notify users) on a write the
+    // database rejected. Revert to draft on an unconfirmed write so a retry works.
+    const pub = await mirror('publishAnnouncement', (s) => s.from('announcements').update(serializeAnnouncement(ann)).eq('id', ann.id));
+    if (!pub.ok) {
+      ann.status = 'draft'; ann.publishedAt = null; ann.updatedAt = Date.now();
+      return { ok: false, status: 'unconfirmed', error: 'Publish was not saved — the database did not confirm the write.' };
+    }
 
     let notified = 0;
     const fanned = [];
@@ -1753,7 +1771,8 @@ export const db = {
       fanned.push(notif);
       notified++;
     }
-    await mirror('publishAnnouncement', (s) => s.from('announcements').update(serializeAnnouncement(ann)).eq('id', ann.id));
+    // The publish itself is already confirmed above; the fan-out notifications
+    // are best-effort (the published announcement is the durable source of truth).
     if (fanned.length) {
       await mirror('publishAnnouncement:notifications', (s) => s.from('notifications').insert(fanned.map(serializeNotification)));
     }

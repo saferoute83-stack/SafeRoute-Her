@@ -124,3 +124,33 @@ the existing corridors where it already performs well.
 **Privacy:** a self-hosted engine keeps routing queries (and therefore user
 locations) off third-party servers — a point in favour of self-hosting over any
 hosted routing API.
+
+---
+
+## D. Hosting alternatives for the cold-start problem (Phase 2)
+
+Context: the Node app itself boots in **~0.7 s** (measured). The ~17.6 s cold
+start is Render's **free-tier container spin-up after idle**, not the app. The
+backend is a single Node/Express service that also serves the built React client
+**and** Socket.IO (live tracking), so any split must keep the API + WebSocket
+together. Uptime pings to keep it awake are **prohibited** (and mask real
+behaviour).
+
+| Option | Cold start | Cost | Auth / WebSocket | Privacy | Maintenance |
+|---|---|---|---|---|---|
+| **Stay on Render (current)** | Backend sleeps on free tier (~17 s wake) | Free | ✅ JWT+Google+Socket.IO as-is | Good (your infra) | Lowest (one service) |
+| **Static shell on Render Static Site / Cloudflare Pages + backend on Render** | **First paint instant** from CDN; first *API/auth* call still waits for the backend to wake | Free | ✅ works; needs CORS (already set) + the CDN domain added to Google authorized origins | Good; no third-party analytics | Two deploys; point client at backend origin |
+| **Cloudflare Workers for the backend** | No sleep | Free tier | ⚠️ Express/Socket.IO don't port as-is (different runtime, no long-lived WS) — a rewrite | Good | High (significant rewrite) |
+| **Always-on free-ish backend (Fly.io / similar)** | No sleep if kept warm | Free allowance, **card required**, can exceed free | ✅ runs the Node app | Good | Medium; new platform |
+| **Render paid (Starter)** | No sleep | **Paid** | ✅ as-is | Good | Lowest |
+
+**Recommendation (free, no migration):** the highest-impact free change is to
+serve the **React shell from a CDN/static host** (Render Static Site or
+Cloudflare Pages) so the UI paints instantly and can show a brief "waking up"
+state, while the Node backend stays on Render. This does **not** remove the
+backend cold start on the first authenticated/routing call — only an always-on
+backend does, which means a **paid Render plan or a platform like Fly.io
+(owner decision / approval)**. Keep the current single-service deploy unless the
+owner wants the split; **do not migrate hosting or enable a paid plan without
+approval.** Whatever the host, add its domain to the Google OAuth authorized
+origins and keep `CORS_ORIGINS` in step.
