@@ -27,7 +27,15 @@ even after uncertain failures. Provider acceptance is distinct from delivery.
 3. Deliver confirmation only to the intended recipient via a verified channel.
    Add revocation, retention limits, rate limits and recipient abuse controls.
 4. Verify webhook signatures on the original bytes for that route alone.
-   Validate recipient, provider identity and event ordering. Reconcile uncertain
+   The capability ships: capture the raw request body on the webhook route
+   only (e.g. `express.raw({ type: '*/*' })`) and call
+   `secureService.ingestWebhook(null, { rawBody, signature })` with the
+   `X-Hub-Signature-256` header. The provider's `verifySignature` recomputes
+   HMAC-SHA256(app secret, raw bytes) and timing-safe compares; a forged,
+   unsigned or tampered POST is rejected (`rejected: 'invalid_signature'`) and
+   advances nothing, and the parsed payload is taken only from the signed
+   bytes. See `test/messaging-webhook-signature.test.js`. Still validate
+   recipient, provider identity and event ordering. Reconcile uncertain
    deliveries before allowing retries. Test cancellation during failures.
 5. Review the implementation again and obtain explicit activation approval.
    Keep practice mode isolated. Never run the simulator as a production sender.
