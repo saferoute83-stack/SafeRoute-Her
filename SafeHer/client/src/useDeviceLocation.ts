@@ -215,21 +215,33 @@ export function useDeviceLocation(enabled: boolean, autoLocate: boolean) {
   const [onlineAttempt,retryAddress] = useState(0);
   useEffect(() => {
     const retry = () => retryAddress(n => n+1);
+    const restore = (event:PageTransitionEvent) => { if (event.persisted) retry(); };
     window.addEventListener('online',retry);
-    return () => window.removeEventListener('online',retry);
+    window.addEventListener('pageshow',restore);
+    return () => {
+      window.removeEventListener('online',retry);
+      window.removeEventListener('pageshow',restore);
+    };
   }, []);
   const needsAddress = !!origin && !origin.address;
   useEffect(() => {
-    if (!needsAddress) return;
-    let cancelled = false;
+    if (!needsAddress || !navigator.onLine) return;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
-      const place = await api.reverseGeocode(Number(lat), Number(lng));
-      if (cancelled || !place) return;
+      const place = await api.reverseGeocode(Number(lat), Number(lng), controller.signal);
+      if (controller.signal.aborted || !place) return;
       const address = [...new Set([place.area, place.city].filter(Boolean))].join(', ') || place.address;
       if (address) setOrigin(prev => prev && !prev.address && prev.coords[0].toFixed(4) === lat &&
         prev.coords[1].toFixed(4) === lng ? { ...prev, address } : prev);
     }, 450);
-    return () => { cancelled = true; clearTimeout(timer); };
+    const cancel = () => { clearTimeout(timer); controller.abort(); };
+    window.addEventListener('pagehide',cancel);
+    window.addEventListener('offline',cancel);
+    return () => {
+      window.removeEventListener('pagehide',cancel);
+      window.removeEventListener('offline',cancel);
+      cancel();
+    };
   }, [lat, lng, needsAddress, onlineAttempt]);
 
   return { origin, notice, locating, locate, selectOrigin };

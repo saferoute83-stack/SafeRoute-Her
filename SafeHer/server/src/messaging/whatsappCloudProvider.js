@@ -3,7 +3,7 @@
 // DISABLED BY DEFAULT. It only sends when ALL of these hold:
 //   MESSAGING_PROVIDER=whatsapp_cloud
 //   WHATSAPP_ENABLED=true
-//   WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN set
+//   Phone ID, access token, app secret and webhook verification token set
 // Otherwise sendTemplate() returns a 'disabled' result and NOTHING is sent.
 // This keeps real (paid) messaging off until Meta setup is complete and the
 // owner approves. Credentials come only from env — never hard-coded, never
@@ -28,7 +28,13 @@ export function whatsappConfigured() {
 
 // The single gate that allows a real send. False unless explicitly enabled.
 export function whatsappEnabled() {
-  return process.env.WHATSAPP_ENABLED === 'true' && whatsappConfigured();
+  return process.env.MESSAGING_PROVIDER === 'whatsapp_cloud' &&
+    process.env.WHATSAPP_ENABLED === 'true' && whatsappConfigured();
+}
+
+// A connection can fail after the recipient was queued. Never replay such a POST.
+function uncertain(error) {
+  return { ok: false, status: STATUS.DELIVERY_UNKNOWN, retriable: false, error };
 }
 
 export function createWhatsAppCloudProvider() {
@@ -36,7 +42,7 @@ export function createWhatsAppCloudProvider() {
     name: 'whatsapp_cloud',
     real: true,
 
-    async sendTemplate({ to, template, params = [], idempotencyKey }) {
+    async sendTemplate({ to, template, params = [] }) {
       if (!whatsappEnabled()) {
         // Hard stop: never fall through to a real send when disabled.
         return { ok: false, status: STATUS.NOT_SENT, disabled: true, error: 'WhatsApp provider is disabled.' };
@@ -53,27 +59,25 @@ export function createWhatsAppCloudProvider() {
       };
       try {
         const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${c.phoneNumberId}/messages`, {
-          method: 'POST',
+          method: 'POST', redirect: 'error',
           headers: {
             Authorization: `Bearer ${c.accessToken}`,
-            'Content-Type': 'application/json',
-            // Meta honours an idempotency key to de-duplicate retries.
-            ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey })
+            'Content-Type': 'application/json'
           },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(Number(process.env.WHATSAPP_TIMEOUT_MS || 10000))
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          // Never log tokens or recipient numbers; surface only the Meta code.
-          const code = data?.error?.code || res.status;
-          return { ok: false, status: STATUS.FAILED, retriable: res.status >= 500 || res.status === 429, error: `wa_api_${code}` };
+          if (res.status >= 500 || res.status === 408 || res.status < 400) return uncertain('unconfirmed');
+          const code = Number.isSafeInteger(data?.error?.code) ? data.error.code : res.status;
+          return { ok: false, status: STATUS.FAILED, retriable: false, error: `wa_api_${code}` };
         }
-        const providerMessageId = data?.messages?.[0]?.id || null;
-        if (!providerMessageId) return { ok:false, retriable:false, error:'unconfirmed' };
-        return { ok: true, providerMessageId, status: STATUS.PROVIDER_ACCEPTED };
+        const id = data?.messages?.[0]?.id;
+        if (typeof id !== 'string' || !id.trim()) return uncertain('unconfirmed');
+        return { ok: true, providerMessageId: id.trim(), status: STATUS.PROVIDER_ACCEPTED };
       } catch (err) {
-        return { ok: false, status: STATUS.FAILED, retriable: false, error: err.name === 'TimeoutError' ? 'timeout' : 'network' };
+        return uncertain(err?.name === 'TimeoutError' ? 'timeout' : 'network');
       }
     },
 

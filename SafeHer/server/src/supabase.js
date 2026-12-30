@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { PostgrestClient } from '@supabase/postgrest-js';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
@@ -164,12 +164,19 @@ export let supabase = null;
 
 if (supabaseUrl && supabaseKey && !supabaseUrl.includes('placeholder')) {
   try {
-    // Server-side service client: no browser session to persist or refresh.
-    // Passing the service/secret key here makes every request run with
-    // service-role privileges, which bypasses row-level security — that is
-    // required for the restrictive `users_service_only` policy to allow writes.
-    supabase = createClient(supabaseUrl, supabaseKey, {
-      auth: { persistSession: false, autoRefreshToken: false }
+    // Only REST tables and RPCs are used. Keep the same Supabase PostgREST
+    // implementation without starting browser auth, storage or realtime.
+    const base = new URL(supabaseUrl + '/');
+    if (!['https:','http:'].includes(base.protocol) || base.username || base.password ||
+        base.search || base.hash || (process.env.NODE_ENV === 'production' && base.protocol !== 'https:')) {
+      throw Error('Invalid database origin');
+    }
+    const headers = {apikey:supabaseKey};
+    // Opaque keys are for the API gateway only. Legacy role JWTs use both headers.
+    if (!/^sb_(secret|publishable)_/.test(supabaseKey)) headers.Authorization = 'Bearer '+supabaseKey;
+    supabase = new PostgrestClient(new URL('rest/v1', base).href, {
+      headers, timeout:12000,
+      fetch:(url,options)=>globalThis.fetch(url,{...options,redirect:'error'})
     });
     console.log('[SafeHer DB] Supabase client initialized');
     // A quick note on the key type so misconfiguration is obvious in the logs.
@@ -1566,6 +1573,9 @@ export const db = {
         }
       }
     }
+    // Supabase deletes dependants atomically via the account RPC. Never
+    // issue extra writes to optional messaging tables after committing it.
+    if (!supabase) (await import('./messaging/store.js')).purgeUser(userId);
     return { success: true };
   },
 

@@ -1,6 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import express from 'express';
 import nodemailer from 'nodemailer';
 
@@ -142,25 +143,26 @@ test('only a verified Google identity matching both subject and address upgrades
     aud: process.env.GOOGLE_CLIENT_ID, iss: 'https://accounts.google.com', exp: Date.now() / 1000 + 60,
     email: 'existing@example.invalid', email_verified: true, sub: 'fixture'
   };
+  const {privateKey,publicKey} = generateKeyPairSync('rsa',{modulusLength:2048});
   t.mock.method(globalThis, 'fetch', async url => {
-    assert.equal(new URL(url).origin, 'https://oauth2.googleapis.com');
-    return Response.json(claims);
+    assert.equal(String(url), 'https://www.googleapis.com/oauth2/v3/certs');
+    return Response.json({keys:[{...publicKey.export({format:'jwk'}),kid:'test',alg:'RS256'}]});
   });
-  const body = { credential: 'fixture' };
-  const first = await post('google', body, 200);
+  const body = () => ({ credential: jwt.sign(claims,privateKey,{algorithm:'RS256',keyid:'test'}) });
+  const first = await post('google', body(), 200);
   const account = db.getAuthUser(first.user.id);
   account.email_verified = false;
   claims.email_verified = false;
-  await post('google', body, 401);
+  await post('google', body(), 401);
   claims.email_verified = true;
   claims.sub = 'unrelated';
-  await post('google', body, 401);
+  await post('google', body(), 401);
   claims.sub = 'fixture';
   claims.email = 'changed@example.invalid';
-  await post('google', body, 401);
+  await post('google', body(), 401);
   assert.equal(account.email_verified, false);
   claims.email = account.email;
-  const result = await post('google', body, 200);
+  const result = await post('google', body(), 200);
   assert.equal(result.user.email_verified, true);
   assert.equal(result.user.id, first.user.id);
   assert.equal((await profile(result.token)).status, 200);

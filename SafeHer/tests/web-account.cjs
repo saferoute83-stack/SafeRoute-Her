@@ -10,6 +10,43 @@ const mail = [];
 const app = express();
 const server = app.listen(0, '127.0.0.1');
 
+// A transient configuration error or blocked Google script must leave a
+// recovery action. Never send a credential or access a real identity service.
+async function checkLoginRecovery(browser,base) {
+  const page=await browser.newPage({viewport:{width:390,height:840},colorScheme:'dark'});
+  let configs=0, scripts=0, writes=0;
+  page.setDefaultTimeout(9000);
+  await page.route('**/*',route=>{
+    const request=route.request(), url=new URL(request.url());
+    if (request.method()!=='GET') { writes++; return route.abort(); }
+    if (url.href==='https://accounts.google.com/gsi/client') {
+      if (++scripts===1) return route.abort();
+      return route.fulfill({contentType:'application/javascript',body:
+        "window.google={accounts:{id:{initialize(){},renderButton(host){host.innerHTML='<button>Local sign-in fixture</button>'}}}}"});
+    }
+    if (url.origin!==base || url.pathname.startsWith('/socket.io')) return route.abort();
+    if (url.pathname==='/api/auth/config') {
+      if (++configs===1) return route.fulfill({status:503,json:{success:false}});
+      return route.fulfill({json:{googleEnabled:true,googleClientId:'web-fixture',emailEnabled:true}});
+    }
+    return route.continue();
+  });
+  await page.goto(base);
+  const btn=name=>page.getByRole('button',{name,exact:true});
+  await btn('Get Started').click();
+  await btn('Retry sign-in options').click();
+  await btn('Retry Google sign-in').click();
+  await btn('Local sign-in fixture').waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');
+  await page.emulateMedia({colorScheme:'light'});
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
+  assert.equal(writes,0);
+  assert.equal(configs,3);
+  assert.equal(scripts,2);
+  await page.close();
+  console.log('Sign-in configuration, blocked Google script recovery and system theme passed');
+}
+
 async function run() {
   await new Promise(resolve => server.once('listening', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -36,6 +73,7 @@ async function run() {
   app.get('*',(_,res) => res.sendFile(path.join(dist,'index.html')));
   const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   try {
+    await checkLoginRecovery(browser,base);
     const page = await browser.newPage({viewport:{width:390,height:820}});
     const errors = [];
     page.setDefaultTimeout(10000);

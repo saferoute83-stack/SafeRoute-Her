@@ -77,6 +77,9 @@ router.post('/google', async (req, res) => {
     });
   } catch (err) {
     console.warn('[AUTH] Google sign-in failed', err.code || 'rejected');
+    if (err.code === 'GOOGLE_UNAVAILABLE') {
+      return res.status(503).json({success:false, error:err.message});
+    }
     if (err && err.code === 'SUSPENDED') {
       return res.status(403).json({ success: false, error: err.message });
     }

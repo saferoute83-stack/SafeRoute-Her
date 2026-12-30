@@ -55,3 +55,79 @@ BEGIN
 END $$;
 SQL
 echo "Synthetic dump and restore passed for accounts, contacts, revoked shares, announcements, inbox, RLS and grants."
+
+# Review the proposed messaging migrations on the disposable target only.
+for round in 1 2; do
+  sql -d recovered -f docs/migrations/messaging.sql
+  sql -d recovered -f docs/migrations/messaging-receipts.sql
+done
+sql -d recovered <<'SQL'
+SET ROLE service_role;
+INSERT INTO users(id,full_name,email) VALUES ('other','Other','other@example.invalid');
+INSERT INTO message_consent(user_id,contact_id) VALUES ('owner','contact');
+INSERT INTO message_deliveries(user_id,contact_id,session_id,idempotency_key)
+  VALUES ('owner','contact','session','test');
+UPDATE message_deliveries SET attempts=1 WHERE idempotency_key='test';
+UPDATE message_deliveries SET status='provider_accepted' WHERE idempotency_key='test';
+UPDATE message_deliveries SET status='delivered' WHERE idempotency_key='test';
+UPDATE message_deliveries SET status='delivered' WHERE idempotency_key='test';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM message_receipts) <> 4
+     OR has_table_privilege('service_role','message_receipts','UPDATE,DELETE,TRUNCATE')
+     OR EXISTS (SELECT FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'message_%'
+       AND (NOT rowsecurity OR has_table_privilege('anon','public.'||tablename,'SELECT,INSERT,UPDATE,DELETE')
+       OR has_table_privilege('authenticated','public.'||tablename,'SELECT,INSERT,UPDATE,DELETE')))
+     THEN RAISE EXCEPTION 'Unexpected history or permissions'; END IF;
+  BEGIN
+    INSERT INTO message_consent(user_id,contact_id) VALUES ('other','contact');
+    RAISE EXCEPTION 'Cross-owner consent accepted';
+  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO message_deliveries(user_id,contact_id,session_id,idempotency_key)
+      VALUES ('other','contact','session','unrelated');
+    RAISE EXCEPTION 'Cross-owner delivery accepted';
+  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO message_receipts(delivery_id,user_id,status,attempts,cancelled)
+      SELECT id,'other','read',1,false FROM message_deliveries;
+    RAISE EXCEPTION 'Cross-owner receipt accepted';
+  EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+  BEGIN
+    UPDATE message_deliveries SET status='invalid';
+    RAISE EXCEPTION 'Unknown delivery status accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO message_deliveries(user_id,contact_id,session_id,idempotency_key)
+      VALUES ('owner','contact','session','test');
+    RAISE EXCEPTION 'Duplicate delivery accepted';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+END $$;
+SQL
+sql -d recovered -f docs/migrations/messaging-receipts.rollback.sql
+sql -d recovered <<'SQL'
+SET ROLE service_role;
+UPDATE message_deliveries SET status='read';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM message_receipts) <> 4
+     OR has_table_privilege('service_role','message_receipts','INSERT') THEN
+    RAISE EXCEPTION 'Rollback changed history or retained insert permission';
+  END IF;
+END $$;
+SQL
+sql -d recovered -f docs/migrations/messaging-receipts.sql
+sql -d recovered <<'SQL'
+SET ROLE service_role;
+UPDATE message_deliveries SET cancelled=true;
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM message_receipts) <> 5 THEN
+    RAISE EXCEPTION 'Trigger did not resume'; END IF;
+  PERFORM safeher_delete_account('owner');
+  IF EXISTS (SELECT FROM message_consent) OR EXISTS (SELECT FROM message_deliveries)
+    OR EXISTS (SELECT FROM message_receipts) OR NOT EXISTS (SELECT FROM users WHERE id='other')
+    THEN RAISE EXCEPTION 'Account cleanup failed'; END IF;
+END $$;
+SQL
+echo 'Optional messaging rehearsal passed for cross-owner constraints, history, grants, duplicate prevention, rollback and deletion.'

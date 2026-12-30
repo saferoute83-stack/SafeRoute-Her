@@ -53,7 +53,7 @@ async function exercise(browser) {
     if (url.origin !== app.origin || path.startsWith('/socket.io')) return route.abort();
     if (!path.startsWith('/api/')) return route.continue();
     const json={success:true,sessions:[],facilities:[],notifications:[],contacts:[{id:'1',name:'Test Contact',phone:'+12025550123',is_active:true}]};
-    if (path==='/api/auth/config') json.emailEnabled=true;
+    if (path==='/api/auth/config') Object.assign(json,{emailEnabled:true,googleEnabled:false,googleClientId:''});
     if (path==='/api/auth/complete-profile') json.user={...route.request().postDataJSON(),id:'demo',role:'user',profile_complete:true};
     if (path==='/api/auth/change-password'||path==='/api/auth/logout-all') {
       sessions.push(route.request().headers().authorization);

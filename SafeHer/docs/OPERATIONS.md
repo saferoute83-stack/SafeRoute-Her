@@ -15,7 +15,8 @@ cluster on a private Unix socket, strips demo inserts from the bootstrap,
 applies the server migrations, creates synthetic rows, makes a custom-format
 dump and restores it to a separate empty database. It checks account and
 contact ownership, stopped shares, announcements, notifications, RLS and role
-access. It omits optional provider migrations. The separate
+access. A separate stage rehearses the optional messaging proposals on the
+restored fixture, including owner isolation, rollback and account deletion. The
 `tests/database-integrity.mjs` exercises the optional messaging schema in
 PGlite. Neither test accesses Supabase or establishes production recoverability.
 
@@ -58,3 +59,14 @@ wake, process startup and data loading. A process startup measurement alone
 does not establish the cold response time. Keep the current host and cost
 unless the owner approves a change. See [Deployment](RENDER-AUTODEPLOY.md)
 for trigger selection and rollback.
+
+## Backups on the Free plan
+
+[Supabase recommends regular off-site exports for Free projects](https://supabase.com/docs/guides/platform/backups).
+Check the database Backups page for the latest usable restore point and retention.
+When none is available, agree on a private destination, access, encryption,
+retention and export authorization before scheduling an owner-run logical
+backup. Include schema, role definitions and application data. Keep any
+storage objects under a separate backup policy. Test a restore before relying
+on the recovery window. A connected project and passing database queries
+provide no evidence of backup retention.

@@ -117,10 +117,21 @@ function time(distance, flags, mode) {
 
 // Minimize metres or estimated seconds. A third search favours paths close
 // to support and penalizes streets already represented in the comparison.
+// Each worker searches one graph at a time. Only the vertices reached in
+// this pass have valid costs and parents. Avoid clearing city-sized arrays
+// on every attempt (especially when two priorities share the same route).
+const buffers = new WeakMap();
 function search(g, start, end, mode, kind, used, support) {
-  const cost = new Float64Array(g.nodes).fill(Infinity);
-  const via = new Int32Array(g.nodes).fill(-1);
-  const parent = new Int32Array(g.nodes).fill(-1);
+  if (!buffers.has(g)) buffers.set(g,{
+    cost:new Float64Array(g.nodes), via:new Int32Array(g.nodes),
+    parent:new Int32Array(g.nodes), seen:new Uint8Array(g.nodes), pass:0
+  });
+  const work = buffers.get(g);
+  const {cost, via, parent, seen} = work;
+  if (work.pass === 255) { seen.fill(0); work.pass = 0; }
+  const pass = ++work.pass;
+  seen[start] = pass;
+  via[start] = parent[start] = -1;
   const queue = [{id:start, f:0, cost:0}];
   const factor = kind === 'distance' ? .99 : 3.55 / (mode === 1 ? 4.8 : mode === 2 ? 38 : 55);
   cost[start] = 0;
@@ -140,13 +151,15 @@ function search(g, start, end, mode, kind, used, support) {
       if (via[a] >= 0 && !allowedTurn(g,a,g.edges[via[a]+1],g.edges[k+1],mode)) continue;
       const length = Math.max(.1,delta(g,a,b));
       let weight = kind === 'distance' ? length : time(length,flags,mode);
+      if (kind === 'section' && used.has(k)) weight *= 30;
       if (kind === 'detour' && used.has(k)) weight *= 1.24;
       if (kind === 'support' || kind === 'diverse') {
         const nearby = support.has(Math.floor(g.coords[b*2]/1000)*100000 + Math.floor(g.coords[b*2+1]/1000));
         weight *= 1 + (nearby ? 0 : .45) + (used.has(k) ? (kind === 'diverse' ? 1.8 : .65) : 0);
       }
       const next = cost[a] + weight;
-      if (next >= cost[b]) continue;
+      if (seen[b] === pass && next >= cost[b]) continue;
+      seen[b] = pass;
       cost[b] = next;
       parent[b] = a;
       via[b] = k;
@@ -196,7 +209,7 @@ export function streetRoutes(g,start,end,modeName,support=new Set()) {
   for (const [i,j] of [[0,0],[0,1],[1,0],[1,1],[2,0],[0,2],[2,2]]) {
     const a=starts[i], b=ends[j];
     if (!a || !b || a.id === b.id) continue;
-    const routes = [], seen = new Set();
+    const routes = [], seen = new Set(), paths = [];
     // An excessively long support detour must not occupy the final slot.
     // Try a gentler reuse penalty when the other searches converge.
     for (const kind of ['time','distance','support','diverse','detour']) {
@@ -212,6 +225,37 @@ export function streetRoutes(g,start,end,modeName,support=new Set()) {
           route.distanceKm >= routes[0].distanceKm) continue;
       path.edges.forEach(k=>used.add(k));
       routes.push(route);
+      paths.push(path);
+    }
+    // A penalty on the entire route can either leave a shared trunk unchanged
+    // or force a very long bypass. Explore a few shorter sections of that same
+    // path, without moving either endpoint or relaxing access and turn rules.
+    if (paths.length < 3 && paths[0]?.edges.length >= 10) {
+      const base = paths[0].edges;
+      for (const tenth of [1,0,5,8]) {
+        if (routes.length === 3) break;
+        const section = new Set(base.slice(Math.floor(base.length*tenth/10),Math.ceil(base.length*(tenth+1)/10)));
+        const path = search(g,a.id,b.id,mode,'section',section,support);
+        if (!path) continue;
+        const geometry = path.nodes.join(',');
+        if (seen.has(geometry)) continue;
+        seen.add(geometry);
+        const route = describe(g,path,mode);
+        if (route.durationSec > routes[0].durationSec*1.5 || route.distanceKm > routes[0].distanceKm*1.5) continue;
+        // Avoid near-duplicates, e.g. just taking a different slip lane.
+        const edges = new Set(path.edges);
+        const distinct = paths.every((prior,index) => {
+          let different = 0;
+          for (let n=0; n<prior.edges.length; n++) {
+            if (!edges.has(prior.edges[n])) different += delta(g,prior.nodes[n],prior.nodes[n+1]);
+          }
+          return different >= Math.max(60, routes[index].distanceKm*100);
+        });
+        if (distinct) {
+          routes.push(route);
+          paths.push(path);
+        }
+      }
     }
     if (routes.length) return routes;
   }

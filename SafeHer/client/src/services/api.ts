@@ -145,6 +145,12 @@ function authHeaders(json = true): Record<string, string> {
 
 export interface EmailResult { user: { id: string; email?: string; email_verified?: boolean }; token?: string }
 
+type AuthConfig = {
+  googleEnabled:boolean; googleClientId:string; emailEnabled?:boolean; emailSimulated?:boolean;
+  verificationRequired?:boolean; passwordPolicy?:string; unavailable?:boolean;
+};
+let authConfigRequest: Promise<AuthConfig> | undefined;
+
 export const api = {
   // Routes — live road-network routing + real corridor safety scoring.
   // Returns the full result so the UI can tell "routing unavailable" apart
@@ -236,15 +242,14 @@ export const api = {
   // Reverse geocode coordinates to a human-readable area/address (Nominatim).
   async reverseGeocode(
     lat: number,
-    lng: number
+    lng: number,
+    signal?: AbortSignal
   ): Promise<{ address: string; area: string; city: string } | null> {
     try {
-      const res = await readRequest(`${API_BASE}/geo/reverse?lat=${lat}&lng=${lng}`, {signal:deadline(10000)});
+      const res = await readRequest(`${API_BASE}/geo/reverse?lat=${lat}&lng=${lng}`, {signal:deadline(10000,signal), cache:'no-store'});
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.place) return data.place;
-    } catch (e) {
-      console.warn('reverseGeocode failed:', e);
-    }
+    } catch { /* Labels are optional. Network errors can include location URLs. */ }
     return null;
   },
 
@@ -461,12 +466,19 @@ export const api = {
 
   // --- Authentication ---
   // Public auth config (whether Google Sign-In is enabled + its client id).
-  async getAuthConfig(): Promise<{ googleEnabled: boolean; googleClientId: string; emailEnabled?: boolean; emailSimulated?: boolean; verificationRequired?: boolean; passwordPolicy?: string }> {
-    try {
-      const res = await fetch(`${API_BASE}/auth/config`);
-      if (res.ok) return await res.json();
-    } catch (e) {}
-    return { googleEnabled: false, googleClientId: '' };
+  getAuthConfig(): Promise<AuthConfig> {
+    // Coalesce concurrent reads only. Never persist config or retry a login.
+    authConfigRequest ??= readRequest(API_BASE + '/auth/config', {
+      cache:'no-store', signal:deadline(15000)
+    }).then(async res=>{
+      if (!res.ok) throw Error('Unavailable');
+      const cfg = await res.json();
+      if (typeof cfg?.googleEnabled !== 'boolean' ||
+          (cfg.googleEnabled && !cfg.googleClientId)) throw Error('Invalid configuration');
+      return cfg as AuthConfig;
+    }).catch(()=>({ googleEnabled:false, googleClientId:'', unavailable:true }))
+      .finally(()=>{ authConfigRequest=undefined; });
+    return authConfigRequest;
   },
 
   // Change password (authenticated). Returns a fresh token for THIS device;

@@ -1,7 +1,6 @@
 // Password reset, email verification and address changes. See docs/EMAIL-PROVIDERS.md.
 // Transport acceptance is the strongest result available here, not inbox delivery.
 import { randomUUID } from 'node:crypto';
-import nodemailer from 'nodemailer';
 
 const {
   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_SECURE
@@ -13,9 +12,7 @@ const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
 const BREVO_API_KEY = (process.env.BREVO_API_KEY || '').trim();
 const EMAIL_PROVIDER = (process.env.EMAIL_PROVIDER || '').trim().toLowerCase();
 
-let transporter = null;
-let configured = false;
-let devInbox = false;
+let transportPromise;
 const devMessages = [];
 const FROM = SMTP_FROM?.trim() || '';
 const address = /^[^<>\r\n]*<([^<>]+)>$/.exec(FROM)?.[1]?.trim() || FROM;
@@ -44,37 +41,29 @@ function pickTransport() {
   if (BREVO_API_KEY) return available.brevo ? 'brevo' : 'none';
   return smtp ? 'smtp' : 'none';
 }
-let transport = pickTransport();
+const transport = pickTransport();
+const configured = transport !== 'none';
+const devInbox = transport === 'dev-inbox';
+if (transport === 'smtp') console.log('[Mailer] SMTP configured.');
+else if (devInbox) console.warn('[Mailer] Simulated local inbox enabled.');
+else if (configured) console.log('[Mailer] HTTPS email API configured ('+transport+').');
+else console.warn('[Mailer] Email disabled. Check the provider, credentials, sender and link origin.');
 
-if (transport === 'smtp') {
-  const port = Number(SMTP_PORT);
-  try {
-    transporter = nodemailer.createTransport({
-      host: SMTP_HOST,
-      requireTLS: process.env.NODE_ENV === 'production' && port !== 465,
+// Mail submission is independent of app readiness. Defer the SMTP library
+// until first use and share the same initialization across concurrent sends.
+async function getTransporter() {
+  transportPromise ??= import('nodemailer').then(({default:nodemailer}) => {
+    if (devInbox) return nodemailer.createTransport({jsonTransport:true});
+    const port = Number(SMTP_PORT);
+    const secure = SMTP_SECURE ? SMTP_SECURE === 'true' : port === 465;
+    return nodemailer.createTransport({
+      host: SMTP_HOST, port, secure,
+      requireTLS: production && !secure,
       connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000,
-      port,
-      secure: SMTP_SECURE ? SMTP_SECURE === 'true' : port === 465,
       auth: { user: SMTP_USER, pass: SMTP_PASS }
     });
-    configured = true;
-    console.log('[Mailer] SMTP configured — transactional email is enabled.');
-  } catch (err) {
-    transport = 'none';
-    console.warn('[Mailer] SMTP configuration failed.');
-  }
-} else if (transport === 'resend' || transport === 'brevo') {
-  // HTTPS API transport — no socket is opened until a message is actually sent.
-  configured = true;
-  console.log(`[Mailer] HTTPS email API configured (${transport}) — transactional email is enabled.`);
-} else if (transport === 'dev-inbox') {
-  // nodemailer's jsonTransport serialises the message instead of sending it.
-  transporter = nodemailer.createTransport({ jsonTransport: true });
-  configured = true;
-  devInbox = true;
-  console.warn('[Mailer] SIMULATED dev inbox enabled (MAIL_DEV_INBOX) — NO real email is sent; links are kept in memory only (recentDevMail), never logged.');
-} else {
-  console.warn('[Mailer] Email disabled. Check the provider, credentials, sender and link origin.');
+  }).catch(error => { transportPromise = undefined; throw error; });
+  return transportPromise;
 }
 
 export function isMailerConfigured() {
@@ -196,6 +185,7 @@ export async function sendMail({ to, subject, text, html }) {
   let lastErr;
   for (let attempt = 0; attempt <= MAIL_MAX_RETRIES; attempt++) {
     try {
+      const transporter = await getTransporter();
       const info = await transporter.sendMail({ from: FROM || 'no-reply@safeher.local', to, subject, text, html });
       if (devInbox) {
         // Nothing left the server. Capture the link in memory ONLY so the flow can

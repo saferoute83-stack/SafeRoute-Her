@@ -89,3 +89,36 @@ test('one-way endpoints accept arrivals only in the mapped direction and modes',
   }
   assert.deepEqual(streetRoutes(graph,a,b,'two_wheeler'),[]);
 });
+
+test('Salem routes can diverge locally without moving endpoints or taking excessive detours',()=>{
+  const graph = readGraph(new URL('../src/osm/data/salem.bin.gz',import.meta.url));
+  const a=[11.652411,78.145684], b=[11.667507,78.124667];
+  for(const mode of ['car','two_wheeler']) {
+    const routes=streetRoutes(graph,a,b,mode);
+    assert.equal(routes.length,3);
+    assert.equal(new Set(routes.map(r=>JSON.stringify(r.coordinates))).size,3);
+    for (const r of routes) {
+      assert.ok(r.durationSec<=routes[0].durationSec*1.5);
+      assert.deepEqual(r.coordinates[0],routes[0].coordinates[0]);
+      assert.deepEqual(r.coordinates.at(-1),routes[0].coordinates.at(-1));
+    }
+  }
+});
+
+test('repeated graph searches across modes never reuse an earlier path or invent a detour',()=>{
+  const count=16;
+  const graph={nodes:count,bounds:[12.99,79.99,13.02,80.1],lngScale:.108,
+    offsets:[],coords:[],edges:[],names:['Single street'],restrictions:new Map()};
+  for(let i=0;i<count;i++) {
+    graph.coords.push(13000000,80000000+i*4000);
+    graph.offsets.push(i);
+    if(i+1<count) graph.edges.push(i+1,1,(30<<4)|(i===6?5:7));
+  }
+  graph.offsets.push(count-1);
+  graph.grid=streetGrid(graph);
+  for(let i=0;i<60;i++) {
+    assert.equal(streetRoutes(graph,[13,80],[13,80.06],'car').length,1);
+    assert.equal(streetRoutes(graph,[13,80],[13,80.06],'two_wheeler').length,0);
+    assert.equal(streetRoutes(graph,[13,80.06],[13,80],'walk').length,0);
+  }
+});

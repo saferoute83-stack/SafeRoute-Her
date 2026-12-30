@@ -34,3 +34,23 @@ Push delivery is pending a provider and a device contract. Agree on authenticate
 See [web navigation and live links](WEB-ROUTING.md) for coverage and limits. A non-null `regionalRouting` in readiness gives region and asOf. A successful route can include `fastest`, `shortest`, `isRecommended` and `snapMeters` on the same candidate. Options can overlap. Omit preview for complete results. With `preview=1`, a response with `scoringPending` requires a second full request before comparing support.
 
 For a real share with active contact IDs, the creation response includes `receipts` entries with `contactId` and `code`. Append a hash and just that recipient's code to the tracking URL before including it in a private message. Keep fragments out of logs. On explicit confirmation the tracker sends JSON containing `code` to `POST /api/share/:token/acknowledge`. The owner can request `GET /api/share/:token/receipts` with a bearer token for confirmed contact IDs and timestamps. Stop polling when sharing ends. A recipient action is distinct from a carrier receipt. Never collect confirmations during practice.
+
+## Emergency messaging status contract (future — automatic messaging is disabled)
+
+The provider adapter is isolated and automatic messaging is **disabled**. `GET /api/messaging/config` returns `provider: "disabled"` and every other `/api/messaging/*` path is `404`. Do not build against send endpoints until the owner enables them and the contract is agreed. When enabled, the native client must render exactly these canonical per-contact statuses and **never over-claim** (see the backend `messaging/status.js`):
+
+| Status | Meaning | Evidence |
+|---|---|---|
+| `not_sent` / `preparing` / `ready` | no dispatch / preparing / ready to share | local only |
+| `whatsapp_opened` / `sending_unconfirmed` / `sent_by_user` | manual flow: user opened WhatsApp / pressed send | **user-asserted, not delivery** |
+| `provider_accepted` | official API accepted the message | accepted ≠ delivered |
+| `delivered` / `read` | provider delivery / read receipt | provider receipt only |
+| `failed` | send failed | provider or user |
+| `delivery_unknown` | no evidence either way | none |
+| `receipt_confirmed_link` | recipient opened/confirmed the tracking link | tracking-link only (not proof of WhatsApp delivery or of identity) |
+
+Rules the client must honor: opening WhatsApp is never "delivered"; a tracking-link confirmation is a separate signal from a WhatsApp receipt; a later out-of-order receipt must never downgrade a proven `delivered`/`read`; practice mode shows preparation states only and never contacts anyone. Consent is recipient-confirmed and revocable, and changing a contact's phone invalidates prior consent — so a "ready to message" state can revert. Provider/compliance choices (incl. India DLT and WhatsApp templates) are in [messaging providers (India)](MESSAGING-PROVIDERS-INDIA.md).
+
+## Background location requirements (future)
+
+For live sharing the native layer owns a foreground location service with a persistent notification, locked-screen GPS, restart/kill recovery that resumes only an **active, non-expired, non-stopped** session (confirm the token in the authenticated owner response from `GET /api/share/active`), and an offline queue that preserves fix order and stops contributing once the session ends. Request background-location permission only with a clear in-context rationale, honor revocation at runtime, and never place precise coordinates or a tracking link in a push payload or log. Emergency calling (112) must remain a direct device dial, independent of any messaging or network state.

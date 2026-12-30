@@ -85,7 +85,7 @@ export class SecureMessagingService {
       return { key, status: STATUS.NOT_SENT, blocked: 'no_consent', sent: false };
     }
 
-    // Cross-restart de-dup: an existing non-failed record is returned as-is.
+    // Cross-restart de-dup: an existing record is returned as-is.
     const existing = await store.getDeliveryByIdem(key);
     if (existing && existing.cancelled) return { key, status: STATUS.NOT_SENT, cancelled: true, sent: false };
     if (existing) {
@@ -103,14 +103,15 @@ export class SecureMessagingService {
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       const consent = await store.getConsent(ownerId,contactId);
       const active = await this.resolveContact(ownerId,contactId);
-      if ((await store.getDeliveryByIdem(key))?.cancelled || consent?.status !== 'granted' ||
+      const claim = await store.getDeliveryByIdem(key);
+      if (!claim || claim.cancelled || consent?.status !== 'granted' ||
           consent.contact_digest !== contactDigest(contact) || contactDigest(active) !== contactDigest(contact)) {
         await store.updateDelivery(key,{status:STATUS.NOT_SENT,cancelled:true});
         return {key,status:STATUS.NOT_SENT,sent:false,cancelled:true};
       }
       last = await this.provider.sendTemplate({ to: contact.phone, template, params: [], idempotencyKey: key });
       await store.updateDelivery(key, { attempts: attempt + 1 });
-      if (last.ok || !last.retriable) break;
+      if (last.ok || last.status === STATUS.DELIVERY_UNKNOWN || !last.retriable) break;
       if (attempt < MAX_RETRIES) await sleep(Math.min(2000, 150 * (attempt + 1)));
     }
 
@@ -118,8 +119,10 @@ export class SecureMessagingService {
       await store.updateDelivery(key, { provider_message_id: last.providerMessageId || null, status: last.status || STATUS.PROVIDER_ACCEPTED });
       return { key, status: last.status || STATUS.PROVIDER_ACCEPTED, providerMessageId: last.providerMessageId || null, sent: true, simulated: !this.provider.real };
     }
-    await store.updateDelivery(key, { status: STATUS.FAILED, last_error: last.error || 'send_failed' });
-    return { key, status: STATUS.FAILED, error: last.error || 'send_failed', disabled: last.disabled === true, sent: false };
+    const status = last.disabled ? STATUS.NOT_SENT :
+      last.status === STATUS.DELIVERY_UNKNOWN ? STATUS.DELIVERY_UNKNOWN : STATUS.FAILED;
+    await store.updateDelivery(key, { status, last_error: last.error || 'send_failed' });
+    return { key, status, error: last.error || 'send_failed', disabled: last.disabled === true, sent: false };
   }
 
   // ---- webhook ingest (provider receipts) ----

@@ -163,3 +163,24 @@ test('pending confirmations have a deadline', async t => {
   t.mock.method(Date,'now',()=>later);
   assert.equal((await svc.confirmConsent(confirmToken)).ok,false);
 });
+
+test('an uncertain handoff stays unknown across retries, double taps and service restart', async () => {
+  store._resetMemory();
+  let calls = 0;
+  const provider = {
+    async sendTemplate() {
+      calls++;
+      return { ok: false, retriable: true, status: STATUS.DELIVERY_UNKNOWN, error: 'timeout' };
+    }
+  };
+  const svc = makeSvc(provider);
+  await grant(svc, 'userA', 'a1');
+  const request = { ownerId: 'userA', sessionId: 'unconfirmed', contactId: 'a1' };
+  const first = await svc.sendEmergency(request);
+  const second = await makeSvc(provider).sendEmergency(request);
+  assert.equal(calls, 1);
+  assert.equal(first.status, STATUS.DELIVERY_UNKNOWN);
+  assert.equal(second.status, STATUS.DELIVERY_UNKNOWN);
+  assert.equal(second.deduped, true);
+  assert.equal((await store.getDeliveryByIdem(first.key)).attempts, 1);
+});

@@ -149,6 +149,21 @@ export async function cancelSession(userId, sessionId) {
   }
 }
 
+// Database-backed records are deleted in the same transaction as their
+// owner, by foreign key cascade. This helper only clears process-local state.
+export function purgeUser(userId) {
+  if (!userId) return;
+  for (const [k, r] of mem.consent) if (r.user_id === userId) mem.consent.delete(k);
+  for (const [id, key] of mem.byProvider) {
+    if (mem.deliveries.get(key)?.user_id === userId) mem.byProvider.delete(id);
+  }
+  for (const [k, r] of mem.deliveries) {
+    if (r.user_id === userId) {
+      mem.deliveries.delete(k);
+    }
+  }
+}
+
 // test-only reset
 export function _resetMemory() {
   mem.consent.clear(); mem.deliveries.clear(); mem.byProvider.clear();
