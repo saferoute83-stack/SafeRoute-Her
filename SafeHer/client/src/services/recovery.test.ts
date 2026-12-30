@@ -78,7 +78,7 @@ test('a slow homepage offers emergency calling before the network resolves, with
     vm.runInNewContext(readFileSync(new URL('../../public/recover.js',import.meta.url),'utf8'),{
       self:{location:{origin},navigator:{onLine:true},addEventListener:(_,fn)=>{listener=fn;}},
       URL, Response, TextEncoder, ReadableStream, AbortController, performance, clearTimeout,
-      setTimeout(fn,ms){if(ms===35000)return; assert.equal(ms,1400);startHelp=fn;},
+      setTimeout(fn,ms){if(ms===75000)return; assert.equal(ms,1400);startHelp=fn;},
       fetch(){calls++;return pending;}
     });
     let response;
@@ -107,7 +107,7 @@ test('Render wake-up delays only the final home retry and cancels on navigation 
       self:{location:{origin},navigator:{onLine:true},addEventListener:(_,fn)=>{listener=fn;}},
       URL, Response, AbortController, performance:{now:()=>elapsed}, clearTimeout,
       setTimeout(fn,ms){
-        if (ms===35000 || ms===1400) return;
+        if (ms===75000 || ms===1400) return;
         queueMicrotask(()=>{
           if(cancel && times.length===2) return navigation.abort();
           elapsed+=ms;

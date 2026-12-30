@@ -8,7 +8,7 @@ const revision = (process.argv[2] || execFileSync('git', ['rev-parse','HEAD'], {
 assert.match(revision, /^[0-9a-f]{40}$/, 'Pass the full tested Git SHA.');
 const base = 'https://safeher-route.onrender.com';
 async function request(path) {
-  const response = await fetch(base + path, { redirect:'error', cache:'no-store', signal:AbortSignal.timeout(45000) });
+  const response = await fetch(base + path, { redirect:'error', cache:'no-store', signal:AbortSignal.timeout(80000) });
   assert.equal(response.status, 200, path + ' unavailable');
   return response;
 }
