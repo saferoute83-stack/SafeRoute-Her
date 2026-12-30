@@ -12,6 +12,10 @@ const server=http.createServer((req,res)=>{
  if(req.url==='/?recovered=1'){res.setHeader('Content-Type','text/html');return res.end('<p>Service is back</p>')}
  if(req.url!=='/'){res.statusCode=404;return res.end()}
  count++;res.setHeader('Content-Type','text/html');
+ if(mode==='idle' && count<3){
+   res.statusCode=502;res.setHeader('X-Render-Routing','no-deploy');
+   return res.end('<p>Gateway unavailable</p>');
+ }
  if(mode==='first'||mode==='outage'||(mode==='reconnect'&&count<3)){res.statusCode=502;return res.end('<p>Gateway unavailable</p>')}
  if(mode==='reconnect')return setTimeout(()=>res.end('<p>Service is back</p>'),3000);
  return res.end('<p>Connected</p>')
@@ -42,6 +46,16 @@ const server=http.createServer((req,res)=>{
   assert.equal(posts,1);console.log('Failed simulated private POST never replayed');
   await page.addScriptTag({url:'/assets/chunk-12345678.js'});assert.ok(await page.evaluate(()=>window.ok));assert.equal(asset,2);
   console.log('Asset recovered after 1 retry');
+  count=0;mode='idle';
+  const idleStart=Date.now();
+  await page.goto(url,{waitUntil:'commit'});
+  await call.waitFor({timeout:4500});
+  assert.equal(await call.getAttribute('href'),'tel:112');
+  await page.getByText('Service is back').waitFor({timeout:24000});
+  assert.equal(count,3);
+  assert.ok(Date.now()-idleStart>=16500);
+  assert.equal(posts,1);
+  console.log('Cold gateway kept the emergency call link and allowed one delayed final attempt');
   count=0;mode='outage';
   const failed=await page.goto(url);
   assert.ok(failed.fromServiceWorker());await page.getByText(/Still unable/).waitFor();assert.equal(count,3);
