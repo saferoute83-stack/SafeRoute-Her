@@ -12,12 +12,13 @@ umask 077
 cd "$(dirname "$0")/.."   # SafeHer root
 
 [[ "$(id -u)" != "0" ]] || { echo "Run as a non-root user (initdb refuses root)." >&2; exit 2; }
-for t in initdb pg_ctl psql createdb pg_dump pg_restore gpg sha256sum; do
+for t in python3 initdb pg_ctl psql createdb pg_dump pg_restore gpg sha256sum; do
   command -v "$t" >/dev/null || { echo "Missing tool: $t" >&2; exit 2; }
 done
 
 scratch=$(mktemp -d /tmp/safeher-verify.XXXXXXXX)
-for key in ${!PG@}; do unset "$key"; done
+for key in "${!PG@}" "${!BACKUP_@}"; do unset "$key"; done
+unset SAFEHER_DB_URL DRY_RUN
 export PGHOST="$scratch" PGPORT=56433 PGUSER=fixture PGDATABASE=postgres
 export GNUPGHOME="$scratch/gnupg"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
 cleanup() {
@@ -45,6 +46,8 @@ for m in server/migrations/*.sql; do sql -d original -f "$m"; done
 
 # Synthetic records only — invented IDs, no real people, no real coordinates.
 sql -d original <<'SQL'
+CREATE SCHEMA unrelated;
+CREATE TABLE unrelated.private_fixture(id integer);
 SET ROLE service_role;
 INSERT INTO users(id,full_name,email,role,status) VALUES ('own','Synthetic User','own@example.invalid','user','active');
 INSERT INTO profiles(id,full_name,email) VALUES ('own','Synthetic User','own@example.invalid');
@@ -60,7 +63,7 @@ INSERT INTO account_links(user_id,purpose,digest,email,version,expires_at)
 SQL
 
 # Back up `original` through the shipped script, encrypted (symmetric) + checksummed.
-echo 'synthetic-rehearsal-pass' > "$scratch/pass"
+printf '%s\n' 'synthetic-rehearsal-pass' > "$scratch/pass"
 PGDATABASE=original BACKUP_DIR="$scratch/backups" BACKUP_GPG_PASSPHRASE_FILE="$scratch/pass" \
   bash scripts/backup-db.sh >/dev/null
 archive=$(ls "$scratch"/backups/safeher-*.dump.gpg)
@@ -69,20 +72,54 @@ archive=$(ls "$scratch"/backups/safeher-*.dump.gpg)
 ( cd "$scratch/backups" && sha256sum -c "$(basename "$archive").sha256" >/dev/null )
 gpg --batch --yes --pinentry-mode loopback --passphrase-file "$scratch/pass" \
     --decrypt --output "$scratch/archive.dump" "$archive" 2>/dev/null
-pg_restore --exit-on-error --no-owner -d recovered "$scratch/archive.dump"
+# A schema-scoped archive may include CREATE SCHEMA public on PostgreSQL 17.
+pg_restore --list "$scratch/archive.dump" | sed "/ SCHEMA - public /d" > "$scratch/restore.list"
+pg_restore --use-list="$scratch/restore.list" --exit-on-error --no-owner -d recovered "$scratch/archive.dump"
+
+# An unrelated schema and its content must stay outside the application backup.
+[[ $(sql -d recovered -Atc "select to_regnamespace('unrelated') is null") == t ]]
+
+# Rehearse only the proposed expiry policy on synthetic restored data.
+sql -d recovered -f docs/migrations/account-links-retention.proposal.sql
+sql -d recovered <<'SQL'
+INSERT INTO users (id,full_name,email,role,status)
+SELECT 'fixture-'||i,'Test',i||'@example.invalid','user','active' FROM generate_series(1,501) i;
+INSERT INTO account_links(user_id,purpose,digest,email,version,expires_at)
+SELECT id,'reset',id,email,0,now()-interval '1 hour' FROM users WHERE id LIKE 'fixture-%';
+DO $$
+BEGIN
+  IF has_function_privilege('service_role','safeher_retention.purge_expired_links()','execute')
+    OR has_schema_privilege('anon','safeher_retention','usage')
+    OR has_schema_privilege('authenticated','safeher_retention','usage')
+    THEN RAISE EXCEPTION 'Retention access is too broad'; END IF;
+  IF (SELECT count(*) FROM safeher_retention.expired_account_links) <> 501 THEN RAISE EXCEPTION 'Preview mismatch'; END IF;
+  IF safeher_retention.purge_expired_links() <> 500 THEN RAISE EXCEPTION 'Batch size mismatch'; END IF;
+  IF safeher_retention.purge_expired_links() <> 1 THEN RAISE EXCEPTION 'Remaining batch mismatch'; END IF;
+  IF safeher_retention.purge_expired_links() <> 0 THEN RAISE EXCEPTION 'Not idempotent'; END IF;
+END $$;
+SQL
+sql -d recovered -f docs/migrations/account-links-retention.rollback.sql
+[[ $(sql -d recovered -Atc "select to_regprocedure('safeher_retention.purge_expired_links()') is null") == t ]]
+echo "Isolated account link preview, 500/1/0 purge batches and rollback passed."
 
 # Recovery validation checklist (fails loudly on any gap).
 sql -d recovered <<'SQL'
 DO $$
 BEGIN
+  IF NOT has_table_privilege('service_role','public.notifications','insert')
+     OR NOT has_table_privilege('service_role','public.account_links','delete')
+     OR NOT has_function_privilege('service_role','public.safeher_delete_account(text)','execute')
+     OR has_function_privilege('anon','public.safeher_delete_account(text)','execute')
+     OR has_function_privilege('authenticated','public.safeher_delete_account(text)','execute')
+     THEN RAISE EXCEPTION 'Incorrect restored permissions'; END IF;
   IF (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname='public' AND c.relkind='r' AND c.relrowsecurity) < 13
+        WHERE n.nspname='public' AND c.relkind='r' AND c.relrowsecurity) < 14
      THEN RAISE EXCEPTION 'RLS not fully restored'; END IF;
   IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
        WHERE n.nspname='public' AND c.relkind='r'
          AND (NOT c.relrowsecurity
-           OR has_table_privilege('anon', c.oid, 'select')
-           OR has_table_privilege('authenticated', c.oid, 'select')))
+           OR has_table_privilege('anon', c.oid, 'select,insert,update,delete')
+           OR has_table_privilege('authenticated', c.oid, 'select,insert,update,delete')))
      THEN RAISE EXCEPTION 'RLS off or browser roles can read restored tables'; END IF;
   IF NOT EXISTS (SELECT FROM users u JOIN profiles p ON p.id=u.id
        JOIN trusted_contacts c ON c.user_id=u.id

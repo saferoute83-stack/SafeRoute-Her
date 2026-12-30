@@ -1,99 +1,40 @@
-# Backup & recovery (Supabase free plan)
+# Back up and recover SafeHer
 
-SafeHer's data lives in one Supabase Postgres project. The free plan has **no
-point-in-time recovery** and only short automated snapshots, so a deliberate,
-encrypted, off-box **logical backup** is the safety net. This doc and the two
-scripts under `scripts/` give the owner a safe-by-default procedure. Nothing
-here runs automatically, exports production data, or performs a real restore —
-the operator runs it with their own credentials and explicit intent.
+The free database plan needs a separately verified backup process. Check the latest successful backup, retention, storage coverage and restore options with the project owner. The scripts here do not set a schedule or export any data on deployment. A production export, restore or cutover requires approval.
 
-- `scripts/backup-db.sh` — read-only `pg_dump` with safe defaults + encryption + checksum + retention.
-- `scripts/verify-restore.sh` — isolated backup→restore→verify rehearsal on **synthetic** data.
+## Scope
 
-## What is backed up
-`pg_dump` captures the whole `public` schema and its data: accounts, profiles,
-trusted contacts, SOS events, share sessions, personalization, announcements,
-notifications, account-link digests, and (once installed) the messaging tables,
-plus the `safeher_*` functions/triggers. Dumps use `--no-owner --no-privileges
---no-acl` so they restore cleanly into any target without the managed project's
-role grants. Supabase's own `auth.*`/`storage.*` schemas are managed by Supabase
-and are out of scope here.
+The logical dump includes the public schema, rows, role grants, policies and functions. It can include accounts, contact numbers, live tracking data, SOS records, location history and account link digests. Treat both the source and every copy as private. Supabase-managed auth, storage objects, cluster roles, secrets and private maintenance schemas need separate recovery arrangements. Check additional extensions and cross-schema dependencies on an isolated target before relying on a dump.
 
-## 1. Credentials (never on the command line)
-Use the **direct** connection string (not the pooler) from the Supabase
-dashboard → Project Settings → Database. Put the password in `~/.pgpass`
-(`chmod 600`) and export the parts, or pass the whole URL on a trusted machine:
+## Practice without production access
+
+Run `bash scripts/verify-restore.sh` on Linux as a normal user with PostgreSQL 17 tools, Python 3 and GnuPG available. The script clears inherited database and backup settings and uses a new cluster listening only on its private Unix socket. It inserts invented records, encrypts the dump, verifies the checksum, restores it, checks application grants and RLS, exercises the proposed account-link cleanup and rollback, and tests deletion. It also checks that an unrelated schema was excluded. This does not establish that production has a usable backup.
+
+## Approved operator export
+
+1. Use a trusted host. Set separate `PGHOST`, `PGPORT`, `PGUSER` and `PGDATABASE` values from the direct connection settings. For remote exports use `PGSSLMODE=verify-full` and a trusted CA certificate via `PGSSLROOTCERT`. Keep the password in a private 0600 pgpass file. Use an absolute path for `PGPASSFILE`. The script rejects a connection URL, a password environment variable and plaintext output.
+2. Choose a private 0700 directory outside the repository and set its absolute path as `BACKUP_DIR`. Set `BACKUP_GPG_RECIPIENT` to a trusted, verified full key fingerprint in the operator keyring. Alternatively use `BACKUP_GPG_PASSPHRASE_FILE` with an absolute path to a private nonempty 0400 or 0600 file. Keep recovery keys separate and test their availability.
+3. Run `DRY_RUN=1 bash scripts/backup-db.sh` to check the plan without connecting. After approval, run `bash scripts/backup-db.sh` with the settings above. The script streams the dump into GPG. Check the exit status and inspect the encrypted file and checksum before copying both to access-controlled off-site storage. Keep a trusted checksum manifest separate from the copies.
+4. Agree on maximum data loss, recovery time and a responsible operator. Daily backups plus a backup before approved migrations are a starting proposal. Alert on missing or failed runs. Pruning is off by default. Only after the owner approves a retention policy, set `BACKUP_RETENTION_DAYS` and `BACKUP_MIN_KEEP` (default 7). These controls apply to complete encrypted local archive pairs created by this script. They do not manage off-site copies or legal holds.
+
+## Restore to isolation
+
+Use a trusted archive and a fresh isolated database with reviewed roles and dependencies. Point libpq at that target using separate settings and verify its identity first. Never restore a dump from an untrusted source. Use a private working directory on an encrypted volume. Set `ARCHIVE` to the encrypted filename in that directory.
 
 ```bash
-export PGHOST=db.<ref>.supabase.co PGPORT=5432 PGUSER=postgres PGDATABASE=postgres
-# password read from ~/.pgpass — never typed on argv or committed
+set -euo pipefail
+umask 077
+sha256sum --check "$ARCHIVE.sha256"
+gpg --output restore.dump --decrypt "$ARCHIVE"
+pg_restore --list restore.dump | sed '/ SCHEMA - public /d' > restore.list
+pg_restore --use-list=restore.list --exit-on-error --no-owner --dbname="$PGDATABASE" restore.dump
 ```
 
-## 2. Encryption (required by the script)
-Backups contain personal data and must be encrypted **before** they leave the
-machine. Preferred is asymmetric (the private key never sits next to the
-backups):
+The list assumes the empty target already has the public schema. It omits only the schema creation entry. Retain the grants and inspect the result. Remove decrypted material from the private working area after the rehearsal.
 
-```bash
-export BACKUP_GPG_RECIPIENT=ops@your-org.example      # gpg public key imported
-BACKUP_DIR=/secure/backups bash scripts/backup-db.sh
-```
+- Compare schema versions and aggregate counts. Check relationships, RLS and server permissions. Verify browser roles have no table privileges or account deletion function access.
+- Confirm the database-backed readiness probe, account isolation and deletion with synthetic fixtures. Disable outgoing notifications and public access throughout recovery.
+- Reconcile deletions, revocations, changed passwords, withdrawn consent and expired links since the snapshot. Prevent old links and sessions from becoming valid again. Include older backups in the deletion and retention policy.
+- Obtain separate approval before reconnecting traffic. Keep a verified fallback and document the elapsed time, recovery point and access controls. Application rollback and database recovery are separate operations.
 
-Symmetric is also supported (`BACKUP_GPG_PASSPHRASE_FILE=/path`, `chmod 600`).
-The script refuses to run unencrypted unless you set `BACKUP_ALLOW_PLAINTEXT=1`
-on purpose (only ever for a throwaway local copy).
-
-## 3. Retention policy
-- **Cadence:** at least daily while the service is live; also on demand before any migration.
-- **Keep:** last 7 daily archives minimum (`BACKUP_MIN_KEEP`), and drop encrypted
-  archives older than 14 days (`BACKUP_RETENTION_DAYS`) — tune to your storage.
-- **Location:** copy each `*.dump.gpg` + its `.sha256` to storage **off** the app
-  host (e.g. object storage with versioning + lifecycle). Never keep the only
-  copy on the server being backed up.
-- **Keys:** store the GPG private key / passphrase separately from the backups,
-  with its own rotation. A backup you cannot decrypt is not a backup.
-- **Access:** backups and keys are personal data under the project's privacy
-  policy; limit access to the named operator(s).
-
-## 4. Recovery runbook
-Rehearse on an **isolated** database first — never restore over production
-without approval and a current fresh backup.
-
-1. Fetch the chosen `safeher-<ts>.dump.gpg` and its `.sha256` from off-box storage.
-2. Verify integrity: `sha256sum -c safeher-<ts>.dump.gpg.sha256`.
-3. Decrypt: `gpg --output restore.dump --decrypt safeher-<ts>.dump.gpg`.
-4. Restore into a **new/empty** target (not production):
-   `pg_restore --exit-on-error --no-owner -d "$TARGET_URL" restore.dump`.
-5. Run the validation checklist below.
-6. Only after approval and validation, cut over (see rollback).
-
-## 5. Recovery validation checklist
-`scripts/verify-restore.sh` automates all of these on synthetic data; for a real
-recovery, confirm each on the restored copy before cutover:
-- [ ] `pg_restore` completed with `--exit-on-error` and no errors.
-- [ ] Every `public` table has **RLS enabled**; `anon`/`authenticated` have **no** read grant.
-- [ ] Referential integrity holds (a user joins to its profile, contacts, notifications, personalization, SOS events).
-- [ ] Revoked/ended share sessions are still `active = false` (no link silently reopens).
-- [ ] Account-link rows are digests only (no raw tokens anywhere).
-- [ ] `safeher_delete_account(<id>)` still cascades fully on the restored copy.
-- [ ] Row counts for key tables match the source (or the expected point in time).
-- [ ] App boots against the restored DB and `/api/ready` is healthy.
-
-## 6. Rollback / cutover
-- Take a **fresh backup of production first**, even when it looks broken — it is your undo.
-- Prefer restoring into a **new** database and repointing `SUPABASE_URL`/keys, so the
-  original is untouched and you can switch back by reverting the env.
-- If you must restore in place, do it in a maintenance window, keep the pre-restore
-  backup, and verify the checklist before reopening traffic.
-- A restore **cannot** undo already-committed deletions made after the backup; the
-  backup's point in time is the recovery floor. Note expected data loss up front.
-- Keep revocations and elapsed expirations intact; never reactivate an expired share
-  as a side effect of recovery.
-
-## Rehearsal evidence
-`scripts/verify-restore.sh` builds the real production schema (`supabase_schema.sql`
-+ `server/migrations/*.sql`) in a throwaway PostgreSQL cluster, inserts synthetic
-rows, runs `backup-db.sh` (encrypted + checksummed), verifies the checksum,
-decrypts, `pg_restore`s into a clean database, and asserts the full checklist
-including the deletion cascade. It touches no real data and tears the cluster
-down afterwards. Run it as a non-root user with PostgreSQL + gpg installed.
+See [Operations](OPERATIONS.md) for the release and rollback checks.

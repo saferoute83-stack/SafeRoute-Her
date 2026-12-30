@@ -11,12 +11,12 @@ review also records the independent verification of Codex's PR #10.
 |---|---|---|---|---|
 | Location history / live shares | `share_sessions` (JSONB, capped) | Yes (explicit + cascade) | App purge after 24h; **PR #10** closes the restart gap | app live + proposal under review |
 | Verification / reset / email-change links | `account_links` (digest only) | Yes (cascade) | Consumed on use; expiry+version enforced; **this PR's proposal** purges expired | app live + proposal under review |
-| SOS records | `sos_events` | Yes (cascade) | Retained as safety records by policy | retained by design |
+| SOS records | `sos_events` | Yes (cascade) | No automatic age purge | retention undecided |
 | Notifications | `notifications` | Yes (explicit + cascade) | Retained; optional age purge (not built) | retained |
-| Activity logs | `activity_logs` | Yes (owner-scoped) | App caps list size | capped |
-| Audit logs | `audit_logs` | Security record | Retain longer by policy | retained by design |
+| Activity logs | `activity_logs` | No owner FK | The in-memory view is capped | database retention undecided |
+| Audit logs | `audit_logs` | Security record | No deletion cascade | retention undecided |
 | Messaging receipts | `message_receipts` (append-only) | Yes (cascade) | Optional age purge in README-messaging-deploy | disabled feature |
-| Deleted accounts | all of the above | — | `safeher_delete_account` one-shot cascade | live + verified |
+| Deleted accounts | account-linked rows | — | `safeher_delete_account` transaction | excludes independent logs and backups |
 
 ## Per-type notes
 
@@ -50,10 +50,11 @@ may need.
 (explicit delete + owner FK). An optional age-based purge (e.g. read + older than
 N days) is reasonable but not built; it is a product decision, not a safety one.
 
-**Activity & audit logs.** The app caps `activity_logs` so they cannot grow
-unbounded. `audit_logs` are security-relevant and should be retained longer by
-policy. Both are owner/admin-scoped; private authentication values are never
-written to them (see the log-hygiene test).
+**Activity and audit logs.** The activity table has no owner column and the
+audit table has no cascading relationship with the account. A limit on the
+in-memory list does not expire persisted records. Review free-text log fields,
+legacy live sessions and backups with the operator. Decide retention,
+redaction and erasure procedures before relying on a complete deletion claim.
 
 **Messaging receipts.** `message_receipts` is an append-only history populated by
 the `safeher_record_receipt` trigger; it never stores webhook bodies, phone
@@ -65,30 +66,15 @@ in `README-messaging-deploy.md`. The feature remains disabled.
 transaction, the account's `share_sessions`, `user_personalization`,
 `notifications`, `trusted_contacts`, `profiles` and `users`; `sos_events`,
 `account_links` and the messaging tables follow by `ON DELETE CASCADE`. The
-in-memory fallback also purges messaging via `store.purgeUser`. The full cascade
-is verified by `tests/restore-drill.sh` and `scripts/verify-restore.sh` on a
-restored copy — no residue remained.
+in-memory fallback also purges messaging via `store.purgeUser`. The synthetic restore exercises linked rows in the base schema.
+Optional messaging tables have a separate fixture in `tests/restore-drill.sh`.
+The delete function does not remove independent logs or backups.
 
-## PR #10 independent assessment — correct and safe, no corrections found
+## Pending retention proposals
 
-This is an engineering assessment for the owner and Codex to act on. It is **not**
-a GitHub review approval or a merge decision; those remain the owner's. Reviewed
-`codex/web-production-final` (`share-retention.proposal.sql`,
-`README-share-retention.md`, `share-retention-fixture.sql`, `restore-drill.sh`)
-and rehearsed the proposal **independently** on an isolated PostgreSQL 16 cluster
-with synthetic rows:
-
-- Install is idempotent; the private `safeher_retention` schema and both objects
-  are revoked from `public`/`anon`/`authenticated`/`service_role`.
-- Eligibility is correct and defensive: ended-or-expired-over-24h only, with
-  update/end/expiry-time guards; malformed JSON timestamps and a missing update
-  time **prevent** deletion; active in-use and recently-ended rows are preserved.
-  The fixture's "2 eligible of 10" held.
-- `purge_batch()` is `security invoker`, `search_path=''`, bounded to 250 and uses
-  `for update skip locked`; a concurrently-locked row is skipped and removed only
-  after the lock clears. Repeat runs return 0; a 251-row backlog drained 250 then 1.
-
-No changes are needed to PR #10. This branch does not modify PR #10's files or
-its `share_sessions` objects; it only adds the complementary `account_links`
-proposal above. All production installation, deletion and scheduling of either
-proposal require separate owner approval.
+PR #10 proposes an operator-only cleanup for ended shares. That draft is separate
+from this release. Check timestamps, malformed records, concurrency, legal holds
+and recovery before approving any cleanup. The account link SQL only defines a
+preview and batched maintenance function. Running either proposal in production,
+including installation, scheduling or deletion, requires separate permission.
+Rolling back a function cannot recover deleted records.
