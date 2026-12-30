@@ -32,6 +32,9 @@ while (true) {
     assert.equal(home.headers.get('x-content-type-options'),'nosniff');
     assert.ok(home.headers.has('strict-transport-security'));
     assert.match((await request('/recover.js')).headers.get('content-type'),/javascript/);
+    const socketClient = await request('/socket.io/socket.io.js');
+    assert.match(socketClient.headers.get('content-type') || '', /javascript/);
+    assert.match((await socketClient.text()).slice(0,256), /Socket.IO/i);
     const entry = (await home.text()).match(/src="(\/assets\/index-[\w-]+\.js)"/)?.[1];
     assert.ok(entry, 'No web entry point');
     assert.match((await request(entry)).headers.get('content-type'), /javascript/);

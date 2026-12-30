@@ -9,11 +9,11 @@ test('repeat visits recover gateway errors with bounded attempts and no private 
   const origin='https://site.invalid';
   vm.runInNewContext(readFileSync(new URL('../../public/recover.js',import.meta.url),'utf8'),{
     self:{location:{origin},navigator:{onLine:true},addEventListener:(_,fn)=>{listener=fn;}},
-    URL, Response, clearTimeout, setTimeout:(fn,ms)=>{if(ms!==1400)fn();}, fetch:async()=>{attempts++;return new Response('ok',{status});}
+    URL, Response, AbortController, performance, clearTimeout, setTimeout:(fn,ms)=>{if(ms===900 || ms===2500)queueMicrotask(fn);}, fetch:async()=>{attempts++;return new Response('ok',{status});}
   });
   const visit=async(path,method='GET',mode='navigate')=>{
     let answer;
-    listener({request:{url:origin+path,mode,method,signal:{aborted:false}},respondWith(p){answer=p;}});
+    listener({request:{url:origin+path,mode,method,signal:new AbortController().signal},respondWith(p){answer=p;}});
     return answer;
   };
   for(const path of ['/api/share','/t/private','/verify-email','/?token=private']) assert.equal(await visit(path),undefined);
@@ -59,7 +59,7 @@ test('only same-origin hashed scripts and styles get one gateway retry', async (
   });
   function request(url,destination='script') {
     let answer;
-    listener({request:{url,destination,method:'GET',signal:{aborted:false}},respondWith(p){answer=p;}});
+    listener({request:{url,destination,method:'GET',signal:new AbortController().signal},respondWith(p){answer=p;}});
     return answer;
   }
   assert.equal(await request('https://other.invalid/assets/App-12345678.js'),undefined);
@@ -77,12 +77,12 @@ test('a slow homepage offers emergency calling before the network resolves, with
     const pending = new Promise(resolve=>{finish=resolve;});
     vm.runInNewContext(readFileSync(new URL('../../public/recover.js',import.meta.url),'utf8'),{
       self:{location:{origin},navigator:{onLine:true},addEventListener:(_,fn)=>{listener=fn;}},
-      URL, Response, TextEncoder, ReadableStream, clearTimeout,
-      setTimeout(fn,ms){assert.equal(ms,1400);startHelp=fn;},
+      URL, Response, TextEncoder, ReadableStream, AbortController, performance, clearTimeout,
+      setTimeout(fn,ms){if(ms===35000)return; assert.equal(ms,1400);startHelp=fn;},
       fetch(){calls++;return pending;}
     });
     let response;
-    listener({request:{method:'GET',mode:'navigate',signal:{aborted:false},url:origin+'/'},respondWith(r){response=r;}});
+    listener({request:{method:'GET',mode:'navigate',signal:new AbortController().signal,url:origin+'/'},respondWith(r){response=r;}});
     startHelp();
     const help=await response;
     assert.equal(help.headers.get('cache-control'),'no-store');
@@ -94,5 +94,33 @@ test('a slow homepage offers emergency calling before the network resolves, with
     assert.ok(!end.includes('private page'));
     assert.equal(end.includes('url=/?recovered=1'),status===200);
     assert.equal(calls,1);
+  }
+});
+
+test('Render wake-up delays only the final home retry and cancels on navigation away',async()=>{
+  const origin='https://site.invalid';
+  for (const cancel of [false,true]) {
+    const navigation=new AbortController();
+    let listener, response, elapsed=0;
+    const times:number[]=[];
+    vm.runInNewContext(readFileSync(new URL('../../public/recover.js',import.meta.url),'utf8'),{
+      self:{location:{origin},navigator:{onLine:true},addEventListener:(_,fn)=>{listener=fn;}},
+      URL, Response, AbortController, performance:{now:()=>elapsed}, clearTimeout,
+      setTimeout(fn,ms){
+        if (ms===35000 || ms===1400) return;
+        queueMicrotask(()=>{
+          if(cancel && times.length===2) return navigation.abort();
+          elapsed+=ms;
+          fn();
+        });
+      },
+      async fetch(){
+        times.push(elapsed);
+        return new Response('gateway',{status:502,headers:{'X-Render-Routing':'no-deploy'}});
+      }
+    });
+    listener({request:{method:'GET',mode:'navigate',signal:navigation.signal,url:origin+'/'},respondWith(p){response=p;}});
+    assert.equal((await response).status,503);
+    assert.deepEqual(times,cancel?[0,900]:[0,900,17000]);
   }
 });

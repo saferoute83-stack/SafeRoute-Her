@@ -17,7 +17,7 @@ const variants = new Map(Object.entries({
 }));
 const tokens = value => value.normalize('NFKC').toLowerCase()
   .split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean).map(t=>variants.get(t) || t);
-// Translate only complete category searches. Keep proper names in their
+// Recognize unambiguous category prefixes. Keep proper names in their
 // original script and preserve postcode / address terms when narrowing.
 const categories = new Map(Object.entries({
   'மருத்துவமனை':'hospital', 'மருந்தகம்':'pharmacy', 'காவல் நிலையம்':'police',
@@ -30,6 +30,16 @@ const specificCategories = new Map([
   ['college','college'], ['mall','mall'], ['railway station','station'], ['metro','metro station'],
   ['metro station','metro station'], ['bus stop','bus stop'], ['bus station','bus station']
 ]);
+function categoryFor(phrase) {
+  const exact = categories.get(phrase);
+  if (exact) return exact;
+  // A Tamil prefix should also find places that only have an English label.
+  // Never discard a second word that narrows a search to a named place.
+  if (phrase.length < 4 || !/^\p{Script=Tamil}/u.test(phrase)) return phrase;
+  const matches = new Set();
+  for (const [key,value] of categories) if (key.startsWith(phrase)) matches.add(value);
+  return matches.size===1 ? [...matches][0] : phrase;
+}
 const file = city => mapFile('prepared/'+city.toLowerCase()+'.places');
 function source() {
   return JSON.parse(gunzipSync(readFileSync(mapFile('places.json.gz'))));
@@ -76,7 +86,7 @@ function indexFor(city) {
   }
   const end = buffer.indexOf(10);
   const header = JSON.parse(buffer.toString('utf8',0,end));
-  current = {city,date:header.date,prefixes:new Map(header.prefixes),records:buffer.subarray(end+1)};
+  current = {city,byCategory:new Map(),date:header.date,prefixes:new Map(header.prefixes),records:buffer.subarray(end+1)};
   return current;
 }
 
@@ -93,7 +103,7 @@ export function indexedPlaces(query,[lat,lng]) {
   const cityWords = tokens(city);
   const filtered = parts.filter(p=>!cityWords.includes(p));
   const phrase = (filtered.length ? filtered : parts).join(' ');
-  const intent = categories.get(phrase) || phrase;
+  const intent = categoryFor(phrase);
   const specific = specificCategories.get(intent);
   // OSM railway and bus stations need not include a category in the name.
   const words = (specific || intent).split(' ');
@@ -106,25 +116,44 @@ export function indexedPlaces(query,[lat,lng]) {
     if (!ids || matches.length<ids.length) ids = matches;
   }
   if (!ids) return [];
-  const hits = [];
-  for (const id of ids) {
-    const row = JSON.parse(index.records.toString('utf8',id,index.records.indexOf(10,id)));
-    const [labels,category,address,y,x] = row;
-    if (specific && category!==specific) continue;
-    const keys = rowTokens(row);
-    if (!words.every(w=>keys.some(k=>k.startsWith(w)))) continue;
-    const distance = haversineMeters(lat,lng,y,x);
-    const label = labels.find(l=>tokens(l).join(' ').startsWith(phrase)) || labels[0];
-    const normalized = tokens(label).join(' ');
-    const match = specific ? 0 : normalized===phrase ? 3 : normalized.startsWith(phrase) ? 1 : 0;
-    const detail = [category,address,city,'OSM '+index.date.slice(0,10)].filter(Boolean).join(' · ');
-    hits.push({name:label,detail,coords:[y,x],distance,rank:Math.log1p(distance/750)-match,category});
+  const read = id => JSON.parse(index.records.toString('utf8',id,index.records.indexOf(10,id)));
+  // Group only mapped features for the current city. No search text,
+  // user position or calculated distance is retained. For a category query
+  // the category itself already matches every requested token.
+  let rows;
+  if (specific) {
+    rows = index.byCategory.get(specific);
+    if (!rows) {
+      rows = ids.map(read).filter(row=>row[1]===specific);
+      if (rows.length<=1500) index.byCategory.set(specific,rows);
+    }
+  } else {
+    rows = [];
+    for (const id of ids) {
+      const row = read(id);
+      const keys = rowTokens(row);
+      if (words.every(w=>keys.some(k=>k.startsWith(w)))) rows.push(row);
+    }
   }
+  const hits = rows.map(row=>{
+    const [labels, , ,y,x] = row;
+    const distance = haversineMeters(lat,lng,y,x);
+    let name, match=0;
+    if (!specific) {
+      name = labels.find(l=>tokens(l).join(' ').startsWith(phrase)) || labels[0];
+      const normalized = tokens(name).join(' ');
+      match = normalized===phrase ? 3 : normalized.startsWith(phrase) ? 1 : 0;
+    }
+    return {row,name,rank:Math.log1p(distance/750)-match};
+  });
   const results = [];
   for (const hit of hits.sort((a,b)=>a.rank-b.rank)) {
-    if (results.some(r=>r.name.toLowerCase()===hit.name.toLowerCase() &&
-        (r.category==='street' || haversineMeters(...r.coords,...hit.coords)<150))) continue;
-    results.push(hit);
+    const [labels,category,address,y,x] = hit.row;
+    const name = hit.name || labels.find(l=>tokens(l).join(' ').startsWith(phrase)) || labels[0];
+    if (results.some(r=>r.name.toLowerCase()===name.toLowerCase() &&
+        (r.category==='street' || haversineMeters(...r.coords,y,x)<150))) continue;
+    const detail = [category,address,city,'OSM '+index.date.slice(0,10)].filter(Boolean).join(' · ');
+    results.push({name,detail,category,coords:[y,x]});
     if (results.length===5) break;
   }
   return results.map(({name,detail,coords})=>({name,detail,coords}));

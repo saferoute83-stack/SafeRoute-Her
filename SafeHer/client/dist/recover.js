@@ -30,14 +30,35 @@ async function openAsset(request) {
   return initial || Response.error();
 }
 
-async function openHome(request) {
-  for (const delay of [0, 900, 2500]) {
-    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-    if (request.signal.aborted) break;
+function waitForRetry(ms, signal) {
+  return new Promise(resolve => {
+    const timer = setTimeout(finish, ms);
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort',finish);
+      resolve();
+    }
+    signal.addEventListener('abort',finish,{once:true});
+  });
+}
+
+async function openHome(request, signal) {
+  const start = performance.now();
+  let waking = false;
+  for (let attempt=0; attempt<3 && !signal.aborted; attempt++) {
+    // An idle Render instance can return an immediate no-deploy gateway
+    // response. Reserve the last of the three attempts for the normal wake
+    // window. Other outages still lead to a quick manual retry.
+    if (attempt) {
+      const delay = attempt===1 ? 900 : waking ? Math.max(0,17000-(performance.now()-start)) : 2500;
+      if (delay) await waitForRetry(delay,signal);
+      if (signal.aborted || self.navigator.onLine === false) break;
+    }
     try {
-      const response = await fetch(request);
-      if (![502, 503, 504].includes(response.status)) return response;
-      void response.body?.cancel();
+      const response = await fetch(request,{signal});
+      if (![502,503,504].includes(response.status)) return response;
+      if (response.headers.get('x-render-routing')==='no-deploy') waking=true;
+      void response.body?.cancel().catch(()=>{});
     } catch { /* connectivity can return during a cold start */ }
     if (self.navigator.onLine === false) break;
   }
@@ -70,7 +91,14 @@ function helpPage(waiting) {
 // waiting for a sleeping server. Only this public screen is synthesized.
 // No cached account state, API requests, third-party resources or inline JS.
 async function homeOrHelp(request) {
-  const pending = openHome(request);
+  const navigation = new AbortController();
+  const stop = () => navigation.abort();
+  request.signal.addEventListener('abort',stop,{once:true});
+  const deadline = setTimeout(stop,35000);
+  const pending = openHome(request,navigation.signal).finally(()=>{
+    clearTimeout(deadline);
+    request.signal.removeEventListener('abort',stop);
+  });
   let timer;
   const first = await Promise.race([pending,
     new Promise(resolve => { timer=setTimeout(()=>resolve(null),1400); })]);
@@ -95,7 +123,7 @@ async function homeOrHelp(request) {
         controller.close();
       });
     },
-    cancel() { dismissed = true; }
+    cancel() { dismissed = true; stop(); }
   });
   return new Response(stream,{headers:helpHeaders});
 }

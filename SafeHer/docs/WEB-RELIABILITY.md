@@ -2,6 +2,10 @@
 
 ## Availability and deployment
 
+On December 30, 2026 the first request after inactivity on revision `597bb6e` received HTTP 502 and `X-Render-Routing: no-deploy` in 269 ms. A second request after two seconds reached the homepage at 19.89 seconds total. A warm request then took 170 ms. These are observations from one network, not availability guarantees.
+
+The recovery worker allows up to three attempts during one homepage navigation. When Render identifies a sleeping deployment it reserves the last retry for roughly 17 seconds after navigation started. A 35-second deadline bounds the pending fetches. Leaving the page cancels outstanding work. There are no scheduled wake requests. To verify, separate the first idle response from the time to usable HTML, the revision returned by readiness and the next warm response. Record the gateway headers without recording cookies or user URLs.
+
 The free Render web service can [sleep after 15 idle minutes](https://render.com/docs/free#spinning-down-on-idle). A gateway error can occur before Node or the browser receives the website. On browsers with the recovery worker installed, only a GET navigation to the bare homepage retries temporary gateway errors. It never stores a page or handles API calls, tracking links or email URLs. A first visit, a private browser and a browser without service workers may still need a manual retry. Use a normal refresh after waiting for the service to wake. Do not generate artificial traffic.
 
 A free static frontend on Render Static Sites or Cloudflare Pages could serve the first page during a backend cold start. Changing origins would require a separate release, client API configuration, OAuth, CORS, Socket.IO, cookie/storage, CSP, deep-link and routing checks. It would leave the SOS and tracking APIs dependent on the sleeping service. For emergency use, require a supervised, consistently available backend and an approved operating budget before promising availability. No hosting or messaging plan was activated.
