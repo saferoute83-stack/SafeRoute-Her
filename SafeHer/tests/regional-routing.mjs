@@ -28,11 +28,18 @@ for (const [phrase,category] of Object.entries({
   'மருத்துவமனை':'hospital','காவல் நிலையம்':'police','மருந்தகம்':'pharmacy',
   'பள்ளி':'school','கல்லூரி':'college','ரயில் நிலையம்':'station','மெட்ரோ':'metro station',
   'பேருந்து நிறுத்தம்':'bus stop','chennnai hosptial':'hospital','railwy staiton':'station',
-  'pharamcy':'pharmacy','polcie station':'police'
+  'pharamcy':'pharmacy','polcie station':'police',
+  'காவல்':'police','மருத்து':'hospital','மருந்த':'pharmacy','ரயில்':'station',
+  'பேருந்து':'bus stop','மெட்ரோ நி':'metro station'
 })) {
   const hits=indexedPlaces(phrase,[13.08,80.21]);
   assert.ok(hits.length && hits.every(p=>p.detail.startsWith(category+' · ')),phrase);
 }
+// Category caches store public candidates, never rankings or the last fix.
+const first = indexedPlaces('hospital',[13.08,80.21]);
+assert.notDeepEqual(first,indexedPlaces('hospital',[13.04,80.25]));
+assert.deepEqual(first,indexedPlaces('மருத்து',[13.08,80.21]));
+assert.deepEqual(indexedPlaces('காவல் நிலையம் zzzz',[13.08,80.21]),[]);
 for (const [city,start,end] of cities) {
   const t = performance.now();
   // Exercise the packed index itself, so the separate facility fallback

@@ -1,7 +1,7 @@
 // Dated OSM extract. Only answer queries wholly inside the source region.
 // Keep indexing work off the request path and expose the source date to the UI.
 import { fresh, mapFile, prepared } from './regions.js';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, openSync, readSync, statSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { polylineBBox } from './geo.js';
 
@@ -39,14 +39,28 @@ export function packFacilities() {
 
 function packedIndex() {
   const {date,outline,offsets,count} = JSON.parse(readFileSync(mapFile('prepared/grid.json')));
-  const data = readFileSync(mapFile('prepared/cells.bin'));
+  // The immutable release has one descriptor for its lifetime. Fetch only
+  // cells near the route, without reading the whole regional file on boot.
+  const file = mapFile('prepared/cells.bin');
+  const size = statSync(file).size;
+  if (!size || !count || !fresh(date)) throw Error('Unavailable regional data');
+  const fd = openSync(file,'r');
   const cells = new Map();
   const grid = { get(id) {
     const pair = offsets[id];
     if (!pair) return;
     if (!cells.has(id)) {
       if (cells.size >= 512) cells.delete(cells.keys().next().value);
-      cells.set(id,JSON.parse(data.toString('utf8',...pair)));
+      const [start,end] = pair;
+      if (!(start>=0 && end>start && end<=size)) throw Error('Invalid map offsets');
+      const buffer = Buffer.allocUnsafe(end-start);
+      let pos = 0;
+      while (pos<buffer.length) {
+        const bytes = readSync(fd,buffer,pos,buffer.length-pos,start+pos);
+        if (!bytes) throw Error('Incomplete facility cell');
+        pos+=bytes;
+      }
+      cells.set(id,JSON.parse(buffer.toString('utf8')));
     }
     return cells.get(id);
   }};
@@ -85,7 +99,10 @@ export function regionalFacilities(line, radius) {
   const elements = [];
   for (let i = cell(minLat); i <= cell(maxLat); i++) {
     for (let j = cell(minLng); j <= cell(maxLng); j++) {
-      for (const [type, id, lat, lon, tags] of index.grid.get(key(i,j)) || []) {
+      let rows;
+      try { rows = index.grid.get(key(i,j)); }
+      catch { return null; }
+      for (const [type, id, lat, lon, tags] of rows || []) {
         if (lat >= minLat && lat <= maxLat && lon >= minLng && lon <= maxLng)
           elements.push({ type: type === 'n' ? 'node' : 'way', id, lat, lon, tags });
       }
