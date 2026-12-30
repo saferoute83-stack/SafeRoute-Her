@@ -60,3 +60,12 @@ the Render GitHub App's access to this repository, including read access to
 checks and commit statuses, and the service's linked Git credential. Record
 the push time, main SHA and completed workflow URLs for a support case.
 Never enable a second trigger as a workaround.
+
+## Owner checks when a main push has no Render event
+
+1. In GitHub, open Settings → Applications → Installed GitHub Apps → Render → Configure for the repository owner. Confirm repository access and review any pending permission request for commit statuses and checks. Grant only the required repository access.
+2. In Render, check the service's Settings → Git Credentials and the selected repository, branch and root. Reconnect the linked GitHub account if it has lost access. Keep the native trigger on After CI Checks Pass during this test.
+3. Use the next approved release for verification. Capture its UTC push time, workflow links, full commit and Render Events. If no event appears, provide those details to Render support. Never include a deploy hook or an environment dump.
+4. Use passive failure notifications for deploy failures and GitHub workflow failures. Check the memory chart around releases and real traffic. Alert separately on API availability if an owner approves an external monitor. Avoid synthetic traffic intended to defeat free-tier sleep.
+
+For a separately approved static frontend pilot, build with an explicit HTTPS `VITE_API_BASE` ending in `/api` and `VITE_SOCKET_URL` pointing to the API origin. Verify Google origins, CSP and CORS, socket upgrades, sign-in, local storage and the recovery worker on the new origin. Keep `APP_BASE_URL`, email links and private tracker URLs on a verified route. Never send token URLs, private responses or API errors through an SPA fallback or a shared cache. Test API sleep and rollback on both origins before announcing any new public URL.

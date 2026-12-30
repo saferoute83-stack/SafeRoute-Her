@@ -31,7 +31,10 @@ async function ready() {
 const snapshot = await ready();
 assert.equal(snapshot,'2026-12-27');
 const profiles = {walk:'pedestrian',two_wheeler:'motorcycle',car:'driving'};
-const times = {nearby:[],route:[]};
+const times = {nearby:[],route:[],walk:[],two_wheeler:[],car:[]};
+const geometries = {1:0,2:0,3:0};
+const priorityWinners = {unavailable:0,1:0,2:0,3:0};
+assert.deepEqual(trips.map(row=>row[0]).sort(),Object.keys(regions).sort());
 for (const [city,[y,x],[lat,lng]] of trips) {
   const {result:nearby,ms} = await read('/api/facilities/nearby?'+new URLSearchParams({lat:y,lng:x,radius:2500}));
   times.nearby.push(ms);
@@ -47,6 +50,7 @@ for (const [city,[y,x],[lat,lng]] of trips) {
     const params = new URLSearchParams({mode,startLat:y,startLng:x,endLat:lat,endLng:lng});
     const {result:data,ms:duration} = await read('/api/routes/calculate?'+params);
     times.route.push(duration);
+    times[mode].push(duration);
     assert.equal(data.regionalRouting?.region,city);
     assert.equal(data.mode,mode);
     assert.equal(data.modeApplied,profile);
@@ -66,6 +70,14 @@ for (const [city,[y,x],[lat,lng]] of trips) {
       assert.ok(paths.length>=2 && paths.every(p=>p.facilitiesAvailable && p.dataComplete && Number.isFinite(p.score)));
       assert.equal(winner[0].score,Math.max(...paths.map(p=>p.score)));
     }
+    // A trip can offer three geometries and still share a priority winner.
+    geometries[paths.length]++;
+    if (data.safetyAvailable) {
+      const selected = new Set([winner[0], paths.find(p=>p.fastest), paths.find(p=>p.shortest)]);
+      priorityWinners[selected.size]++;
+    } else {
+      priorityWinners.unavailable++;
+    }
     console.log(' ',mode,duration,'ms,',paths.length,'paths, support comparison',data.safetyAvailable);
   }
 }
@@ -74,5 +86,8 @@ for (const [name,values] of Object.entries(times)) {
   values.sort((a,b)=>a-b);
   const middle=values.length/2;
   const median=(values[Math.floor(middle)]+values[Math.ceil(middle)-1])/2;
-  console.log(name,values.length,'requests, median',median,'ms, max',values.at(-1),'ms');
+  const p95=values[Math.ceil(values.length*.95)-1];
+  console.log(name,values.length,'requests, median',median,'ms, p95',p95,'ms, max',values.at(-1),'ms');
 }
+console.log('Distinct geometries per trip',geometries);
+console.log('Distinct priority winners per trip',priorityWinners);
