@@ -54,6 +54,19 @@ async function exercise(){
     if(i===69) throw Error('Local fixture unavailable');
     await delay(150);
   }
+  for (const [path, status] of [['/api/health',200],['/api/unmatched.js',404],['/api',404]]) {
+    const response=await fetch(base+path);
+    assert.equal(response.status,status);
+    assert.match(response.headers.get('cache-control')||'',/no-store/);
+    assert.match(response.headers.get('content-type')||'',/application\/json/);
+    const body=await response.json();
+    if(status===200) assert.equal(body.status,'ok');
+    else assert.equal(body.success,false);
+  }
+  const entry=await fetch(base+'/');
+  assert.equal(entry.status,200);
+  assert.match(entry.headers.get('cache-control')||'',/no-cache/);
+  assert.match(await entry.text(),/SafeHer Route/);
   await checkTrackerTransport();
   const p={full_name:'Browser fixture',email:'test1@example.invalid',gender:'woman',date_of_birth:'1994-03-05',phone:'+12025550101',password:'Example7!'};
   for(const patch of [{phone:'123'},{date_of_birth:'2020-02-31'},{gender:'invalid'},{password:'short'}])
