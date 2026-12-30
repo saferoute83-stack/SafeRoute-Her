@@ -121,7 +121,7 @@ function time(distance, flags, mode) {
 // this pass have valid costs and parents. Avoid clearing city-sized arrays
 // on every attempt (especially when two priorities share the same route).
 const buffers = new WeakMap();
-function search(g, start, end, mode, kind, used, support) {
+function search(g, start, end, mode, kind, used, support, penalty = 30) {
   if (!buffers.has(g)) buffers.set(g,{
     cost:new Float64Array(g.nodes), via:new Int32Array(g.nodes),
     parent:new Int32Array(g.nodes), seen:new Uint8Array(g.nodes), pass:0
@@ -151,7 +151,7 @@ function search(g, start, end, mode, kind, used, support) {
       if (via[a] >= 0 && !allowedTurn(g,a,g.edges[via[a]+1],g.edges[k+1],mode)) continue;
       const length = Math.max(.1,delta(g,a,b));
       let weight = kind === 'distance' ? length : time(length,flags,mode);
-      if (kind === 'section' && used.has(k)) weight *= 30;
+      if (kind === 'section' && used.has(k)) weight *= penalty;
       if (kind === 'detour' && used.has(k)) weight *= 1.24;
       if (kind === 'support' || kind === 'diverse') {
         const nearby = support.has(Math.floor(g.coords[b*2]/1000)*100000 + Math.floor(g.coords[b*2+1]/1000));
@@ -199,6 +199,21 @@ function describe(g, path, mode) {
     durationMin:Math.max(1, Math.round(seconds/60)), steps, firstManeuver:steps[0]};
 }
 
+function section(edges, tenth) {
+  return edges.slice(Math.floor(edges.length*tenth/10),Math.ceil(edges.length*(tenth+1)/10));
+}
+
+// For two existing alternatives, avoiding one section of the fastest path
+// often just reproduces the second path. Try a few staggered pairs along
+// both paths. Use lighter costs so a shared trunk remains usable.
+function* sections(paths) {
+  for (const tenth of [1,0,5,8]) yield [new Set(section(paths[0].edges,tenth)),30];
+  if (paths.length !== 2 || paths[1].edges.length < 10) return;
+  for (const [first,second,penalty] of [[4,8,3],[0,2,3],[0,7,7]]) {
+    yield [new Set([...section(paths[0].edges,first),...section(paths[1].edges,second)]),penalty];
+  }
+}
+
 export function streetRoutes(g,start,end,modeName,support=new Set()) {
   const mode = modeBits[modeName];
   if (!mode) return [];
@@ -231,11 +246,8 @@ export function streetRoutes(g,start,end,modeName,support=new Set()) {
     // or force a very long bypass. Explore a few shorter sections of that same
     // path, without moving either endpoint or relaxing access and turn rules.
     if (paths.length < 3 && paths[0]?.edges.length >= 10) {
-      const base = paths[0].edges;
-      for (const tenth of [1,0,5,8]) {
-        if (routes.length === 3) break;
-        const section = new Set(base.slice(Math.floor(base.length*tenth/10),Math.ceil(base.length*(tenth+1)/10)));
-        const path = search(g,a.id,b.id,mode,'section',section,support);
+      for (const [avoid,penalty] of sections(paths)) {
+        const path = search(g,a.id,b.id,mode,'section',avoid,support,penalty);
         if (!path) continue;
         const geometry = path.nodes.join(',');
         if (seen.has(geometry)) continue;
@@ -254,6 +266,7 @@ export function streetRoutes(g,start,end,modeName,support=new Set()) {
         if (distinct) {
           routes.push(route);
           paths.push(path);
+          if (routes.length === 3) break;
         }
       }
     }

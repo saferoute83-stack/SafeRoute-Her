@@ -122,3 +122,39 @@ test('repeated graph searches across modes never reuse an earlier path or invent
     assert.equal(streetRoutes(graph,[13,80.06],[13,80],'walk').length,0);
   }
 });
+
+test('two shared corridors can yield a third legal path within the detour budget', async () => {
+  const {trips} = await import('../../tests/regional-trips.mjs');
+  const {supportCells} = await import('../src/osm/regional.js');
+  loadSupportIndex();
+  for (const city of ['Rameswaram','Ramagundam','Raichur','Tenkasi']) {
+    const [,a,b] = trips.find(([name])=>name===city);
+    const g = readGraph(new URL('../src/osm/data/'+city.toLowerCase()+'.bin.gz',import.meta.url));
+    const cells = supportCells(g.bounds);
+    const nodes = new Map();
+    for (let i=0; i<g.nodes; i++) nodes.set([g.coords[2*i]/1e6,g.coords[2*i+1]/1e6].join(),i);
+    for (const [name,bit] of [['car',4],['two_wheeler',2]]) {
+      const routes = streetRoutes(g,a,b,name,cells);
+      assert.equal(routes.length,3,city+' '+name);
+      assert.equal(new Set(routes.map(r=>JSON.stringify(r.coordinates))).size,3);
+      for (const r of routes) {
+        assert.ok(r.durationSec<=routes[0].durationSec*1.5 && r.distanceKm<=routes[0].distanceKm*1.5);
+        assert.deepEqual(r.coordinates[0],routes[0].coordinates[0]);
+        assert.deepEqual(r.coordinates.at(-1),routes[0].coordinates.at(-1));
+        const ids = r.coordinates.map(p=>nodes.get(p.join()));
+        assert.equal(new Set(ids).size,ids.length,'no loops');
+        let incoming = [null];
+        for (let i=1; i<ids.length; i++) {
+          const from=ids[i-1], to=ids[i], ways=[];
+          for (let k=3*g.offsets[from]; k<3*g.offsets[from+1]; k+=3) {
+            const way = g.edges[k+1];
+            if (g.edges[k]===to && (g.edges[k+2]&bit) &&
+                incoming.some(prev=>prev===null||allowedTurn(g,from,prev,way,bit))) ways.push(way);
+          }
+          assert.ok(ways.length,city+' '+name+' mapped turn at step '+i);
+          incoming = ways;
+        }
+      }
+    }
+  }
+});
