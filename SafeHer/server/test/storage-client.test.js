@@ -29,3 +29,15 @@ for (const kind of ['legacy','opaque']) {
     }
   });
 }
+
+test('database account deletion uses one RPC with no follow-up requests to optional stores',async t=>{
+  process.env.SUPABASE_SERVICE_ROLE_KEY='sb_secret_local_fixture';
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    calls.push([new URL(url).pathname,opts.method]);
+    return Response.json(true);
+  });
+  const {db}=await import('../src/supabase.js?deletion');
+  assert.equal((await db.deleteAccount('test-owner')).success,true);
+  assert.deepEqual(calls,[['/rest/v1/rpc/safeher_delete_account','POST']]);
+});

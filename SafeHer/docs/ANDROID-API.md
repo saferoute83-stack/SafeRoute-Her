@@ -37,11 +37,11 @@ For a real share with active contact IDs, the creation response includes `receip
 
 ## Emergency messaging status contract (future — automatic messaging is disabled)
 
-Automatic provider messaging is built server-side but **disabled**; `GET /api/messaging/config` returns `provider: "disabled"` and every other `/api/messaging/*` path is `404`. Do not build against send endpoints until the owner enables them and the contract is agreed. When enabled, the native client must render exactly these canonical per-contact statuses and **never over-claim** (see the backend `messaging/status.js`):
+The provider adapter is isolated and automatic messaging is **disabled**. `GET /api/messaging/config` returns `provider: "disabled"` and every other `/api/messaging/*` path is `404`. Do not build against send endpoints until the owner enables them and the contract is agreed. When enabled, the native client must render exactly these canonical per-contact statuses and **never over-claim** (see the backend `messaging/status.js`):
 
 | Status | Meaning | Evidence |
 |---|---|---|
-| `not_sent` / `preparing` / `ready` | queued / preparing / ready to share | local only |
+| `not_sent` / `preparing` / `ready` | no dispatch / preparing / ready to share | local only |
 | `whatsapp_opened` / `sending_unconfirmed` / `sent_by_user` | manual flow: user opened WhatsApp / pressed send | **user-asserted, not delivery** |
 | `provider_accepted` | official API accepted the message | accepted ≠ delivered |
 | `delivered` / `read` | provider delivery / read receipt | provider receipt only |
@@ -53,4 +53,4 @@ Rules the client must honor: opening WhatsApp is never "delivered"; a tracking-l
 
 ## Background location requirements (future)
 
-For live sharing the native layer owns a foreground location service with a persistent notification, locked-screen GPS, restart/kill recovery that resumes only an **active, non-expired, non-stopped** session (confirm via `GET /api/share/:token` → `active`), and an offline queue that preserves fix order and stops contributing once the session ends. Request background-location permission only with a clear in-context rationale, honor revocation at runtime, and never place precise coordinates or a tracking link in a push payload or log. Emergency calling (112) must remain a direct device dial, independent of any messaging or network state.
+For live sharing the native layer owns a foreground location service with a persistent notification, locked-screen GPS, restart/kill recovery that resumes only an **active, non-expired, non-stopped** session (confirm the token in the authenticated owner response from `GET /api/share/active`), and an offline queue that preserves fix order and stops contributing once the session ends. Request background-location permission only with a clear in-context rationale, honor revocation at runtime, and never place precise coordinates or a tracking link in a push payload or log. Emergency calling (112) must remain a direct device dial, independent of any messaging or network state.

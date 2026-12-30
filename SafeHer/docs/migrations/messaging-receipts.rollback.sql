@@ -1,6 +1,7 @@
--- Rollback for messaging-receipts.sql (Phase 2 additive migration).
--- Removes ONLY what that migration added. Leaves the base messaging tables
--- (message_consent, message_deliveries) and all data intact.
-
-drop table if exists public.message_receipts;          -- drops its indexes + RLS with it
-drop index if exists public.message_deliveries_created_idx;
+-- Isolated rehearsal only. Keep existing receipt history and its ownership FK.
+-- Reapply messaging-receipts.sql to resume recording future transitions.
+begin;
+drop trigger if exists safeher_delivery_history on public.message_deliveries;
+drop function if exists public.safeher_record_receipt();
+revoke insert on public.message_receipts from service_role;
+commit;

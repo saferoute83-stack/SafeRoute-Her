@@ -1573,12 +1573,9 @@ export const db = {
         }
       }
     }
-    // Remove the user's messaging consent + delivery records. On Supabase these
-    // also cascade via the users FK; this covers the in-memory fallback and is a
-    // defensive explicit delete. Loaded lazily to avoid a static import cycle,
-    // and never allowed to block a deletion that has already been confirmed.
-    try { await (await import('./messaging/store.js')).purgeUser(userId); }
-    catch (e) { console.warn('[SafeHer] messaging purge on delete skipped:', e?.message || 'unavailable'); }
+    // Supabase deletes dependants atomically via the account RPC. Never
+    // issue extra writes to optional messaging tables after committing it.
+    if (!supabase) (await import('./messaging/store.js')).purgeUser(userId);
     return { success: true };
   },
 

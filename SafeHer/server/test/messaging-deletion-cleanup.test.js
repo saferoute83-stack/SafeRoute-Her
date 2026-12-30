@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.NODE_ENV = 'test';           // in-memory store path (no Supabase)
+Object.assign(process.env,{NODE_ENV:'test',SUPABASE_URL:'',SUPABASE_ANON_KEY:'',SUPABASE_SERVICE_ROLE_KEY:''});
 
 const store = await import('../src/messaging/store.js');
 const { db, memoryStore } = await import('../src/supabase.js');
