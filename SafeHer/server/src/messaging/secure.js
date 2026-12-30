@@ -126,14 +126,15 @@ export class SecureMessagingService {
   }
 
   // ---- webhook ingest (provider receipts) ----
-  // Trusted in-process callers pass the already-parsed body. The HTTP webhook
+  // Only the in-process simulator can pass a parsed body. The HTTP webhook
   // path MUST instead pass { rawBody, signature }: the provider then confirms
   // the signature over the exact bytes before anything is parsed or trusted,
   // and the parsed payload is taken from those same bytes. A forged, unsigned
   // or tampered POST is rejected and advances no status.
   async ingestWebhook(body, opts = {}) {
     let payload = body;
-    if (opts.rawBody !== undefined || opts.signature !== undefined) {
+    const simulated = this.provider.real === false && this.provider.name === 'simulated';
+    if (!simulated || opts.rawBody !== undefined || opts.signature !== undefined) {
       if (typeof this.provider.verifySignature !== 'function' ||
           !this.provider.verifySignature(opts.rawBody, opts.signature)) {
         return { received: 0, applied: 0, rejected: 'invalid_signature' };

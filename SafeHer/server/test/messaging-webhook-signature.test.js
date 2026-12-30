@@ -5,10 +5,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { SecureMessagingService } from '../src/messaging/secure.js';
+process.env.SUPABASE_URL = process.env.SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_ANON_KEY = '';
+process.env.NODE_ENV = 'test';
+const { SecureMessagingService } = await import('../src/messaging/secure.js');
 import { createSimulatedProvider } from '../src/messaging/simulatedProvider.js';
 import { createWhatsAppCloudProvider } from '../src/messaging/whatsappCloudProvider.js';
-import * as store from '../src/messaging/store.js';
+const store = await import('../src/messaging/store.js');
 import { STATUS } from '../src/messaging/status.js';
 
 const SECRET = 'safeher-test-app-secret';
@@ -103,4 +105,20 @@ test('trusted in-process ingest (no raw body / signature) still applies, unchang
   const res = await svc.ingestWebhook(sim.buildStatusWebhook(r.providerMessageId, 'delivered'));
   assert.equal(res.applied, 1);
   assert.equal((await svc.sessionStatuses('userA', 's1'))[0].status, STATUS.DELIVERED);
+});
+
+test('real provider requires signed raw bytes even when options were omitted', async () => {
+  process.env.WHATSAPP_APP_SECRET = SECRET;
+  const provider = createWhatsAppCloudProvider();
+  const svc = makeSvc(provider);
+  const body = {entry:[]};
+  assert.equal((await svc.ingestWebhook(body)).rejected, 'invalid_signature');
+  assert.equal((await svc.ingestWebhook(body, {})).rejected, 'invalid_signature');
+  const { MessagingService } = await import('../src/messaging/index.js');
+  assert.equal(new MessagingService(provider).ingestWebhook(body).rejected, 'invalid_signature');
+  const rawBody = Buffer.from('{"entry":[null,{"changes":[{}]}]}');
+  assert.deepEqual(await svc.ingestWebhook(null,{ rawBody,signature:sign(rawBody,SECRET) }),
+    {received:0,applied:0});
+  const bad = Buffer.from('not JSON');
+  assert.equal((await svc.ingestWebhook(null,{rawBody:bad,signature:sign(bad,SECRET)})).rejected,'invalid_body');
 });

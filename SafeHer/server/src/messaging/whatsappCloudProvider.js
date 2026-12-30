@@ -97,7 +97,8 @@ export function createWhatsAppCloudProvider() {
     // Returns a boolean only; the secret is never logged or returned.
     verifySignature(rawBody, signatureHeader) {
       const secret = creds().appSecret;
-      if (!secret) return false;
+      if (!secret || typeof signatureHeader !== 'string' ||
+          !(typeof rawBody === 'string' || Buffer.isBuffer(rawBody))) return false;
       const m = /^sha256=([0-9a-fA-F]{64})$/.exec(String(signatureHeader || '').trim());
       if (!m) return false;
       const body = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(String(rawBody ?? ''), 'utf8');
@@ -111,9 +112,13 @@ export function createWhatsAppCloudProvider() {
     // Parse Meta's status-callback body into canonical status updates.
     parseWebhook(body) {
       const out = [];
-      for (const entry of body?.entry || []) {
-        for (const change of entry.changes || []) {
-          for (const st of change.value?.statuses || []) {
+      if (!Array.isArray(body?.entry)) return out;
+      for (const entry of body.entry) {
+        if (!Array.isArray(entry?.changes)) continue;
+        for (const change of entry.changes) {
+          if (!Array.isArray(change?.value?.statuses)) continue;
+          for (const st of change.value.statuses) {
+            if (typeof st?.id !== 'string' || typeof st.status !== 'string') continue;
             const status = fromWhatsAppStatus(st.status);
             if (status && st.id) out.push({ providerMessageId: st.id, status, recipient: st.recipient_id });
           }

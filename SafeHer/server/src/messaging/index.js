@@ -135,8 +135,11 @@ export class MessagingService {
     return { ok: true, key, contactId: rec.contactId, from: before, to: rec.status };
   }
 
-  // Ingest a provider webhook body: verify shape, map + apply every status.
+  // Legacy parsed callbacks are only available to the in-process simulator.
   ingestWebhook(body) {
+    if (this.provider.real !== false || this.provider.name !== 'simulated') {
+      return { received: 0, applied: 0, updates: [], rejected: 'invalid_signature' };
+    }
     const updates = this.provider.parseWebhook(body) || [];
     const applied = [];
     for (const u of updates) {
