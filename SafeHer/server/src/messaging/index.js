@@ -79,7 +79,7 @@ export class MessagingService {
     const ck = consentKey || `${sessionId}:${contactId}`;
     if (!this.hasConsent(ck)) return { key, status: STATUS.NOT_SENT, blocked: 'no_consent', sent: false };
 
-    // Duplicate prevention: an existing non-failed record is returned as-is.
+    // Duplicate prevention: an existing record is returned as-is.
     const existing = this.messages.get(key);
     if (existing && existing.status !== STATUS.FAILED) {
       return { key, status: existing.status, providerMessageId: existing.providerMessageId, deduped: true, sent: false };
@@ -100,7 +100,7 @@ export class MessagingService {
       base.attempts = attempt + 1;
       last = await this.provider.sendTemplate({ to, template, params, idempotencyKey: key });
       if (last.ok) break;
-      if (!last.retriable) break;
+      if (last.status === STATUS.DELIVERY_UNKNOWN || !last.retriable) break;
       if (attempt < this.maxRetries) await sleep(Math.min(2000, 150 * (attempt + 1)));
     }
 
@@ -111,8 +111,9 @@ export class MessagingService {
       return { key, status: base.status, providerMessageId: base.providerMessageId, sent: true, simulated: !this.provider.real };
     }
     base.lastError = last.error || 'send_failed';
-    this._advance(base, STATUS.FAILED);
-    return { key, status: STATUS.FAILED, error: base.lastError, disabled: last.disabled === true, sent: false };
+    if (last.disabled) base.status = STATUS.NOT_SENT;
+    else this._advance(base, last.status === STATUS.DELIVERY_UNKNOWN ? STATUS.DELIVERY_UNKNOWN : STATUS.FAILED);
+    return { key, status: base.status, error: base.lastError, disabled: last.disabled === true, sent: false };
   }
 
   _advance(record, next) {

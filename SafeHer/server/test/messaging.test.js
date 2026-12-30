@@ -166,3 +166,46 @@ test('released messaging surface has no send, webhook or private record access',
     assert.equal((await res.json()).sent,false);
   }
 });
+
+test('cloud adapter uses only explicit acceptance and never retries ambiguous POST results', async t => {
+  const fake = {
+    MESSAGING_PROVIDER: 'simulated', WHATSAPP_ENABLED: 'true', WHATSAPP_PHONE_NUMBER_ID: 'mock',
+    WHATSAPP_ACCESS_TOKEN: 'fixture', MESSAGING_WEBHOOK_VERIFY_TOKEN: 'fixture', WHATSAPP_APP_SECRET: 'fixture'
+  };
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const key of Object.keys(fake)) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+  const results = [
+    () => { throw new DOMException('timeout', 'TimeoutError'); },
+    () => Response.json({}, { status: 503 }),
+    () => Response.json({ messages: [{ id: '  ' }] }),
+    () => new Response('invalid'),
+    () => Response.json({ error: { code: 'private' } }, { status: 400 }),
+    () => Response.json({ messages: [{ id: 'fixture-id' }] })
+  ];
+  const mock = t.mock.method(globalThis, 'fetch', async () => results.shift()());
+  Object.assign(process.env, fake);
+  const provider = createWhatsAppCloudProvider();
+  const request = { to: '000', template: 'mock', idempotencyKey: 'private' };
+  assert.equal((await provider.sendTemplate(request)).disabled, true);
+  assert.equal(mock.mock.callCount(), 0);
+  process.env.MESSAGING_PROVIDER = 'whatsapp_cloud';
+  for (let i = 0; i < 4; i++) {
+    const result = await provider.sendTemplate(request);
+    assert.equal(result.status, STATUS.DELIVERY_UNKNOWN);
+    assert.equal(result.retriable, false);
+  }
+  const rejection = await provider.sendTemplate(request);
+  assert.equal(rejection.status, STATUS.FAILED);
+  assert.equal(rejection.error, 'wa_api_400');
+  assert.equal((await provider.sendTemplate(request)).status, STATUS.PROVIDER_ACCEPTED);
+  assert.equal(mock.mock.callCount(), 6);
+  for (const { arguments: [, config] } of mock.mock.calls) {
+    assert.equal(config.redirect, 'error');
+    assert.ok(!JSON.stringify(config).includes('private'));
+  }
+});
