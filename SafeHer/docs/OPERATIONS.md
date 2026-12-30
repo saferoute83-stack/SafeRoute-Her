@@ -15,7 +15,8 @@ cluster on a private Unix socket, strips demo inserts from the bootstrap,
 applies the server migrations, creates synthetic rows, makes a custom-format
 dump and restores it to a separate empty database. It checks account and
 contact ownership, stopped shares, announcements, notifications, RLS and role
-access. It omits optional provider migrations. The separate
+access. A separate stage rehearses the optional messaging proposals on the
+restored fixture, including owner isolation, rollback and account deletion. The
 `tests/database-integrity.mjs` exercises the optional messaging schema in
 PGlite. Neither test accesses Supabase or establishes production recoverability.
 
