@@ -8,6 +8,7 @@
 // This keeps real (paid) messaging off until Meta setup is complete and the
 // owner approves. Credentials come only from env — never hard-coded, never
 // logged. See docs/WHATSAPP-CLOUD-API.md.
+import crypto from 'node:crypto';
 import { STATUS, fromWhatsAppStatus } from './status.js';
 
 const GRAPH_VERSION = process.env.WHATSAPP_GRAPH_VERSION || 'v21.0';
@@ -86,6 +87,25 @@ export function createWhatsAppCloudProvider() {
       const expected = creds().verifyToken;
       if (mode === 'subscribe' && expected && token === expected) return { ok: true, challenge };
       return { ok: false };
+    },
+
+    // POST webhook authenticity: Meta signs the delivery with
+    //   X-Hub-Signature-256: sha256=<hex HMAC-SHA256(app secret, raw body)>
+    // Verify over the EXACT bytes received, before the body is trusted or
+    // parsed. Without a valid signature a forged POST must never advance a
+    // status, so "delivered"/"read" always rest on provider evidence.
+    // Returns a boolean only; the secret is never logged or returned.
+    verifySignature(rawBody, signatureHeader) {
+      const secret = creds().appSecret;
+      if (!secret) return false;
+      const m = /^sha256=([0-9a-fA-F]{64})$/.exec(String(signatureHeader || '').trim());
+      if (!m) return false;
+      const body = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(String(rawBody ?? ''), 'utf8');
+      const expected = crypto.createHmac('sha256', secret).update(body).digest();
+      let given;
+      try { given = Buffer.from(m[1], 'hex'); } catch { return false; }
+      if (given.length !== expected.length) return false;
+      return crypto.timingSafeEqual(given, expected);
     },
 
     // Parse Meta's status-callback body into canonical status updates.
