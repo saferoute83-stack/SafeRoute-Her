@@ -20,6 +20,32 @@ async function api(route,method='GET',body,token,status=200){
   assert.equal(r.status,status,route.split('/')[0]+' expected '+status+' received '+r.status);
   return r.json();
 }
+// The standalone tracker depends on the Socket.IO client shipped by the
+// server. Verify both the static file and a real local transport handshake.
+async function checkTrackerTransport() {
+  const response = await fetch(base+'/socket.io/socket.io.js');
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-type') || '',/javascript/);
+  assert.match((await response.text()).slice(0,150),/Socket.IO/i);
+  const WebSocket = globalThis.WebSocket;
+  const ws = new WebSocket(base.replace('http:', 'ws:')+'/socket.io/?EIO=4&transport=websocket');
+  let timer;
+  try {
+    await new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>reject(Error('Local socket timed out')),5000);
+      ws.addEventListener('error',()=>reject(Error('Socket handshake failed')));
+      ws.addEventListener('message',message=>{
+        const frame=message.data;
+        if (frame.startsWith('0{')) ws.send('40');
+        if (frame.startsWith('40{')) resolve();
+      });
+    });
+  } finally {
+    clearTimeout(timer);
+    ws.close();
+  }
+  console.log('Tracker script and local WebSocket handshake passed');
+}
 async function exercise(){
   for(let i=0;i<70;i++){
     if(child.exitCode!==null) throw Error('Local fixture failed to start');
@@ -28,6 +54,7 @@ async function exercise(){
     if(i===69) throw Error('Local fixture unavailable');
     await delay(150);
   }
+  await checkTrackerTransport();
   const p={full_name:'Browser fixture',email:'test1@example.invalid',gender:'woman',date_of_birth:'1994-03-05',phone:'+12025550101',password:'Example7!'};
   for(const patch of [{phone:'123'},{date_of_birth:'2020-02-31'},{gender:'invalid'},{password:'short'}])
     await api('auth/register','POST',{...p,...patch},null,400);
