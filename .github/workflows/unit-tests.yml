@@ -88,12 +88,19 @@ jobs:
     needs: [server-unit, client-unit]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.SAFEHER_DEPLOY_VIA_ACTIONS == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 22
+    permissions:
+      contents: read
+      actions: read
     concurrency:
       group: safeher-web-production
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
+      - name: Wait for security, integration and load workflows on the same revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node SafeHer/scripts/check-release-workflows.mjs
       - name: Confirm the tested revision is still main
         run: test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
       - name: Check for a previous deployment of this revision
