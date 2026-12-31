@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
 // PostgREST fixture is reachable. The production database is never touched.
 Object.assign(process.env,{NODE_ENV:'production', SUPABASE_URL:'https://saved.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture'});
 const rows = {users:[],account_links:[],share_sessions:[],user_personalization:[]};
-const key = {users:'id',account_links:'purpose',share_sessions:'token',user_personalization:'user_id'};
+const key = {activity_logs:'id',audit_logs:'id',users:'id',account_links:'purpose',share_sessions:'token',user_personalization:'user_id'};
 let fail = '';
+const historyReads = {audit_logs:0,activity_logs:0};
 globalThis.fetch = async (url, options) => {
   const u = new URL(url);
   assert.equal(u.origin,process.env.SUPABASE_URL);
   const table = u.pathname.split('/').pop();
+  if (Object.hasOwn(historyReads,table) && options.method === 'GET') historyReads[table]++;
   const data = rows[table] || [];
   if (table === fail) return Response.json({message:'fixture failure'},{status:403});
   if (options.method === 'HEAD') return new Response(null,{headers:{'Content-Range':'0-0/1'}});
@@ -38,6 +40,30 @@ async function boot(counter) {
   return module.db;
 }
 const details = {full_name:'Fixture',email:'restart@example.invalid',password:'Temporary7!',phone:'+12025550121',gender:'woman',date_of_birth:'1997-10-04'};
+
+test('startup skips admin reads, coalesces first requests and retries an unavailable history', async () => {
+  rows.activity_logs = [{id:'older'}];
+  rows.audit_logs = [{id:'review'}];
+  const db = await boot('history');
+  assert.deepEqual(historyReads,{activity_logs:0,audit_logs:0});
+  try {
+    fail = 'audit_logs';
+    await assert.rejects(db.getAuditLogs(),/temporarily unavailable/);
+    fail = '';
+    assert.deepEqual((await db.getAuditLogs()).map(x=>x.id),['review']);
+    await db.addActivityLog({message:'first write'});
+    const [a,b] = await Promise.all([db.getActivityLogs(),db.getActivityLogs()]);
+    assert.equal(a,b);
+    assert.equal(a.length,2);
+    assert.equal(a[0].message,'first write');
+    assert.equal(a[1].id,'older');
+    assert.deepEqual(historyReads,{activity_logs:1,audit_logs:2});
+  } finally {
+    fail = '';
+    delete rows.activity_logs;
+    delete rows.audit_logs;
+  }
+});
 
 test('failed registration and deletion never publish false account changes', async () => {
   const db = await boot(0);

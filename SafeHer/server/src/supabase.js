@@ -238,8 +238,8 @@ export const memoryStore = {
   facilities: process.env.NODE_ENV === 'production' ? [] : [...initialFacilities],
   supportZones: [...initialSupportZones],
   users: process.env.NODE_ENV === 'production' ? [] : [...initialUsers],
-  activityLogs: [...initialActivityLogs],
-  auditLogs: [...initialAuditLogs],
+  activityLogs: process.env.NODE_ENV === 'production' ? [] : [...initialActivityLogs],
+  auditLogs: process.env.NODE_ENV === 'production' ? [] : [...initialAuditLogs],
   routes: [...initialRoutes],
   liveSessions: {
     ...(process.env.NODE_ENV === 'production' ? {} : { '7f3a9d24': { ...initialLiveSession } })
@@ -1695,7 +1695,7 @@ export const db = {
   },
 
   async getActivityLogs() {
-    return memoryStore.activityLogs;
+    return adminHistory('activity_logs','activityLogs');
   },
 
   async addActivityLog(log) {
@@ -1713,7 +1713,7 @@ export const db = {
 
   // Audit Logs
   async getAuditLogs() {
-    return memoryStore.auditLogs;
+    return adminHistory('audit_logs','auditLogs');
   },
 
   async addAuditLog(entry) {
@@ -1980,20 +1980,40 @@ async function readTable(table, query) {
   return null;
 }
 
+// Admin-only history should not delay public navigation or account recovery.
+// Load once per table and process. Preserve writes made before or during
+// the first read, including entries already present in the DB snapshot.
+const historyReads = new Map();
+async function adminHistory(table, field) {
+  if (!supabase) return memoryStore[field];
+  if (!historyReads.has(table)) {
+    const pending = readTable(table, supabase.from(table).select('*')
+      .order('timestamp', {ascending:false}).limit(LOG_MEMORY_MAX)).then(rows => {
+        if (!rows) throw Error('History temporarily unavailable. Try again.');
+        const local = memoryStore[field];
+        const ids = new Set(local.map(row => row.id));
+        memoryStore[field] = local.concat(rows.filter(row => !ids.has(row.id))).slice(0,LOG_MEMORY_MAX);
+      }).catch(error => {
+        historyReads.delete(table);
+        throw error;
+      });
+    historyReads.set(table,pending);
+  }
+  await historyReads.get(table);
+  return memoryStore[field];
+}
+
 export async function hydrateFromSupabase() {
   if (!supabase) return { hydrated: false, reason: 'no_supabase' };
   const summary = { hydrated: true };
-  const readLog = table => readTable(table, supabase.from(table)
-    .select('*').order('timestamp', { ascending: false }).limit(LOG_MEMORY_MAX));
-  const [users, shares, preferences, notifications, announcements, facilities, activity, audit] =
+  const [users, shares, preferences, notifications, announcements, facilities] =
     await Promise.all([
       loadPages('users','id'),
       loadPages('share_sessions','token', q => q.eq('active',true).gt('expires_at',new Date().toISOString())),
       loadPages('user_personalization','user_id',undefined,'user_id,data'),
       loadPages('notifications','id').catch(() => null),
       readTable('announcements',supabase.from('announcements').select('*')),
-      readTable('nearby_facilities',supabase.from('nearby_facilities').select('*')),
-      readLog('activity_logs'), readLog('audit_logs')
+      readTable('nearby_facilities',supabase.from('nearby_facilities').select('*'))
     ]);
 
   const restored = {};
@@ -2049,7 +2069,5 @@ export async function hydrateFromSupabase() {
     memoryStore.facilities = [...byId.values()];
     summary.facilities = facilities.length;
   }
-  if (activity) { memoryStore.activityLogs = activity; summary.activityLogs = activity.length; }
-  if (audit) { memoryStore.auditLogs = audit; summary.auditLogs = audit.length; }
   return summary;
 }
