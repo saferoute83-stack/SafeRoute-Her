@@ -343,6 +343,72 @@ export function normalizeDob(value) {
   return s;
 }
 
+// --- Fast user lookups (SAF-perf) -------------------------------------------
+// memoryStore.users is the in-process source of truth for authentication: it is
+// hydrated from Supabase at boot and grows with the whole user base. Because
+// getAuthUser() runs on EVERY authenticated request, and login/registration
+// look users up by email, a linear array scan is O(n) per request and degrades
+// as accounts accumulate. These two Maps keep id and (lowercased) email lookups
+// O(1). The array remains the source of truth; the Maps mirror it and are kept
+// in sync at the few sites that mutate the array (registration, Google sign-up,
+// account deletion, Supabase hydration) and the single helper that changes an
+// account's email (saveAccountChanges). userById/userByEmail also self-heal on a
+// miss by falling back to a scan and repairing the index, so an un-instrumented
+// insertion can never turn into a wrong authentication result.
+const _usersById = new Map();
+const _usersByEmail = new Map();
+let _userIndexReady = false;
+
+function _emailKey(email) { return (email || '').toLowerCase().trim(); }
+
+function rebuildUserIndex() {
+  _usersById.clear();
+  _usersByEmail.clear();
+  for (const u of memoryStore.users) {
+    _usersById.set(u.id, u);
+    const k = _emailKey(u.email);
+    if (k) _usersByEmail.set(k, u);
+  }
+  _userIndexReady = true;
+}
+
+function indexUser(u) {
+  if (!u) return;
+  if (!_userIndexReady) { rebuildUserIndex(); return; } // array already holds u
+  _usersById.set(u.id, u);
+  const k = _emailKey(u.email);
+  if (k) _usersByEmail.set(k, u);
+}
+
+// Re-key a user's email entry after saveAccountChanges mutates user.email.
+function reindexUserEmail(u, oldEmail) {
+  if (!_userIndexReady) return;
+  const ok = _emailKey(oldEmail);
+  if (ok && _usersByEmail.get(ok) === u) _usersByEmail.delete(ok);
+  const nk = _emailKey(u.email);
+  if (nk) _usersByEmail.set(nk, u);
+}
+
+function userById(id) {
+  if (!_userIndexReady) rebuildUserIndex();
+  const hit = _usersById.get(id);
+  if (hit) return hit;
+  const u = memoryStore.users.find(x => x.id === id); // self-heal on a miss
+  if (u) indexUser(u);
+  return u;
+}
+
+function userByEmail(email) {
+  if (!_userIndexReady) rebuildUserIndex();
+  const k = _emailKey(email);
+  if (!k) return undefined;
+  const hit = _usersByEmail.get(k);
+  if (hit) return hit;
+  const u = memoryStore.users.find(x => _emailKey(x.email) === k); // self-heal
+  if (u) indexUser(u);
+  return u;
+}
+
 // Native bcrypt runs in the worker pool. Only accept a result if the same
 // identity and credentials are still current after the asynchronous check.
 async function matchesCurrentPassword(user, password) {
@@ -351,7 +417,7 @@ async function matchesCurrentPassword(user, password) {
   const email = user.email;
   return !!hash && typeof password === 'string' && await bcrypt.compare(password, hash) &&
     user.password_hash === hash && user.token_version === version && user.email === email &&
-    memoryStore.users.includes(user);
+    userById(user.id) === user;
 }
 
 // Insert only. A duplicate must never overwrite another account.
@@ -450,7 +516,12 @@ async function saveAccountChanges(user, changes) {
   } else if (process.env.NODE_ENV === 'production') {
     throw new Error('Account storage unavailable.');
   }
+  const prevEmail = user.email;
   Object.assign(user, changes);
+  // Keep the email index in step when an account's address changes.
+  if (changes.email != null && _emailKey(changes.email) !== _emailKey(prevEmail)) {
+    reindexUserEmail(user, prevEmail);
+  }
 }
 
 // Database Service Layer with unified interface
@@ -459,7 +530,7 @@ export const db = {
   // SAF-018: profile reads/writes are scoped to the authenticated userId.
   async getProfile(userId) {
     if (!userId) return null;
-    let account = memoryStore.users.find((u) => u.id === userId);
+    let account = userById(userId);
     if (!supabase) return account ? userProfileStore(userId) : null;
 
     // A valid session can arrive before startup has finished loading users.
@@ -1004,7 +1075,7 @@ export const db = {
 
   async registerUser({ full_name, email, phone, password, date_of_birth, gender }) {
     const normEmail = (email || '').toLowerCase().trim();
-    const existing = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    const existing = userByEmail(normEmail);
     if (existing) {
       throw new Error('An account with this email already exists.');
     }
@@ -1033,13 +1104,14 @@ export const db = {
     };
     await persistUserRow(newUser);
     memoryStore.users.unshift(newUser);
+    indexUser(newUser);
     return sanitizeUser(newUser);
   },
 
   // Password sign-in never provisions accounts or accepts a trusted flag.
   async loginUser(email, password) {
     const normEmail = (email || '').toLowerCase().trim();
-    const user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    const user = userByEmail(normEmail);
     if (!user || !await matchesCurrentPassword(user, password)) {
       throw new Error('Invalid email or password.');
     }
@@ -1088,6 +1160,7 @@ export const db = {
       };
       await persistUserRow(user);
       memoryStore.users.unshift(user);
+      indexUser(user);
     }
 
     if ((user.status || 'Active') === 'Suspended') {
@@ -1105,7 +1178,7 @@ export const db = {
   // Returns undefined when no such user is loaded. Synchronous by design so the
   // middleware stays synchronous.
   getAuthUser(userId) {
-    return memoryStore.users.find(u => u.id === userId);
+    return userById(userId);
   },
 
   // Invalidate every previously-issued token for a user by advancing their
@@ -1561,6 +1634,7 @@ export const db = {
       if (r.userId === userId) delete memoryStore.authTokens[hash];
     }
     memoryStore.users = memoryStore.users.filter(u => u.id !== userId);
+    rebuildUserIndex(); // user removed — drop its id/email entries
     if (userId) {
       delete memoryStore.contactsByUser[userId];
       delete memoryStore.profilesByUser[userId];
@@ -1939,6 +2013,7 @@ export async function hydrateFromSupabase() {
   // Keep test fixtures out of the production snapshot.
   if (process.env.NODE_ENV === 'production') {
     memoryStore.users = users;
+    rebuildUserIndex();
     memoryStore.shareSessions = restored;
     memoryStore.personalizationByUser = personalized;
   } else {
@@ -1954,6 +2029,7 @@ export async function hydrateFromSupabase() {
       const pw = DEMO_CREDENTIALS[(user.email || '').toLowerCase()];
       if (pw && !user.password_hash) user.password_hash = bcrypt.hashSync(pw, 10);
     }
+    rebuildUserIndex();
   }
   summary.users = users.length;
   summary.shareSessions = Object.keys(restored).length;
