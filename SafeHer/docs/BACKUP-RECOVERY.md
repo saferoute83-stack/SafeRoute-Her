@@ -38,3 +38,30 @@ The list assumes the empty target already has the public schema. It omits only t
 - Obtain separate approval before reconnecting traffic. Keep a verified fallback and document the elapsed time, recovery point and access controls. Application rollback and database recovery are separate operations.
 
 See [Operations](OPERATIONS.md) for the release and rollback checks.
+
+## Production evidence and role review
+
+Before launch, record the latest successful production backup time, its
+retention window, the restore destination available for the plan and who
+controls recovery keys. The project health and SQL interfaces alone do not
+establish these facts. Check Supabase Database → Backups. If managed recovery
+is unavailable, obtain explicit approval for a scheduled encrypted export,
+private off-site storage and a restore rehearsal on an isolated target.
+Record the recovery time and any transactions the snapshot would lose.
+
+The service role currently has direct TRUNCATE, REFERENCES and TRIGGER grants
+on the application tables. The web server uses row operations. Review all
+other consumers before reducing these grants. Capture the existing grants
+without application data in staging, use a separate migration role for DDL,
+and test the full account, session, notification and deletion flows with the
+proposed reduced privileges. Preserve the prior grant list for rollback.
+Production role changes require approval. Browser roles should retain no
+direct access. Check the current grant list with this read-only query.
+
+```sql
+select table_name, privilege_type
+from information_schema.table_privileges
+where table_schema = 'public' and grantee = 'service_role'
+  and privilege_type in ('TRUNCATE','REFERENCES','TRIGGER')
+order by table_name, privilege_type;
+```

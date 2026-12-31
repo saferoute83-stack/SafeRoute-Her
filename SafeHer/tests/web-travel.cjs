@@ -85,6 +85,7 @@ async function run() {
   await page.getByText('Test 1', {exact:true}).first().waitFor();
   await page.getByText('Test 2', {exact:true}).first().waitFor();
   await sender.setGeolocation({latitude:13.085,longitude:80.211,accuracy:8});
+  await require('./sos-sharing-ui.cjs')(page,btn);
   await btn('Share with All').click();
   const links=page.getByRole('link',{name:/Open WhatsApp for Test/});
   await links.nth(1).waitFor();
@@ -96,6 +97,8 @@ async function run() {
   assert.notEqual(one.hash,two.hash);
   const recipient=await target.newPage();
   await recipient.goto(one.href);
+  assert.equal(await recipient.locator('#root').count(),0);
+  assert.ok((await recipient.title()).includes('SafeHer Route'));
   assert.equal(await page.locator('[data-delivery="acknowledged"]').count(),0);
   await recipient.getByRole('button',{name:'Confirm I received this link'}).click();
   await recipient.getByText('Receipt confirmed',{exact:true}).waitFor();
@@ -110,8 +113,12 @@ async function run() {
   assert.equal(await recipient.locator('#receiptPanel').isVisible(),false);
   // A tab restart must leave the owner a way to revoke a lost link.
   await sender.setGeolocation({latitude:13.085,longitude:80.211,accuracy:8});
-  await btn('Share Location via WhatsApp').click();
+  const [created]=await Promise.all([page.waitForResponse(r=>r.url()===base+'/api/share' && r.request().method()==='POST'),btn('Share Location via WhatsApp').click()]);
+  assert.equal(created.status(),201);
   await page.getByRole('link',{name:/Open WhatsApp for Test/}).waitFor();
+  const draft=new URL(await page.getByRole('link',{name:/Open WhatsApp for Test/}).getAttribute('href'));
+  assert.equal(draft.origin,'https://wa.me');
+  assert.ok(draft.searchParams.get('text').includes((await created.json()).trackingUrl));
   const open = async () => {
     const r=await fetch(base+'/api/share/active',{headers:{Authorization:'Bearer '+token}});
     assert.equal(r.status,200);

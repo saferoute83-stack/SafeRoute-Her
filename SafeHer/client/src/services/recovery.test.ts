@@ -105,7 +105,7 @@ test('Render wake-up delays only the final home retry and cancels on navigation 
     const times:number[]=[];
     vm.runInNewContext(readFileSync(new URL('../../public/recover.js',import.meta.url),'utf8'),{
       self:{location:{origin},navigator:{onLine:true},addEventListener:(_,fn)=>{listener=fn;}},
-      URL, Response, AbortController, performance:{now:()=>elapsed}, clearTimeout,
+      URL, Response, AbortController, TextEncoder, ReadableStream, performance:{now:()=>elapsed}, clearTimeout,
       setTimeout(fn,ms){
         if (ms===75000 || ms===1400) return;
         queueMicrotask(()=>{
@@ -120,7 +120,15 @@ test('Render wake-up delays only the final home retry and cancels on navigation 
       }
     });
     listener({request:{method:'GET',mode:'navigate',signal:navigation.signal,url:origin+'/'},respondWith(p){response=p;}});
-    assert.equal((await response).status,503);
+    // A known idle response streams the local emergency screen immediately,
+    // even though the simulated slow-response timer above never fires.
+    const help = await response;
+    assert.equal(help.status,200);
+    assert.equal(help.headers.get('cache-control'),'no-store');
+    const body = await help.text();
+    assert.match(body,/tel:112/);
+    assert.match(body,/Still unable to connect/);
+    assert.doesNotMatch(body,/url=\/\?recovered=1/);
     assert.deepEqual(times,cancel?[0,900]:[0,900,17000]);
   }
 });
