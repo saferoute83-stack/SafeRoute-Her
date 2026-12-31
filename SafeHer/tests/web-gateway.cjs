@@ -17,6 +17,7 @@ const server=http.createServer((req,res)=>{
    return res.end('<p>Gateway unavailable</p>');
  }
  if(mode==='first'||mode==='outage'||(mode==='reconnect'&&count<3)){res.statusCode=502;return res.end('<p>Gateway unavailable</p>')}
+ if(mode==='slowWake')return setTimeout(()=>res.end('<p>Connected</p>'),49000);
  if(mode==='reconnect')return setTimeout(()=>res.end('<p>Service is back</p>'),3000);
  return res.end('<p>Connected</p>')
 });
@@ -56,6 +57,17 @@ const server=http.createServer((req,res)=>{
   assert.ok(Date.now()-idleStart>=16500);
   assert.equal(posts,1);
   console.log('Cold gateway kept the emergency call link and allowed one delayed final attempt');
+  if (process.env.TEST_SLOW_WAKE==='1') {
+    count=0;mode='slowWake';
+    const wake=Date.now();
+    await page.goto(url,{waitUntil:'commit'});
+    await call.waitFor({timeout:4500});
+    assert.equal(await call.getAttribute('href'),'tel:112');
+    await page.getByText('Service is back').waitFor({timeout:58000});
+    assert.equal(count,1);
+    assert.equal(posts,1);
+    console.log('Recovered after a long first response in',Date.now()-wake,'ms');
+  }
   count=0;mode='outage';
   const failed=await page.goto(url);
   assert.ok(failed.fromServiceWorker());await page.getByText(/Still unable/).waitFor();assert.equal(count,3);

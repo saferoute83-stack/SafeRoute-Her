@@ -94,7 +94,7 @@ async function homeOrHelp(request) {
   const navigation = new AbortController();
   const stop = () => navigation.abort();
   request.signal.addEventListener('abort',stop,{once:true});
-  const deadline = setTimeout(stop,35000);
+  const deadline = setTimeout(stop,75000);
   const pending = openHome(request,navigation.signal).finally(()=>{
     clearTimeout(deadline);
     request.signal.removeEventListener('abort',stop);

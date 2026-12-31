@@ -298,7 +298,7 @@ const appShellHeaders = { 'Cross-Origin-Opener-Policy': 'same-origin-allow-popup
 // immutably for a year, which removes a round-trip on every repeat visit. The
 // app shell (index.html) must never be cached, or clients would keep booting an
 // old bundle after a deploy.
-app.use(express.static(clientDist, {
+const serveWebAsset = express.static(clientDist, {
   setHeaders(res, file) {
     if (file === appShell) {
       res.set(appShellHeaders);
@@ -307,7 +307,13 @@ app.use(express.static(clientDist, {
       res.set('Cache-Control', 'public, max-age=31536000, immutable');
     }
   }
-}));
+});
+// Health, location and unknown API paths must never wait for filesystem
+// metadata on the same worker pool that processes password checks.
+app.use((req, res, next) => {
+  if (/^\/api(?:\/|$)/i.test(req.path)) return next();
+  return serveWebAsset(req, res, next);
+});
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

@@ -6,3 +6,9 @@ server/src/osm/data/prepared/
 
 # Generated entry point for the production container
 server/src/release.mjs
+
+# Local database exports and checksums
+backups/
+*.dump
+*.dump.gpg
+*.dump.gpg.sha256
