@@ -51,6 +51,7 @@ const server=http.createServer((req,res)=>{
   const idleStart=Date.now();
   await page.goto(url,{waitUntil:'commit'});
   await call.waitFor({timeout:4500});
+  console.log('Call link available after confirmed idle response in',Date.now()-idleStart,'ms');
   assert.equal(await call.getAttribute('href'),'tel:112');
   await page.getByText('Service is back').waitFor({timeout:24000});
   assert.equal(count,3);

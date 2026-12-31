@@ -77,7 +77,12 @@ export async function suggestPlaces(query: string, near: Point | undefined, sign
         body:JSON.stringify({q:query,lat:+near[0].toFixed(2),lng:+near[1].toFixed(2)})});
       if (response.ok) {
         const rows = (await response.json())?.results;
-        if (!signal.aborted && Array.isArray(rows) && rows.length) return rows as PlaceSuggestion[];
+        if (!signal.aborted && Array.isArray(rows)) {
+          const valid = rows.filter(place => typeof place?.name === 'string' && place.name.trim() &&
+            typeof place.detail === 'string' && Array.isArray(place.coords) && place.coords.length === 2 &&
+            place.coords.every(Number.isFinite) && Math.abs(place.coords[0])<=90 && Math.abs(place.coords[1])<=180);
+          if (valid.length) return valid.slice(0,5) as PlaceSuggestion[];
+        }
       }
     } catch { /* Try Photon while the query is current. */ }
     finally {

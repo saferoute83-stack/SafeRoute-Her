@@ -42,7 +42,7 @@ function waitForRetry(ms, signal) {
   });
 }
 
-async function openHome(request, signal) {
+async function openHome(request, signal, onWake) {
   const start = performance.now();
   let waking = false;
   for (let attempt=0; attempt<3 && !signal.aborted; attempt++) {
@@ -57,7 +57,10 @@ async function openHome(request, signal) {
     try {
       const response = await fetch(request,{signal});
       if (![502,503,504].includes(response.status)) return response;
-      if (response.headers.get('x-render-routing')==='no-deploy') waking=true;
+      if (response.headers.get('x-render-routing')==='no-deploy') {
+        waking=true;
+        onWake();
+      }
       void response.body?.cancel().catch(()=>{});
     } catch { /* connectivity can return during a cold start */ }
     if (self.navigator.onLine === false) break;
@@ -95,12 +98,16 @@ async function homeOrHelp(request) {
   const stop = () => navigation.abort();
   request.signal.addEventListener('abort',stop,{once:true});
   const deadline = setTimeout(stop,75000);
-  const pending = openHome(request,navigation.signal).finally(()=>{
+  // Once the gateway confirms an idle service, show the emergency call
+  // link immediately instead of waiting for the usual slow response timer.
+  let showHelp;
+  const waking = new Promise(resolve => { showHelp = () => resolve(null); });
+  const pending = openHome(request,navigation.signal,showHelp).finally(()=>{
     clearTimeout(deadline);
     request.signal.removeEventListener('abort',stop);
   });
   let timer;
-  const first = await Promise.race([pending,
+  const first = await Promise.race([pending,waking,
     new Promise(resolve => { timer=setTimeout(()=>resolve(null),1400); })]);
   clearTimeout(timer);
   if (first) return first;

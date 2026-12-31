@@ -42,7 +42,9 @@ async function exercise(browser, mobile) {
       const payload = route.request().postDataJSON();
       assert.equal(route.request().method(),'POST');
       assert.equal(q,null);
-      const results = payload.q === 'local metro' ? [{name:'Local Metro Station',detail:'Metro',coords:[13.1,80.2]}] : [];
+      const results = payload.q === 'local metro' ? [null,
+        {name:'Invalid',detail:'Metro',coords:[132,80]},
+        {name:'Local Metro Station',detail:'Metro',coords:[13.1,80.2]}] : [];
       return route.fulfill({json:{success:true,results}});
     }
     if (url.pathname === '/api/geo/search') {
@@ -108,6 +110,7 @@ async function exercise(browser, mobile) {
     await page.getByText(/No matching places/).waitFor({ state: 'hidden' });
     await end.fill('local metro');
     await page.getByRole('option',{name:/Local Metro Station/}).waitFor();
+    assert.equal(await options.count(),1);
     assert.ok(!queries.some(query=>query.q==='local metro'),'Local results avoid third-party keystrokes');
     await end.fill('closed');
     await page.getByText(/Suggestions unavailable/).waitFor();
