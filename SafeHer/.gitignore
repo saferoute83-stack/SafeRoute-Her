@@ -12,3 +12,5 @@ backups/
 *.dump
 *.dump.gpg
 *.dump.gpg.sha256
+
+client/web-pack.json

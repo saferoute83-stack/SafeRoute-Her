@@ -12,6 +12,8 @@ COPY client/ ./
 # Same-origin web build (no VITE_API_BASE/VITE_SOCKET_URL needed — the server
 # serves this bundle, so relative "/api" and same-origin sockets are correct).
 RUN npm run build
+COPY scripts/pack-web.mjs /app/scripts/pack-web.mjs
+RUN node /app/scripts/pack-web.mjs
 
 # Install the exact production dependency tree on the runtime platform.
 FROM node:22-alpine AS production-deps
@@ -35,6 +37,8 @@ COPY --from=server-build /app/server/src/release.mjs ./server/src/release.mjs
 RUN node server/src/osm/prepare.js
 ENV PREPARED_MAPS=1
 COPY --from=client /app/client/dist ./client/dist
+COPY --from=client /app/client/web-pack.json ./client/web-pack.json
+ENV PRECOMPRESSED_WEB=1
 
 ENV NODE_ENV=production
 ENV PORT=5000

@@ -7,9 +7,10 @@ const {setTimeout: delay} = require('node:timers/promises');
 const port = Number(process.env.LOCAL_SMOKE_PORT || 5394);
 const base = 'http://127.0.0.1:' + port;
 const bundled = process.argv.includes('--bundle');
+if (bundled) require('node:child_process').execFileSync(process.execPath,[path.join(__dirname,'../scripts/pack-web.mjs')]);
 const entry = bundled ? 'release.mjs' : 'index.js';
 const child = spawn(process.execPath,[path.resolve(__dirname,'../server/src',entry)], {
-  env:{ PATH:process.env.PATH, PREPARED_MAPS:bundled ? '1' : '0', NODE_ENV:'test', PORT:String(port), APP_BASE_URL:base,
+  env:{ PATH:process.env.PATH, PRECOMPRESSED_WEB:bundled ? '1' : '0', PREPARED_MAPS:bundled ? '1' : '0', NODE_ENV:'test', PORT:String(port), APP_BASE_URL:base,
     SUPABASE_URL:'',SUPABASE_ANON_KEY:'',SUPABASE_SERVICE_ROLE_KEY:'',GOOGLE_CLIENT_ID:'',
     SMTP_HOST:'',SMTP_USER:'',SMTP_PASS:'',JWT_SECRET:randomUUID(),RENDER_GIT_COMMIT:'smoke' },
   stdio:'ignore'
@@ -66,7 +67,31 @@ async function exercise(){
   const entry=await fetch(base+'/');
   assert.equal(entry.status,200);
   assert.match(entry.headers.get('cache-control')||'',/no-cache/);
-  assert.match(await entry.text(),/SafeHer Route/);
+  const html = await entry.text();
+  assert.match(html,/SafeHer Route/);
+  if (bundled) {
+    for (const ext of ['js','css']) {
+      const url = html.match(new RegExp('/assets/index-[\\w-]+\\.'+ext))[0];
+      const expected = require('node:fs').readFileSync(path.join(__dirname,'../client/dist',url));
+      for (const encoding of ['gzip','br','identity']) {
+        const response = await fetch(base+url,{headers:{'Accept-Encoding':encoding}});
+        assert.equal(response.status,200);
+        assert.equal(response.headers.get('content-encoding'),encoding==='identity'?null:encoding);
+        assert.match(response.headers.get('content-type'),ext==='js'?/javascript/:/text\/css/);
+        assert.match(response.headers.get('cache-control'),/immutable/);
+        assert.match(response.headers.get('vary'),/Accept-Encoding/i);
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()),expected);
+      }
+      const head = await fetch(base+url,{method:'HEAD',headers:{'Accept-Encoding':'br;q=0, gzip'}});
+      assert.equal(head.headers.get('content-encoding'),'gzip');
+      assert.equal((await head.arrayBuffer()).byteLength,0);
+    }
+    for (const route of ['/recover.js','/verify-email','/api/health','/assets/missing-12345678.js']) {
+      const response = await fetch(base+route);
+      assert.doesNotMatch(response.headers.get('cache-control')||'',/immutable/);
+    }
+    console.log('Packed JS and CSS match source bytes for Brotli, gzip and identity');
+  }
   await checkTrackerTransport();
   const p={full_name:'Browser fixture',email:'test1@example.invalid',gender:'woman',date_of_birth:'1994-03-05',phone:'+12025550101',password:'Example7!'};
   for(const patch of [{phone:'123'},{date_of_birth:'2020-02-31'},{gender:'invalid'},{password:'short'}])

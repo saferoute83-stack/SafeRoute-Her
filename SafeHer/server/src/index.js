@@ -3,6 +3,7 @@ import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import compression from 'compression';
+import { packedAssets } from "./web-assets.js";
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { installSharingLimits } from './sharing-limits.js';
@@ -173,6 +174,7 @@ app.use(['/api', '/t', '/verify-email', '/confirm-email-change', '/reset-passwor
 // later response.
 app.use(compression());
 app.use(cors({ origin: corsOrigin }));
+if (process.env.PRECOMPRESSED_WEB === "1") app.use(packedAssets(path.dirname(clientDist)));
 app.use(express.json({ limit: '1mb' }));
 
 // Rate limiting: a general API limiter plus a stricter limiter for auth routes
