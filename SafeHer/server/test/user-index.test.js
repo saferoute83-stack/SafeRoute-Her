@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.NODE_ENV = 'test';
+process.env.SUPABASE_URL = process.env.SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_ANON_KEY = '';
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'user-index-test-secret';
 
 const { db, memoryStore } = await import('../src/supabase.js');
@@ -66,9 +67,7 @@ test('account deletion drops the user from both indexes (no stale hit)', async (
 });
 
 test('getAuthUser self-heals when a user is inserted without touching the index', async () => {
-  // Simulate an insertion path that bypasses indexUser(). The index must fall
-  // back to a scan and repair itself rather than fail the lookup — so a missed
-  // instrumentation site can never become a failed-auth bug.
+  // A previously unobserved change to the array must trigger a rebuild.
   const id = `user-selfheal-${Date.now()}`;
   const email = uniqueEmail('d');
   memoryStore.users.unshift({
@@ -82,4 +81,47 @@ test('getAuthUser self-heals when a user is inserted without touching the index'
 
   // Clean up so other tests see a tidy store.
   memoryStore.users = memoryStore.users.filter(u => u.id !== id);
+  assert.equal(db.getAuthUser(id), undefined);
+});
+
+
+test('a same-size replacement cannot return the previous identity', () => {
+  const snapshot = memoryStore.users;
+  try {
+    memoryStore.users = [{id:'first',email:'first@example.invalid'}];
+    assert.equal(db.getAuthUser('first').id,'first');
+    memoryStore.users = [{id:'second',email:'second@example.invalid'}];
+    assert.equal(db.getAuthUser('first'),undefined);
+    assert.equal(db.getAuthUser('second').id,'second');
+    memoryStore.users[0] = {id:'third',email:'third@example.invalid'};
+    assert.equal(db.getAuthUser('second'),undefined);
+    assert.equal(db.getAuthUser('third').id,'third');
+  } finally {
+    memoryStore.users = snapshot;
+  }
+});
+
+test('verified email changes retire previous keys across prepends and deletion', async () => {
+  const old = uniqueEmail('old'), next = uniqueEmail('next');
+  const owner = await db.registerUser({...base,email:old});
+  const other = await db.registerUser({...base,email:uniqueEmail('other')});
+  const request = await db.createEmailChangeToken(owner.id,next);
+  assert.ok((await db.confirmEmailChange(request.token)).ok);
+  await assert.rejects(db.loginUser(old,base.password), /invalid email/i);
+  assert.equal((await db.loginUser(next,base.password)).user.id,owner.id);
+  assert.equal(db.getAuthUser(owner.id).token_version,1);
+  await db.deleteAccount(other.id);
+  assert.equal(db.getAuthUser(owner.id).email,next);
+  assert.equal((await db.registerUser({...base,email:old})).email,old);
+});
+
+test('Google account lookup remains bound to the original subject across prepends',async()=>{
+  const email=uniqueEmail('google');
+  const identity={email,google_sub:'synthetic-subject',full_name:'Fixture'};
+  const first=await db.loginWithGoogle(identity);
+  await db.registerUser({...base,email:uniqueEmail('extra')});
+  const again=await db.loginWithGoogle(identity);
+  assert.equal(again.user.id,first.user.id);
+  await assert.rejects(db.loginWithGoogle({...identity,google_sub:'other-subject'}),/already has/i);
+  await assert.rejects(db.loginWithGoogle({...identity,email:uniqueEmail('changed')}),/has changed/i);
 });
