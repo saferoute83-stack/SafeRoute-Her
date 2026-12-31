@@ -300,6 +300,28 @@ test('old or duplicate browser fixes and unknown accuracy cannot trigger arrival
   assert.equal(s.active,true);
 });
 
+test('uncertain sharing fixes cannot publish a new position or cause an early arrival', () => {
+  const dest = {lat:13,lng:80}, id = 'uncertainty';
+  const s = db.createShareSession(id,{destination:dest});
+  const t = Date.now()-2000;
+  const update = patch => db.updateShareLocation(s.token,id,{...dest,timestamp:t,accuracy:8,...patch});
+  for (const accuracy of [undefined,0,45.1,500]) {
+    assert.equal(update({accuracy}).status,'bad_fix');
+  }
+  assert.equal(s.current,null);
+  // The point is about 100 m away, but its accuracy circle extends past 120 m.
+  assert.equal(update({lat:13.0009,accuracy:40}).arrivalStreak,0);
+  assert.equal(update({}).status,'bad_fix');
+  assert.equal(s.history.length,1);
+  assert.equal(update({timestamp:t+1}).arrivalStreak,1);
+  assert.equal(update({timestamp:t+2,accuracy:600}).status,'bad_fix');
+  assert.equal(s.current.measuredAt,t+1);
+  assert.equal(s.history.length,2);
+  s.current.measuredAt = t-31000;
+  assert.equal(update({timestamp:t+3}).arrivalStreak,1);
+  assert.equal(s.active,true);
+});
+
 test('only the owner can recover a list of open links, without coordinates or receipt codes', () => {
   const id = 'recover-owner';
   const s = db.createShareSession(id,{contactIds:['friend']});

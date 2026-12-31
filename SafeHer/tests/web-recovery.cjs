@@ -6,7 +6,7 @@ assert.ok(['localhost','127.0.0.1'].includes(base.hostname));
 async function run(browser) {
   const page = await browser.newPage({viewport:{width:1366,height:860}, reducedMotion:'reduce'});
   page.setDefaultTimeout(15000);
-  let contacts = 0, creates = 0, tiles = false, facilities = [], externalMessages=0;
+  let contacts = 0, creates = 0, tiles = false, facilities = [], externalMessages=0, updates=0;
   const errors = [];
   page.on('pageerror',e=>errors.push(e.name));
   await page.addInitScript(()=>{
@@ -23,7 +23,7 @@ async function run(browser) {
     };
     window.change = next => { permission.state=mode=next; permission.dispatchEvent(new Event('change')); };
     window.gps = next => { mode=next; };
-    window.move = lat => watch?.({timestamp:Date.now(),coords:{latitude:lat,longitude:80.22229,accuracy:7}});
+    window.move = (lat,accuracy=7) => watch?.({timestamp:Date.now(),coords:{latitude:lat,longitude:80.22229,accuracy}});
     Object.defineProperty(navigator,'geolocation',{value:{
       getCurrentPosition(cb,fail) {
         if (['timeout','denied','off'].includes(mode)) return fail({code:{denied:1,off:2,timeout:3}[mode]});
@@ -68,7 +68,7 @@ async function run(browser) {
       Object.assign(json,{token,trackingUrl:base.origin+'/t/'+token,expiresAt:Date.now()+60000,drill:false,
         receipts:body.contactIds.map(contactId=>({contactId,code:contactId.repeat(48)}))});
     }
-    if(p.endsWith('/location'))json.active=true;
+    if(p.endsWith('/location')){ updates++; json.active=true; }
     if(p.endsWith('/stop'))json.confirmed=true;
     return route.fulfill({json});
   });
@@ -137,7 +137,16 @@ async function run(browser) {
   await button('Recenter current location').click();
   await see(/GPS ±7 m/);
   await page.getByRole('navigation',{name:'Main'}).getByRole('button',{name:'SOS',exact:true}).click();
+  await page.evaluate(()=>window.gps('weak'));
   await button('Share with All').click();
+  await see(/fresh, accurate location is unavailable/);
+  assert.equal(creates,0);
+  assert.equal(updates,0);
+  await page.evaluate(()=>window.gps('granted'));
+  await Promise.all([
+    page.waitForResponse(r=>r.url().endsWith('/api/share') && r.status()===502),
+    button('Share with All').click()
+  ]);
   await page.locator('[data-delivery=failed]').first().waitFor();
   assert.equal(creates,1);
   assert.equal(await page.locator('a[href^="https://wa.me"]').count(),0);
@@ -145,6 +154,14 @@ async function run(browser) {
   const links=page.getByRole('link',{name:/Open WhatsApp for Person/});
   await links.nth(1).waitFor();
   assert.equal(await links.count(),2);
+  assert.equal(updates,1);
+  await page.evaluate(()=>window.move(13.12349,500));
+  await see(/Location updates paused/);
+  assert.equal(await links.count(),0);
+  assert.equal(updates,1);
+  await button('Retry GPS').click();
+  await links.nth(1).waitFor();
+  assert.equal(updates,2);
   assert.equal(await page.locator('[data-delivery=failed]').count(),0);
   await links.first().click();
   await button('WhatsApp opened').click();

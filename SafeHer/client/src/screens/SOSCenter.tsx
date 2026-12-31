@@ -1,4 +1,4 @@
-import {readFix, MAX_FIX_AGE} from '../services/gps';
+import {shareFix, MAX_FIX_AGE, MAX_SHARE_CAPTURE_AGE} from '../services/gps';
 import React, { useEffect, useRef, useState } from 'react';
 import { Ambulance, MapPin, PhoneCall, Share2, Siren, UsersRound } from 'lucide-react';
 import { useCheckInReminders } from '../hooks/useCheckInReminders';
@@ -85,16 +85,16 @@ function buildSmsBody(trackingUrl: string): string {
 
 // Get a single GPS fix, with friendly errors for the two common failures
 // (permission denied, GPS unavailable). Resolves { lat, lng, accuracy }.
-function getGpsOnce(): Promise<NonNullable<ReturnType<typeof readFix>>> {
+function getGpsOnce(): Promise<NonNullable<ReturnType<typeof shareFix>>> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       return reject(new Error('Location is not supported on this device/browser.'));
     }
     navigator.geolocation.getCurrentPosition(
       pos => {
-        const fix = readFix(pos);
-        if (!fix || !fix.accuracy || Date.now() - fix.timestamp > 10000) {
-          reject(new Error('Fresh location unavailable. Try again or message without location.'));
+        const fix = shareFix(pos);
+        if (!fix) {
+          reject(new Error('A fresh, accurate location is unavailable. Try again or message without location.'));
         } else resolve(fix);
       },
       (err) => {
@@ -228,6 +228,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     let sending = false;
     let lastPost = Date.now();
     let accepted = firstTime;
+    let interrupted = false;
     let timer: number | undefined;
     let latest: GeolocationPosition | null = null;
     let controller: AbortController | undefined;
@@ -239,12 +240,13 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       if (stopped || sending || !latest) return;
       const fix = latest;
       latest = null;
-      const point = readFix(fix);
-      if (!point?.accuracy || point.timestamp <= accepted || !navigator.onLine) {
+      const point = shareFix(fix);
+      if (!point || point.timestamp <= accepted || !navigator.onLine) {
         if (!point || !navigator.onLine) setPaused(true);
         return;
       }
       sending = true;
+      interrupted = false;
       lastPost = Date.now();
       controller = new AbortController();
       const timeout = window.setTimeout(() => controller?.abort(), 10000);
@@ -266,12 +268,12 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
           return;
         }
         accepted = point.timestamp;
-        setPaused(!navigator.onLine);
+        setPaused(interrupted || !navigator.onLine || Date.now() - accepted >= MAX_FIX_AGE);
         setUpdated(new Date(accepted));
         if (result.arrivalStreak && !arrivalHintShownRef.current) showToast('Checking for arrival before sharing stops.');
         arrivalHintShownRef.current = Boolean(result.arrivalStreak);
       } catch {
-        if (!stopped && !controller.signal.aborted) latest ??= fix;
+        if (!stopped && !interrupted && !controller.signal.aborted && shareFix(fix)) latest ??= fix;
         if (!stopped) setPaused(true);
       } finally {
         clearTimeout(timeout);
@@ -280,7 +282,14 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       }
     }
     // A disconnected browser or a silent watch cannot report live sharing.
-    const offline = () => { latest = null; controller?.abort(); setPaused(true); };
+    const offline = () => {
+      if (stopped) return;
+      interrupted = true;
+      latest = null;
+      clearTimeout(timer);
+      controller?.abort();
+      setPaused(true);
+    };
     const refresh = () => {
       if (stopped || sending || document.hidden || !navigator.onLine || Date.now()-accepted < 20000) return;
       navigator.geolocation.getCurrentPosition(receive, () => {
@@ -288,7 +297,14 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       }, {enableHighAccuracy:true,timeout:9000,maximumAge:0});
     };
     function receive(pos:GeolocationPosition) {
-      if (stopped || !readFix(pos) || pos.timestamp <= (latest?.timestamp ?? accepted)) return;
+      if (stopped || pos.timestamp <= (latest?.timestamp ?? accepted)) return;
+      if (!shareFix(pos) || !navigator.onLine) {
+        interrupted = true;
+        latest = null;
+        clearTimeout(timer);
+        setPaused(true);
+        return;
+      }
       latest = pos;
       if (!sending) schedule(Math.max(0, 4000 - (Date.now() - lastPost)));
     }
@@ -308,13 +324,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
     };
     watchIdRef.current = navigator.geolocation.watchPosition(
       receive,
-      () => {
-        if (stopped) return;
-        latest = null;
-        clearTimeout(timer);
-        controller?.abort();
-        setPaused(true);
-      },
+      offline,
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
     );
   }
@@ -353,7 +363,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
       if (practice) { setDelivery({}); setQueue(null); }
       if (session.recipients.some(c => !session.receipts?.some(r =>
           r.contactId === String(c.id) && /^[a-f0-9]{48}$/.test(r.code)))) throw Error();
-      if (Date.now()-fix.timestamp >= MAX_FIX_AGE) throw Error();
+      if (Date.now()-fix.timestamp >= MAX_SHARE_CAPTURE_AGE || !navigator.onLine) throw Error();
       const result = await api.updateShareLocation(session.token, fix);
       if (result.status === 'stop_unconfirmed') {
         stopWatching();
@@ -364,6 +374,7 @@ export const SOSCenter: React.FC<SOSCenterProps> = ({
         finishSharing();
         throw new Error();
       }
+      if (Date.now()-fix.timestamp >= MAX_FIX_AGE) throw Error();
     } catch {
       if (!share) {
         try { await api.stopShare(session.token); }

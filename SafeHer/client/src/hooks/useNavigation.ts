@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Origin } from '../useDeviceLocation';
 import type { RouteOption, RouteResult, TravelMode } from '../types';
 import { api } from '../services/api';
+import { MAX_GUIDANCE_ERROR_M } from '../services/gps';
 import { computeNavState, formatDistance } from '../services/navEngine';
 
 interface NavigationInput {
@@ -30,7 +31,7 @@ export function useNavigation({route, mode, destination, origin, locationNotice,
 
   const problem = locationNotice || (origin?.source !== 'device' ? 'Preview from selected start' :
     !time || expired === time || Date.now() - time > 30000 ? 'Waiting for a fresh GPS fix' :
-    !origin.accuracy || origin.accuracy > 45 ? 'GPS accuracy is too low for guidance' : '');
+    !origin.accuracy || origin.accuracy > MAX_GUIDANCE_ERROR_M ? 'GPS accuracy is too low for guidance' : '');
   const path = useMemo(() => ({
     coordinates: route.coordinates, distanceKm: route.distance_km, durationMin: route.duration_min,
     steps: (route.steps ?? []).map(step => ({ ...step, distanceM: step.distance_m }))
@@ -101,7 +102,7 @@ export function useNavigation({route, mode, destination, origin, locationNotice,
       const before = last.current.misses;
       for (const fix of origin?.previousFixes ?? []) {
         if (fix.timestamp <= last.current.timestamp) continue;
-        const accurate = fix.accuracy && fix.accuracy <= 45 && Date.now() - fix.timestamp <= 30000;
+        const accurate = fix.accuracy && fix.accuracy <= MAX_GUIDANCE_ERROR_M && Date.now() - fix.timestamp < 30000;
         last.current.misses = accurate && computeNavState(path, fix.coords).offRoute
           ? last.current.misses + 1 : 0;
       }

@@ -269,6 +269,7 @@ export const memoryStore = {
 // Sharing tuning constants.
 export const SHARE_EXPIRY_HOURS = 2;        // a live link is valid for 2 hours
 export const SHARE_ARRIVAL_KM = 0.12;       // ~120 m counts as "near the destination"
+const SHARE_GPS_LIMIT_M = 45; // Same limit as web turn guidance.
 export const SHARE_HISTORY_MAX = 500;       // cap stored points per session
 export const SHARE_PURGE_HOURS = 24;        // delete ended/old sessions after 24h
 // Arrival is only declared after this many CONSECUTIVE fixes land within the
@@ -876,12 +877,19 @@ export const db = {
     // A browser can repeat a cached reading after reconnecting or retrying.
     // Don't count the same measurement twice toward arrival. Older clients
     // without capture time still use server time for compatibility.
+    if (accuracy > SHARE_GPS_LIMIT_M || (timestamp != null && !(accuracy > 0))) {
+      return {ok:false,status:'bad_fix',session,arrivalStreak:session.arrivalStreak || 0};
+    }
+    const previousTime = session.current?.measuredAt;
     if (timestamp != null) {
       if (!Number.isFinite(timestamp) || timestamp > Date.now()+10000 ||
           Date.now()-timestamp >= 30000 || timestamp < (session.current?.measuredAt ?? 0)) {
         return {ok:false,status:'bad_fix',session};
       }
-      if (timestamp === session.current?.measuredAt && session._lastPersistedAt) {
+      if (timestamp === previousTime && (lat !== session.current.lat || lng !== session.current.lng)) {
+        return {ok:false,status:'bad_fix',session};
+      }
+      if (timestamp === previousTime && session._lastPersistedAt) {
         return {ok:true,status:'ok',session,arrived:false,arrivalStreak:session.arrivalStreak,
           drill:session.drill,notifyOnArrival:session.notifyOnArrival};
       }
@@ -915,7 +923,12 @@ export const db = {
     let arrived = false;
     if (session.destination && !repeat) {
       const d = calculateDistanceKm(fix.lat, fix.lng, session.destination.lat, session.destination.lng);
-      const withinRadius = d <= SHARE_ARRIVAL_KM;
+      // Count a reading only if its entire error radius is inside the
+      // destination area. A long GPS outage breaks a confirmation sequence.
+      const withinRadius = d + fix.accuracy / 1000 <= SHARE_ARRIVAL_KM;
+      if (timestamp != null && (previousTime == null || timestamp - previousTime >= 30000)) {
+        session.arrivalStreak = 0;
+      }
       const accurateEnough = fix.accuracy > 0 && fix.accuracy <= SHARE_ARRIVAL_MAX_ACCURACY_M;
 
       if (accurateEnough) {
