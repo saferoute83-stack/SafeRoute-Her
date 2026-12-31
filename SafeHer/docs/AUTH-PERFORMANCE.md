@@ -49,3 +49,26 @@ contention. They do not establish a production speedup. GitHub Actions runs
 the same load scenario on separate hardware. Record its metrics independently.
 Retest with a representative CPU budget and an independent load generator
 before promising 100 concurrent users on the production tier.
+
+## Cycle 6 update — telemetry write off the auth critical path
+
+Every authentication response (login, register, Google sign-in, password
+reset/change, email verify/change) recorded an `activity_logs` entry via
+`db.addActivityLog`, which **awaited** its Supabase mirror insert. In production
+(Supabase configured) that put one Supabase round trip on the critical path of
+every auth response, for a best-effort telemetry row.
+
+`addActivityLog` now records the entry in the in-memory store synchronously (the
+admin activity view's source of truth, unchanged) and fires the Supabase mirror
+in the background (`mirror()` already swallows/logs its own errors, so there is
+no unhandled rejection). This matches the existing fire-and-forget pattern in
+`verification.js`. The admin **audit** trail (`addAuditLog`) stays awaited — it
+is a lower-volume integrity record, not on a latency-sensitive path.
+
+Honest scope: this is a **production** latency win (one fewer Render→Supabase
+round trip per auth response). It is a no-op in the in-memory k6 load test, where
+`mirror()` returns immediately with no Supabase configured, so the published k6
+percentiles are unchanged by it. The automatic libuv thread-pool enlargement that
+a previous cycle added was **not** reintroduced (it was removed after independent
+testing); bcrypt strength and all load-test thresholds are unchanged.
+Guarded by `test/activity-log-nonblocking.test.js`.

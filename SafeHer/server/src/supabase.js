@@ -1694,7 +1694,15 @@ export const db = {
     };
     memoryStore.activityLogs.unshift(newLog);
     if (memoryStore.activityLogs.length > LOG_MEMORY_MAX) memoryStore.activityLogs.length = LOG_MEMORY_MAX;
-    await mirror('addActivityLog', (s) => s.from('activity_logs').insert(newLog));
+    // Activity logs are best-effort telemetry: the in-memory store above is the
+    // source of truth for the admin view, and the Supabase copy is a durable
+    // mirror. Awaiting that insert put a Supabase round trip on the critical
+    // path of every auth response (login/register/Google/reset all log here),
+    // adding latency and a DB round trip in production for a non-critical write.
+    // Fire it in the background instead — mirror() already swallows and logs its
+    // own errors, so there is never an unhandled rejection. (The admin AUDIT
+    // trail, addAuditLog, stays awaited: it is a lower-volume integrity record.)
+    void mirror('addActivityLog', (s) => s.from('activity_logs').insert(newLog)).catch(() => {});
     return newLog;
   },
 
