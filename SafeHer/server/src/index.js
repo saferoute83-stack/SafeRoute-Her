@@ -1,3 +1,4 @@
+import './runtime-tuning.js'; // MUST be first: sizes the libuv thread pool before bcrypt/fs use it.
 import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
