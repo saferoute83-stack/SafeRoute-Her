@@ -2,6 +2,16 @@
 -- with the real schema + migrations + the retention-sweep proposal applied.
 \set ON_ERROR_STOP on
 
+begin;
+do $$
+begin
+  if current_database() <> 'recovered' or current_user <> 'fixture'
+      or inet_server_addr() is not null or current_setting('safeher.rehearsal',true) is distinct from 'on' then
+    raise exception 'Run only through the disposable verify-restore.sh rehearsal';
+  end if;
+end $$;
+set local plpgsql.check_asserts = on;
+
 -- ---- synthetic fixtures -----------------------------------------------------
 insert into public.users(id, full_name, email) values
   ('U1', 'User One', 'u1@test.local'),
@@ -12,6 +22,15 @@ insert into public.sos_events(id, user_name, lat, lng, user_id, created_at) valu
   ('sos-u1',    'User One', 13.01, 80.21, 'U1',  now()),
   ('sos-orphan','Legacy',   13.02, 80.22, null,  now() - interval '90 days'),
   ('sos-u2',    'User Two', 13.03, 80.23, 'U2',  now());
+
+update public.sos_events set status='RESOLVED', timestamp=created_at where id='sos-orphan';
+insert into public.sos_events(id, lat, lng, user_id, status, created_at, timestamp)
+  select 'sos-' || k, 0, 0, owner_id, state, now() - interval '90 days', observed from
+    (values ('active',null,'ACTIVE',now()-interval '90 days'),
+            ('unknown',null,'UNKNOWN',now()-interval '90 days'),
+            ('missing',null,'CLOSED',null),
+            ('recent',null,'RESOLVED',now()),
+            ('owned','U2','RESOLVED',now()-interval '90 days')) rows(k,owner_id,state,observed);
 
 -- activity_logs: one old (purge), one recent (keep)
 insert into public.activity_logs(id, timestamp, level, category, message) values
@@ -27,6 +46,15 @@ insert into public.audit_logs(id, admin_name, action, timestamp) values
 insert into public.live_sessions(id, user_name, current_lat, current_lng, expires_in_hours, updated_at) values
   ('ls-expired', 'Legacy', 13.0, 80.0, 2, now() - interval '5 hours'),
   ('ls-fresh',   'Legacy', 13.0, 80.0, 2, now());
+
+update public.live_sessions set is_active=false,created_at=updated_at where id='ls-expired';
+insert into public.live_sessions(id,current_lat,current_lng,is_active,expires_in_hours,created_at,updated_at)
+  select 'ls-' || k,0,0,active,hours,now()-interval '2 days',changed from
+    (values ('active',true,1,now()-interval '2 days'),
+            ('missing',false,null,now()-interval '2 days'),
+            ('invalid',false,-1,now()-interval '2 days'),
+            ('notime',false,2,null),
+            ('recent',false,24,now())) rows(k,active,hours,changed);
 
 -- ---- 1. account deletion cascade + survival gap -----------------------------
 do $$
@@ -64,6 +92,10 @@ begin
   assert exists(select 1 from public.sos_events where id = 'sos-u2'),       'owner-linked recent sos kept';
   assert exists(select 1 from public.live_sessions where id = 'ls-fresh'),  'fresh live_session kept';
   assert not exists(select 1 from public.live_sessions where id = 'ls-expired'),'expired live_session gone';
+  assert (select count(*) from public.live_sessions where id in ('ls-active','ls-missing','ls-invalid','ls-notime','ls-recent'))=5,
+    'active, recent and incomplete legacy sessions must survive';
+  assert (select count(*) from public.sos_events where id in ('sos-active','sos-owned','sos-unknown','sos-missing','sos-recent'))=5,
+    'linked, active, incomplete and recent emergency records must survive';
   raise notice 'PASS 2: retention sweep removed only aged/orphaned telemetry; live + recent preserved';
 end $$;
 
@@ -110,9 +142,25 @@ begin
   begin
     perform safeher_retention.purge_expired_records(0, 365, 30);
     assert false, 'a zero retention window must raise';
-  exception when others then
+  exception when invalid_parameter_value then
     raise notice 'PASS 6: invalid retention window rejected (%).', sqlerrm;
   end;
 end $$;
 
+do $$
+declare r record;
+begin
+  begin
+    perform safeher_retention.purge_expired_records(null,365,30);
+    assert false, 'null retention window must fail';
+  exception when invalid_parameter_value then null;
+  end;
+  insert into public.activity_logs(id,timestamp,message)
+    select 'bounded-'||i, now()-interval '1 year','test' from generate_series(1,501) i;
+  select * into r from safeher_retention.purge_expired_records();
+  assert r.activity_logs_deleted=500, 'first bounded batch';
+  select * into r from safeher_retention.purge_expired_records();
+  assert r.activity_logs_deleted=1, 'second bounded batch';
+end $$;
+rollback;
 select 'ALL RETENTION TESTS PASSED' as result;

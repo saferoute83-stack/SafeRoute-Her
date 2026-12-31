@@ -145,3 +145,10 @@ BEGIN
 END $$;
 SQL
 echo "Recovery rehearsal passed: encrypted backup, checksum, decrypt, restore, RLS, grants, integrity and deletion cascade on synthetic data."
+
+# Test the separate telemetry proposal only in this private, disposable cluster.
+sql -d recovered -f docs/migrations/retention-sweep.proposal.sql
+PGOPTIONS='-c safeher.rehearsal=on -c client_min_messages=warning' sql -d recovered -f docs/migrations/retention-sweep.test.sql
+sql -d recovered -f docs/migrations/retention-sweep.rollback.sql
+[[ $(sql -d recovered -Atc "select to_regprocedure('safeher_retention.purge_expired_records(integer,integer,integer)') is null and to_regclass('safeher_retention.expired_legacy_sessions') is null") == t ]]
+echo "Owner-only telemetry rehearsal and object rollback passed."

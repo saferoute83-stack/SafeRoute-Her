@@ -1,39 +1,7 @@
--- ============================================================================
--- PROPOSAL (NOT APPLIED TO PRODUCTION) — scheduled telemetry retention sweep
--- ============================================================================
--- Phase 4 of the backend production closure. REVIEW ARTIFACT: this work does NOT
--- run it against production. The operator (or Codex, as release owner) decides
--- whether and when to apply it and how often to call it.
---
--- Additive; installs nothing automatic and changes no data on load. It reuses
--- the private safeher_retention schema used by PR #10 (share_sessions) and the
--- account_links proposal, and defines DISTINCT objects — it does not touch their
--- tables. The operator owns the schema; never expose it through the Data API.
---
--- WHY — what account deletion does NOT reach (confirmed on isolated PostgreSQL,
--- see retention-sweep.test.sql):
---   * safeher_delete_account cascades a user's own rows (incl. user-linked
---     sos_events and account_links via ON DELETE CASCADE). That is correct.
---   * NOT reachable per-account, and otherwise unbounded:
---       - activity_logs  : no owner column; messages carry MASKED emails and
---                          opaque user ids. Short retention (default 90d).
---       - audit_logs     : admin trail (admin_id, target). Longer retention for
---                          audit integrity (default 365d).
---       - sos_events WHERE user_id IS NULL : legacy rows predating the user_id
---                          column; hold precise lat/lng; cannot cascade. Aged out
---                          on their own timer (default 30d). Owner-linked events
---                          are never touched here (guarded by user_id IS NULL).
---       - live_sessions  : legacy table, no owner link; its writer methods are
---                          unused today (production holds only the demo row), but
---                          any row past its own expires_in_hours is cleared so a
---                          future re-wiring cannot orphan location data.
---
--- Safety: invoker-only, search_path '', bounded 500-row batches with FOR UPDATE
--- SKIP LOCKED (safe to overlap/retry), revoked from EVERY Data-API role incl.
--- service_role (owner-run only). It deletes ONLY aged/orphaned telemetry — never
--- users, profiles, contacts, shares, personalization, or any owner-linked live
--- record. Fully reversible (retention-sweep.rollback.sql).
--- ============================================================================
+-- Review only. Production installation and execution require separate approval.
+-- This script installs preview views and an owner-run function, with no schedule.
+-- The proposed windows are policy choices. Rollback removes the objects only.
+-- Deletions require a prior backup to recover. Keep this schema private.
 begin;
 create schema if not exists safeher_retention;
 revoke all on schema safeher_retention from public, anon, authenticated, service_role;
@@ -45,9 +13,18 @@ create or replace view safeher_retention.expired_activity_logs with (security_in
 revoke all on safeher_retention.expired_activity_logs from public, anon, authenticated, service_role;
 
 create or replace view safeher_retention.orphan_sos_events with (security_invoker = true) as
-  select id, coalesce(created_at, timestamp) as at from public.sos_events
-  where user_id is null;
+  select id, greatest(created_at, timestamp) as at from public.sos_events
+  where user_id is null and upper(status) in ('RESOLVED','CANCELLED','CLOSED')
+    and created_at is not null and timestamp is not null;
 revoke all on safeher_retention.orphan_sos_events from public, anon, authenticated, service_role;
+
+-- Only sessions explicitly ended with a valid duration and known last activity.
+create or replace view safeher_retention.expired_legacy_sessions with (security_invoker = true) as
+  select id from public.live_sessions
+  where is_active is false and created_at is not null and updated_at is not null
+    and expires_in_hours > 0
+    and extract(epoch from (now() - greatest(created_at, updated_at))) > expires_in_hours::bigint * 3600;
+revoke all on safeher_retention.expired_legacy_sessions from public, anon, authenticated, service_role;
 
 -- Bounded, invoker-only maintenance. Deletes at most 500 rows per table per call
 -- (owner loops / schedules until counts reach zero). Returns the per-table counts
@@ -66,14 +43,15 @@ returns table(
 language plpgsql security invoker set search_path = '' as $$
 declare v_a bigint; v_au bigint; v_s bigint; v_l bigint;
 begin
-  if p_activity_log_days < 1 or p_audit_log_days < 1 or p_orphan_sos_days < 1 then
-    raise exception 'retention windows must be at least 1 day';
+  if p_activity_log_days is null or p_audit_log_days is null or p_orphan_sos_days is null
+     or p_activity_log_days < 1 or p_audit_log_days < 1 or p_orphan_sos_days < 1 then
+    raise exception 'retention windows must be at least 1 day' using errcode='22023';
   end if;
 
   with batch as materialized (
     select id from public.activity_logs
     where timestamp < now() - make_interval(days => p_activity_log_days)
-    order by timestamp limit 500 for update skip locked
+    order by timestamp, id limit 500 for update skip locked
   ), removed as (
     delete from public.activity_logs a using batch b where a.id = b.id returning 1
   ) select count(*) into v_a from removed;
@@ -81,7 +59,7 @@ begin
   with batch as materialized (
     select id from public.audit_logs
     where timestamp < now() - make_interval(days => p_audit_log_days)
-    order by timestamp limit 500 for update skip locked
+    order by timestamp, id limit 500 for update skip locked
   ), removed as (
     delete from public.audit_logs a using batch b where a.id = b.id returning 1
   ) select count(*) into v_au from removed;
@@ -89,20 +67,17 @@ begin
   -- Orphaned emergency events ONLY (user_id IS NULL). Owner-linked events are
   -- never touched here.
   with batch as materialized (
-    select id from public.sos_events
-    where user_id is null
-      and coalesce(created_at, timestamp) < now() - make_interval(days => p_orphan_sos_days)
-    order by coalesce(created_at, timestamp) limit 500 for update skip locked
+    select id from safeher_retention.orphan_sos_events
+    where at < now() - make_interval(days => p_orphan_sos_days)
+    order by at, id limit 500 for update skip locked
   ), removed as (
     delete from public.sos_events a using batch b where a.id = b.id returning 1
   ) select count(*) into v_s from removed;
 
   -- Legacy live_sessions past their own declared expiry.
   with batch as materialized (
-    select id from public.live_sessions
-    where coalesce(updated_at, created_at, now())
-          + make_interval(hours => coalesce(expires_in_hours, 2)) < now()
-    order by coalesce(updated_at, created_at) limit 500 for update skip locked
+    select id from safeher_retention.expired_legacy_sessions
+    order by id limit 500 for update skip locked
   ), removed as (
     delete from public.live_sessions a using batch b where a.id = b.id returning 1
   ) select count(*) into v_l from removed;
