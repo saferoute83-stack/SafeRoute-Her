@@ -12,19 +12,52 @@
 //                                everyone out. Must be a stable, strong secret.
 //   SUPABASE_URL               — persistence target; absent ⇒ in-memory only.
 //   SUPABASE_SERVICE_ROLE_KEY  — the only key that can read/write behind RLS.
-export function verifyProductionConfig(env = process.env) {
+//
+// `runtime` lets the caller pass the live mailer/verification state that this
+// pure env check cannot compute on its own (the mailer's transport decision
+// depends on several vars and a secure link origin). When omitted, checks that
+// need it stay silent rather than guess — a check only FAILS on a state we can
+// actually confirm, so this never produces a false alarm.
+export function verifyProductionConfig(env = process.env, runtime = {}) {
   const isProd = env.NODE_ENV === 'production';
   const checks = [];
 
   const present = (name) => typeof env[name] === 'string' && env[name].trim().length > 0;
 
   // JWT secret — the one that genuinely must be set in production.
+  const jwtSecret = typeof env.JWT_SECRET === 'string' ? env.JWT_SECRET.trim() : '';
   checks.push({
     name: 'JWT_SECRET',
-    ok: present('JWT_SECRET'),
+    ok: jwtSecret.length > 0,
     severity: 'critical',
     hint: 'Set a stable strong secret; otherwise every restart invalidates all sessions.'
   });
+  // Strength is advisory: a present-but-short secret still works, but a short
+  // secret is brute-forceable. Advisory items never fail the overall check.
+  if (jwtSecret.length > 0 && jwtSecret.length < 32) {
+    checks.push({
+      name: 'JWT_SECRET_STRENGTH',
+      ok: false,
+      severity: 'advisory',
+      hint: 'Use at least 32 characters of entropy for the JWT signing secret.'
+    });
+  }
+
+  // Mandatory email verification with no working mail transport would make every
+  // new registration impossible to complete (the register route returns 503).
+  // Flag it as critical, but ONLY when the caller tells us the mailer is off —
+  // never guess, so this cannot false-alarm when the mailer state is unknown.
+  const verificationOn = typeof runtime.verificationRequired === 'boolean'
+    ? runtime.verificationRequired
+    : env.REQUIRE_EMAIL_VERIFICATION === 'true';
+  if (verificationOn) {
+    checks.push({
+      name: 'REQUIRE_EMAIL_VERIFICATION',
+      ok: runtime.mailerConfigured !== false, // only fail on a confirmed-off mailer
+      severity: 'critical',
+      hint: 'Mandatory email verification is ON but no email transport is configured — new sign-ups cannot complete. Configure a mail provider or unset REQUIRE_EMAIL_VERIFICATION.'
+    });
+  }
 
   // Persistence. Missing Supabase is a WARNING, not fatal: the app runs on its
   // in-memory store, but production data would not survive a restart.
@@ -43,6 +76,7 @@ export function verifyProductionConfig(env = process.env) {
 
   const missingCritical = checks.filter(c => !c.ok && c.severity === 'critical');
   const missingWarnings = checks.filter(c => !c.ok && c.severity === 'warning');
+  const advisories = checks.filter(c => !c.ok && c.severity === 'advisory');
 
   return {
     isProd,
@@ -50,7 +84,8 @@ export function verifyProductionConfig(env = process.env) {
     ok: !isProd || missingCritical.length === 0,
     checks,
     missingCritical: missingCritical.map(c => c.name),
-    missingWarnings: missingWarnings.map(c => c.name)
+    missingWarnings: missingWarnings.map(c => c.name),
+    advisories: advisories.map(c => c.name)
   };
 }
 
@@ -63,7 +98,9 @@ export function logConfigReport(report, logger = console) {
   }
   for (const c of report.checks) {
     if (c.ok) continue;
-    const line = `[SafeHer Config] ${c.severity === 'critical' ? 'MISSING (critical)' : 'missing'}: ${c.name} — ${c.hint}`;
+    const label = c.severity === 'critical' ? 'MISSING (critical)'
+      : c.severity === 'advisory' ? 'advisory' : 'missing';
+    const line = `[SafeHer Config] ${label}: ${c.name} — ${c.hint}`;
     if (c.severity === 'critical') logger.error(line);
     else logger.warn(line);
   }
