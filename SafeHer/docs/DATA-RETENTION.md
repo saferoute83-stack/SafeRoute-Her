@@ -106,3 +106,19 @@ execution and scheduling each require explicit approval. No schedule is created.
 Check the counts returned by each batch. A zero count can also mean rows were
 locked. The rollback script removes the proposed objects, leaving the private
 schema for other proposals. Recovering deleted records requires a backup.
+
+### Companion: retention-indexes.proposal.sql (review-only)
+
+`retention-sweep` scans `activity_logs.timestamp`, `audit_logs.timestamp` and the
+orphaned `sos_events` subset — none of which are indexed in the base schema, so
+each sweep call scans the whole telemetry table. `retention-indexes.proposal.sql`
+adds three additive, reversible indexes so those scans are index-backed:
+`activity_logs(timestamp, id)`, `audit_logs(timestamp, id)` and a **partial**
+`sos_events(created_at) WHERE user_id IS NULL` (kept tiny; it never competes with
+the owner index on the hot path). It changes no table, column, policy, grant or
+row. Apply it alongside the sweep for a maintenance window; on a populated table,
+prefer `CREATE INDEX CONCURRENTLY` (outside a transaction) to avoid locking.
+`retention-indexes.rollback.sql` drops only the three indexes. The synthetic
+rehearsal `retention-indexes.test.sql` proves the indexes exist, the SOS index is
+partial, each age-out scan uses its index, the sweep's results are unchanged, and
+rollback leaves the owner index intact; it refuses to run on a networked server.

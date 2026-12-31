@@ -12,6 +12,8 @@ import { fileURLToPath } from 'url';
 import { resolveMode, TRAVEL_MODES } from './osm/osrm.js';
 import { authenticate, requireAdmin } from './auth-middleware.js';
 import { verifyProductionConfig, logConfigReport } from './config-check.js';
+import { isMailerConfigured } from './mailer.js';
+import { verificationRequired } from './verification.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -441,7 +443,10 @@ async function restore() {
 }
 
 function start() {
-  logConfigReport(verifyProductionConfig());
+  logConfigReport(verifyProductionConfig(process.env, {
+    mailerConfigured: isMailerConfigured(),
+    verificationRequired: verificationRequired()
+  }));
   server.listen(PORT, () => {
     console.log(`[SafeHer Backend] Server running on http://localhost:${PORT}`);
     console.log(`[SafeHer Backend] Real-time WebSockets initialized.`);
