@@ -27,6 +27,9 @@ export function PlaceInput({
   const [composing, setComposing] = useState(false);
   const [active, setActive] = useState(-1);
   const [results, setResults] = useState<PlaceSuggestion[]>([]);
+  // Only reuse a successful prefix during this edit. Backspacing or a
+  // correction should not resend the same search to a provider.
+  const prefixes = useRef(new Map<string, {at:number; rows:PlaceSuggestion[]}>());
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const query = editing && !resolved && !composing && !disabled ? value.trim().replace(/\s+/g, ' ') : '';
   // Coarse bias keeps GPS jitter from continually restarting a search.
@@ -37,7 +40,15 @@ export function PlaceInput({
     setActive(-1);
     setResults([]);
     setStatus('idle');
+    if (!editing || resolved || disabled) prefixes.current.clear();
     if (query.length < 3) return;
+    const key = JSON.stringify([lat,lng,query]);
+    const hit = prefixes.current.get(key);
+    if (hit && performance.now()-hit.at < 30000) {
+      setResults(hit.rows);
+      setStatus('ready');
+      return;
+    }
 
     let cancelled = false;
     const controller = new AbortController();
@@ -46,7 +57,16 @@ export function PlaceInput({
       const timeout = window.setTimeout(() => controller.abort(), 6000);
       try {
         const places = await suggestPlaces(query, lat && lng ? [Number(lat), Number(lng)] : undefined, controller.signal);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          if (!cancelled) setStatus('error');
+          return;
+        }
+        if (places.length && query.length<=120) {
+          const cache = prefixes.current;
+          cache.delete(key);
+          if (cache.size >= 6) cache.delete(cache.keys().next().value!);
+          cache.set(key,{at:performance.now(),rows:places});
+        }
         setResults(places);
         setStatus('ready');
       } catch {
@@ -60,7 +80,7 @@ export function PlaceInput({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [query, lat, lng]);
+  }, [query, lat, lng, editing, resolved, disabled]);
 
   const open = query.length >= 3 && status !== 'idle';
   const expanded = open && results.length > 0;

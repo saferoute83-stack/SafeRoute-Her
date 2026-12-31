@@ -244,7 +244,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ sessionExpired, onSucces
     <div className="welcome-page">
       <div className="welcome-panel lg:grid-cols-[55%_45%] lg:items-center">
         <div className="relative lg:self-stretch">
-          <img src={welcome} alt="" width="1536" height="1024" className="auth-scene w-full" />
+          <img src={welcome} fetchPriority="high" decoding="async" alt="" width="1536" height="1024" className="auth-scene w-full" />
           <div className="auth-heading">
             <h1 className="text-[clamp(1.25rem,6vw,1.875rem)] lg:text-[clamp(2rem,min(3vw,6svh),4rem)] font-bold leading-tight tracking-tight text-slate-950">
               {signingIn ? 'Welcome to' : 'Join'}<br />

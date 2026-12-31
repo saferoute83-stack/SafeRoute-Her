@@ -76,6 +76,11 @@ async function exercise(browser, mobile) {
   assert.equal(await options.count(), 2, 'Invalid, duplicate and stale results are excluded');
   assert.deepEqual(queries.at(-1), { q: 'anna', limit: '8', lang: 'en', lat: '13.08', lon: '80.27' });
   assert.match(await options.nth(1).innerText(), /West/);
+  await end.fill('anna west');
+  await page.getByRole('option',{name:/Central Station/}).first().waitFor();
+  await end.fill('anna');
+  await options.nth(1).waitFor();
+  assert.equal(queries.filter(item=>item.q==='anna').length,1,'Backspace reuses the same prefix');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   if (mobile) {
     const bounds = await page.getByRole('listbox').boundingBox();

@@ -46,7 +46,8 @@ function Website() {
     };
   },[intro]);
   React.useEffect(()=>{
-    if (!intro || (navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData || !navigator.onLine) return;
+    const connection = (navigator as Navigator & {connection?:{saveData?:boolean; effectiveType?:string}}).connection;
+    if (!intro || connection?.saveData || /2g|3g/.test(connection?.effectiveType ?? '') || !navigator.onLine) return;
     const timer = window.setTimeout(()=>{
       void import('./App').catch(()=>{});
       void import('./screens/AuthScreen').catch(()=>{});
