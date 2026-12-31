@@ -56,6 +56,26 @@ END $$;
 SQL
 echo "Synthetic dump and restore passed for accounts, contacts, revoked shares, announcements, inbox, RLS and grants."
 
+# The retention proposal remains outside automatic deployment.
+for round in 1 2; do
+  sql -d recovered -f docs/migrations/share-retention.proposal.sql
+done
+sql -d recovered -f tests/share-retention-fixture.sql
+# An in-flight owner operation has precedence over an overlapping purge.
+sql -d recovered -c "insert into public.share_sessions(token,owner_id,active,updated_at,data)
+  values ('locked-fixture','owner',false,now()-interval '2 days','{}')"
+coproc share_lock { psql -X -qAt --set ON_ERROR_STOP=1 -d recovered; }
+locker_pid=$share_lock_PID
+echo "begin; select 'locked' from public.share_sessions where token='locked-fixture' for update;" >&"${share_lock[1]}"
+read -r -t 10 marker <&"${share_lock[0]}"
+[[ "$marker" == locked ]]
+[[ "$(PGOPTIONS='-c statement_timeout=5000' sql -At -d recovered -c 'select safeher_retention.purge_batch()')" == 0 ]]
+echo 'rollback;' >&"${share_lock[1]}"
+echo '\q' >&"${share_lock[1]}"
+wait "$locker_pid"
+[[ "$(sql -At -d recovered -c 'select safeher_retention.purge_batch()')" == 1 ]]
+echo 'Synthetic retention preview, role isolation, expiry, row locks, bounded batches and repeat cleanup passed.'
+
 # Review the proposed messaging migrations on the disposable target only.
 for round in 1 2; do
   sql -d recovered -f docs/migrations/messaging.sql
