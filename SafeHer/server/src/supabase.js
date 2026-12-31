@@ -343,6 +343,60 @@ export function normalizeDob(value) {
   return s;
 }
 
+// Store offsets from the end, not copies of account records. Prepending a
+// registration leaves every existing offset unchanged. A lookup always reads
+// the current row, including current suspension status and token version.
+const ids = new Map();
+const emails = new Map();
+const subjects = new Map();
+const emailKey = email => typeof email === 'string' ? email.trim().toLowerCase() : '';
+let indexedUsers, indexedLength;
+
+function addUserKeys(user, offset) {
+  ids.set(user.id, offset);
+  const email = emailKey(user.email);
+  if (email) emails.set(email, offset);
+  if (user.google_sub) subjects.set(user.google_sub, offset);
+}
+
+function rebuildUserIndex() {
+  ids.clear();
+  emails.clear();
+  subjects.clear();
+  indexedUsers = memoryStore.users;
+  indexedLength = indexedUsers.length;
+  // Match the original array's first-match order for legacy data.
+  for (let i = indexedLength - 1; i >= 0; i--) addUserKeys(indexedUsers[i], indexedLength - i);
+}
+
+function prependUser(user) {
+  const users = memoryStore.users;
+  const valid = users === indexedUsers && indexedLength === users.length;
+  users.unshift(user);
+  if (!valid) return rebuildUserIndex();
+  indexedLength++;
+  addUserKeys(user, indexedLength);
+}
+
+function lookupUser(index, key, field) {
+  if (!key) return undefined;
+  const users = memoryStore.users;
+  if (indexedUsers !== users || indexedLength !== users.length) rebuildUserIndex();
+  const offset = index.get(key);
+  if (!offset) return undefined;
+  const row = users[users.length - offset];
+  if ((field === 'email' ? emailKey(row.email) : row[field]) === key) return row;
+  // Defensive check for a row replaced in place. Never use an old key to
+  // select a different identity, even if the total row count is unchanged.
+  rebuildUserIndex();
+  const actual = index.get(key);
+  return actual ? users[users.length - actual] : undefined;
+}
+
+const userById = id => lookupUser(ids, id, 'id');
+const userByEmail = email => lookupUser(emails, emailKey(email), 'email');
+const userBySubject = sub => lookupUser(subjects, sub, 'google_sub');
+
 // Native bcrypt runs in the worker pool. Only accept a result if the same
 // identity and credentials are still current after the asynchronous check.
 async function matchesCurrentPassword(user, password) {
@@ -351,15 +405,14 @@ async function matchesCurrentPassword(user, password) {
   const email = user.email;
   return !!hash && typeof password === 'string' && await bcrypt.compare(password, hash) &&
     user.password_hash === hash && user.token_version === version && user.email === email &&
-    memoryStore.users.includes(user);
+    userById(user.id) === user;
 }
 
 // Insert only. A duplicate must never overwrite another account.
 async function persistUserRow(user) {
   // Repeat the identity check after asynchronous password work. Supabase
   // enforces these constraints again across processes at insert time.
-  if (memoryStore.users.some(u => u.email.toLowerCase() === user.email ||
-        (user.google_sub && u.google_sub === user.google_sub))) {
+  if (userByEmail(user.email) || userBySubject(user.google_sub)) {
     throw Error('An account with this email already exists.');
   }
   if (!supabase) {
@@ -400,7 +453,7 @@ async function persistUserRow(user) {
 // users' accounts, and leaves them free to add their own 5 contacts.
 const DEMO_SEED_USER_ID = initialProfile.id;
 
-function blankProfileFor(userId, u = memoryStore.users.find((x) => x.id === userId)) {
+function blankProfileFor(userId, u = userById(userId)) {
   return {
     ...initialProfile,          // preserve shape + neutral settings defaults
     id: userId,
@@ -450,7 +503,10 @@ async function saveAccountChanges(user, changes) {
   } else if (process.env.NODE_ENV === 'production') {
     throw new Error('Account storage unavailable.');
   }
+  // Email changes can also remove a Google subject. Never restore a
+  // deleted account from a late asynchronous update.
   Object.assign(user, changes);
+  if ('email' in changes || 'google_sub' in changes) rebuildUserIndex();
 }
 
 // Database Service Layer with unified interface
@@ -459,7 +515,7 @@ export const db = {
   // SAF-018: profile reads/writes are scoped to the authenticated userId.
   async getProfile(userId) {
     if (!userId) return null;
-    let account = memoryStore.users.find((u) => u.id === userId);
+    let account = userById(userId);
     if (!supabase) return account ? userProfileStore(userId) : null;
 
     // A valid session can arrive before startup has finished loading users.
@@ -490,7 +546,7 @@ export const db = {
     // must never be able to lift their own suspension by writing `status`.
     // The database requires email on INSERT. Use the verified account
     // address, never a value submitted to the profile editor.
-    const account = memoryStore.users.find(u => u.id === userId);
+    const account = userById(userId);
     const row = { id: userId, email: account?.email || current.email, updated_at: new Date().toISOString() };
     for (const field of ['full_name', 'phone', 'emergency_notes',
       'home_address', 'work_address', 'battery_level', 'settings']) {
@@ -982,7 +1038,7 @@ export const db = {
   },
 
   async updateUserStatus(userId, status) {
-    const user = memoryStore.users.find(u => u.id === userId);
+    const user = userById(userId);
     if (user) {
       const patch = { status };
       // Suspending also invalidates the user's active tokens immediately, so a
@@ -1004,7 +1060,7 @@ export const db = {
 
   async registerUser({ full_name, email, phone, password, date_of_birth, gender }) {
     const normEmail = (email || '').toLowerCase().trim();
-    const existing = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    const existing = userByEmail(normEmail);
     if (existing) {
       throw new Error('An account with this email already exists.');
     }
@@ -1032,14 +1088,14 @@ export const db = {
       last_active: new Date().toISOString()
     };
     await persistUserRow(newUser);
-    memoryStore.users.unshift(newUser);
+    prependUser(newUser);
     return sanitizeUser(newUser);
   },
 
   // Password sign-in never provisions accounts or accepts a trusted flag.
   async loginUser(email, password) {
     const normEmail = (email || '').toLowerCase().trim();
-    const user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    const user = userByEmail(normEmail);
     if (!user || !await matchesCurrentPassword(user, password)) {
       throw new Error('Invalid email or password.');
     }
@@ -1059,8 +1115,8 @@ export const db = {
   async loginWithGoogle({ email, full_name, google_sub }) {
     const normEmail = (email || '').toLowerCase().trim();
     if (!normEmail || typeof google_sub !== 'string' || !google_sub.trim()) throw Error('Incomplete Google identity.');
-    let user = memoryStore.users.find(u => u.google_sub === google_sub);
-    const byEmail = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    let user = userBySubject(google_sub);
+    const byEmail = userByEmail(normEmail);
     if (byEmail && byEmail !== user) {
       throw Error('This address already has a SafeHer account. Sign in with the original method or reset your password.');
     }
@@ -1087,7 +1143,7 @@ export const db = {
         last_active: new Date().toISOString()
       };
       await persistUserRow(user);
-      memoryStore.users.unshift(user);
+      prependUser(user);
     }
 
     if ((user.status || 'Active') === 'Suspended') {
@@ -1105,13 +1161,13 @@ export const db = {
   // Returns undefined when no such user is loaded. Synchronous by design so the
   // middleware stays synchronous.
   getAuthUser(userId) {
-    return memoryStore.users.find(u => u.id === userId);
+    return userById(userId);
   },
 
   // Invalidate every previously-issued token for a user by advancing their
   // token version (used after a password change/reset or "sign out everywhere").
   async bumpTokenVersion(userId) {
-    const user = memoryStore.users.find(u => u.id === userId);
+    const user = userById(userId);
     if (!user) return { ok: false, status: 'not_found' };
     await saveAccountChanges(user, { token_version: (user.token_version ?? 0) + 1 });
     return { ok: true, token_version: user.token_version, user: sanitizeUser(user) };
@@ -1121,7 +1177,7 @@ export const db = {
   // sets the new hash, and bumps the token version so other sessions sign out.
   // The caller (route) enforces the password-strength policy.
   async changePassword(userId, currentPassword, newPasswordHash) {
-    const user = memoryStore.users.find(u => u.id === userId);
+    const user = userById(userId);
     if (!user) return { ok: false, status: 'not_found' };
     const ok = await matchesCurrentPassword(user, currentPassword);
     if (!ok) return { ok: false, status: 'bad_current' };
@@ -1134,7 +1190,7 @@ export const db = {
   // Complete the core profile (used especially by Google accounts, which arrive
   // without a date of birth or gender). Validates the same way as registration.
   async completeProfile(userId, { phone, date_of_birth, gender } = {}) {
-    const user = memoryStore.users.find(u => u.id === userId);
+    const user = userById(userId);
     if (!user) return { ok: false, status: 'not_found' };
     const dob = normalizeDob(date_of_birth);
     const gen = normalizeGender(gender);
@@ -1211,7 +1267,7 @@ export const db = {
   // exists — the route still responds uniformly, never revealing which.
   async createPasswordResetToken(email) {
     const normEmail = (email || '').toLowerCase().trim();
-    const user = memoryStore.users.find(u => u.email.toLowerCase() === normEmail);
+    const user = userByEmail(normEmail);
     if (!user || user.status === 'Suspended') return null;
     // A provisioned role with no login identity must be enrolled by its owner.
     if (process.env.NODE_ENV === 'production' && user.role !== 'user' &&
@@ -1226,7 +1282,7 @@ export const db = {
   async resetPassword(rawToken, newPasswordHash) {
     const rec = await this._consumeAuthToken(rawToken, 'reset');
     if (!rec) return { ok: false, status: 'invalid' };
-    const user = memoryStore.users.find(u => u.id === rec.userId);
+    const user = userById(rec.userId);
     if (!user) return { ok: false, status: 'invalid' };
     if (process.env.NODE_ENV === 'production' && user.role !== 'user' &&
         !user.password_hash && !user.google_sub) return { ok:false, status:'invalid' };
@@ -1240,7 +1296,7 @@ export const db = {
 
   // Email verification: issue a token for the user's current address.
   async createEmailVerifyToken(userId) {
-    const user = memoryStore.users.find(u => u.id === userId);
+    const user = userById(userId);
     if (!user) return null;
     const ttlMs = Number(process.env.VERIFY_TOKEN_TTL_MS || 24 * 60 * 60 * 1000); // 24h
     const token = await this._issueAuthToken({ type: 'verify', userId: user.id, email: user.email, ttlMs });
@@ -1250,7 +1306,7 @@ export const db = {
   async verifyEmailToken(rawToken) {
     const rec = await this._consumeAuthToken(rawToken, 'verify');
     if (!rec) return { ok: false, status: 'invalid' };
-    const user = memoryStore.users.find(u => u.id === rec.userId);
+    const user = userById(rec.userId);
     if (!user) return { ok: false, status: 'invalid' };
     // Only verify if the address still matches the one the token was issued for.
     if (rec.email && user.email.toLowerCase() !== rec.email.toLowerCase()) {
@@ -1263,7 +1319,7 @@ export const db = {
   // Email change (4.5): issue a token bound to the NEW address; the link is sent
   // there, so only someone who controls the new inbox can confirm the change.
   async createEmailChangeToken(userId, newEmail) {
-    const user = memoryStore.users.find(u => u.id === userId);
+    const user = userById(userId);
     if (!user) return { ok: false, status: 'not_found' };
     const normNew = (newEmail || '').toLowerCase().trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normNew)) return { ok: false, status: 'bad_email' };
@@ -1281,7 +1337,7 @@ export const db = {
   async confirmEmailChange(rawToken) {
     const rec = await this._consumeAuthToken(rawToken, 'email_change');
     if (!rec) return { ok: false, status: 'invalid' };
-    const user = memoryStore.users.find(u => u.id === rec.userId);
+    const user = userById(rec.userId);
     if (!user) return { ok: false, status: 'invalid' };
     const normNew = (rec.email || '').toLowerCase();
     // Guard again at confirm time in case the address was taken meanwhile.
@@ -1561,6 +1617,7 @@ export const db = {
       if (r.userId === userId) delete memoryStore.authTokens[hash];
     }
     memoryStore.users = memoryStore.users.filter(u => u.id !== userId);
+    rebuildUserIndex(); // user removed — drop its id/email entries
     if (userId) {
       delete memoryStore.contactsByUser[userId];
       delete memoryStore.profilesByUser[userId];
@@ -1670,7 +1727,7 @@ export const db = {
     if (!ALLOWED.includes(newRole)) {
       return { ok: false, status: 'bad_role', error: "Role must be 'user' or 'admin'." };
     }
-    const user = memoryStore.users.find(u => u.id === targetId);
+    const user = userById(targetId);
     if (!user) return { ok: false, status: 'not_found', error: 'User not found.' };
     if (user.role === 'super_admin') {
       return { ok: false, status: 'forbidden', error: 'A super admin account cannot be changed here.' };
@@ -1939,6 +1996,7 @@ export async function hydrateFromSupabase() {
   // Keep test fixtures out of the production snapshot.
   if (process.env.NODE_ENV === 'production') {
     memoryStore.users = users;
+    rebuildUserIndex();
     memoryStore.shareSessions = restored;
     memoryStore.personalizationByUser = personalized;
   } else {
@@ -1954,6 +2012,7 @@ export async function hydrateFromSupabase() {
       const pw = DEMO_CREDENTIALS[(user.email || '').toLowerCase()];
       if (pw && !user.password_hash) user.password_hash = bcrypt.hashSync(pw, 10);
     }
+    rebuildUserIndex();
   }
   summary.users = users.length;
   summary.shareSessions = Object.keys(restored).length;

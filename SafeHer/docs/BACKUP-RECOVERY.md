@@ -8,7 +8,7 @@ The logical dump includes the public schema, rows, role grants, policies and fun
 
 ## Practice without production access
 
-Run `bash scripts/verify-restore.sh` on Linux as a normal user with PostgreSQL 17 tools, Python 3 and GnuPG available. The script clears inherited database and backup settings and uses a new cluster listening only on its private Unix socket. It inserts invented records, encrypts the dump, verifies the checksum, restores it, checks application grants and RLS, exercises the proposed account-link cleanup and rollback, and tests deletion. It also checks that an unrelated schema was excluded. This does not establish that production has a usable backup.
+Run `bash scripts/verify-restore.sh` on Linux as a normal user with PostgreSQL 17 tools, Python 3 and GnuPG available. The script clears inherited database and backup settings and uses a new cluster listening only on its private Unix socket. It inserts invented records, encrypts the dump, verifies the checksum, restores it, checks application grants and RLS, exercises the proposed account-link cleanup and rollback, and tests deletion. It also checks that an unrelated schema was excluded. Finally, the script exercises the proposed owner-only retention sweep and rolls back its objects on that same disposable cluster. See [Data retention](DATA-RETENTION.md) for the protected rows and approval steps. This does not establish that production has a usable backup.
 
 ## Approved operator export
 
